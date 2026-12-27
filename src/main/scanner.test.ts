@@ -569,27 +569,40 @@ test('a project from before metadata was read gets it when it is opened', async 
   expect(metadata()).toEqual(found)
 })
 
-test('the videos of Live Photos scanned before Winnow kept their stills get them when the project is opened', async () => {
+test('an upgrade never shows the video of a hidden Live Photo, also if its still cannot be read or its drive is gone', async () => {
   await reopen((path, signal) => hashFile(path.endsWith('b.HEIC') ? `${path}.gone` : path, signal))
   await addAndScan(folder('icloud', {
     'Photos/a.HEIC': 'a', 'Photos/a.MOV': 'a moving', 'Photos/c.MOV': 'c moving',
     'Photos/Photo Details.csv': details(['a.HEIC', JUNE, 'no,yes,no'], ['c.MOV', JUNE]),
   }))
   // One of its stills couldn't be read.
-  await addAndScan(folder('unread', {
+  const unread = await addAndScan(folder('unread', {
     'Photos/b.HEIC': 'b', 'Photos/b.MOV': 'b moving', 'Photos/Photo Details.csv': details(['b.HEIC', JUNE, 'no,yes,no']),
   }))
   const stills = () =>
     project.db.prepare("SELECT path, still_path FROM files WHERE path LIKE '%.MOV' ORDER BY path").raw().all()
   const all = [['Photos/a.MOV', 'Photos/a.HEIC'], ['Photos/b.MOV', 'Photos/b.HEIC'], ['Photos/c.MOV', null]]
   expect(stills()).toEqual(all)
-  goBackTo(7)
+  /** Whether each item is left out, by the paths that the export would go through. */
+  const leftOut = () =>
+    project.db.prepare('SELECT path, left_out FROM current_files JOIN item_decisions USING (item_id) ORDER BY path').raw().all()
+  const hidden = [['Photos/a.HEIC', 1], ['Photos/a.MOV', 1], ['Photos/b.MOV', 1], ['Photos/c.MOV', 0]]
+  const isHidden = () => {
+    expect(stills()).toEqual(all)
+    expect(leftOut()).toEqual(hidden)
+    expect(project.review({ kind: 'all' }).items.map(({ name }) => name)).toEqual(['c.MOV'])
+  }
+  isHidden()
+  project.db.exec("UPDATE items SET decision = 'staged'")
+  goBackTo(8)
   await reopen((path, signal) => hashFile(path.endsWith('b.HEIC') ? `${path}.gone` : path, signal))
-  expect((await project.info()).sources.map(({ scan }) => scan.state)).toEqual(['finished', 'waiting'])
-  expect(stills()).toEqual(all.with(1, ['Photos/b.MOV', null]))
-  project.resumeScans()
-  await settled()
-  expect(stills()).toEqual(all)
+  isHidden()
+  await rescan(unread)
+  isHidden()
+  renameSync(join(root, 'unread'), join(root, 'away'))
+  await rescan(unread)
+  expect(await scanOf(unread)).toMatchObject({ state: 'failed' })
+  isHidden()
 })
 
 /**
@@ -600,9 +613,13 @@ function goBackTo(version: number): number {
   const current = project.db.pragma('user_version', { simple: true }) as number
   // The decisions of version 7 are not needed, but a view with that name has to be there.
   project.db.exec(`
-    DROP TABLE settings; DROP VIEW item_decisions; DROP VIEW file_exclusions; CREATE VIEW item_decisions AS SELECT 1;
-    DROP VIEW current_files; DROP INDEX files_by_metadata_from`)
-  const columns = ['archived', 'trashed', 'partner_shared', 'description', 'metadata_from', 'edited_copy', 'metadata_disproved', 'still_path']
+    DROP TABLE settings; DROP VIEW item_decisions; DROP VIEW file_exclusions; DROP VIEW file_claims; DROP VIEW project_state;
+    ALTER TABLE sources DROP COLUMN settled_version;
+    CREATE VIEW item_decisions AS SELECT 1;
+    DROP VIEW current_files`)
+  if (version < 8) project.db.exec('DROP INDEX files_by_metadata_from')
+  const columns = ['still_path', 'still_disproved', 'metadata_of']
+  if (version < 8) columns.push('archived', 'trashed', 'partner_shared', 'description', 'metadata_from', 'edited_copy', 'metadata_disproved')
   for (const column of columns) {
     project.db.exec(`ALTER TABLE files DROP COLUMN ${column}`)
   }

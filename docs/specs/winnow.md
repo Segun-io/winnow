@@ -162,9 +162,11 @@ Chosen by the user over the alternatives:
   is in the trash of one account and in the library of another, or in a plain folder too, is reviewed as usual: hiding a
   wanted photo is the worse mistake. While the project setting is off, such a group is neither shown nor decided about,
   and the export skips it whatever its decision is (`left_out` in the view `item_decisions`). It keeps that decision.
-  A file that can't be read, or not yet, never makes something else look wanted: the video of a hidden Live Photo stays
-  left out without its still, and flags stay as they were while the metadata file they are from can't be read. Nor does a
-  copy in a source that is being removed.
+  While something isn't known yet or is about to change, one rule holds: that never shows anything. The video of a hidden
+  Live Photo stays left out while its still can't be read. Flags are kept while the metadata file they are from can't be
+  read, but only for the content they were about. From the moment a source is removed or re-pointed, nothing its files
+  led to makes an item look wanted. Until that is all worked out again, a few wanted items can be left out too. The views
+  in `src/main/database.ts` apply this, for review and export alike.
 - **The swipe view's queue** starts with what the folder and filter have, by default the unreviewed items. What is on
   the screen changes only when the user acts, whatever a scan finds. Each time an item comes up, also after an undo,
   nothing is decided before all of its group is visible, nor by a key or button that was pressed before that. Whatever is

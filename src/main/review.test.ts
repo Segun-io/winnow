@@ -1,4 +1,4 @@
-import { mkdirSync, mkdtempSync, renameSync, rmSync, writeFileSync } from 'node:fs'
+import { mkdirSync, mkdtempSync, renameSync, rmSync, utimesSync, writeFileSync } from 'node:fs'
 import { stat } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
@@ -560,12 +560,7 @@ test('a copy in a source that is being removed does not show what the others exc
   await scan(1)
   const plain = await project.addSource(folder('plain', { 'z.jpg': 'a' }))
   await scan(plain)
-  // The first batch to be removed has only these. One transaction: on Windows, a thousand can take minutes.
-  const addFile = project.db.prepare(`
-    INSERT INTO files (source_id, path, role, size, modified_at, folder_version) VALUES (?, ?, 'other', 1, 0, 1)`)
-  project.db.transaction(() => {
-    for (let number = 0; number < 1000; number++) addFile.run(plain, `${number}.txt`)
-  })()
+  addFilesBefore(plain)
   const shown = seen('a.JPG')
   expect(names()).toEqual(['a.JPG', 'b.JPG'])
   expect(hiddenItems()).toBe(0)
@@ -580,6 +575,160 @@ test('a copy in a source that is being removed does not show what the others exc
   await removing
   expect(names()).toEqual(['b.JPG'])
   expect(project.review(ALL).hidden).toEqual({ unreviewed: 1, staged: 0, discarded: 0 })
+})
+
+/** Puts so many files before the others of a source that none of those is in the first batch that is removed. */
+function addFilesBefore(sourceId: number): void {
+  // One transaction: on Windows, a thousand can take minutes.
+  const addFile = project.db.prepare(`
+    INSERT INTO files (source_id, path, role, size, modified_at, folder_version) VALUES (?, ?, 'other', 1, 0, 1)`)
+  project.db.transaction(() => {
+    for (let number = 0; number < 1000; number++) addFile.run(sourceId, `${number}.txt`)
+  })()
+}
+
+test.each(['removed', 're-pointed'])('what only a source that is being %s led to never shows what the others exclude', async (change) => {
+  const takeout = folder('google', {
+    'Trash/c.jpg': 'c', 'Trash/c.jpg.json': TRASHED, 'Trash/c-edited.jpg': 'c edited',
+    'd.jpg': 'd', 'd.jpg.json': google(), 'd-edited.jpg': 'd edited',
+  })
+  const apple = folder('apple', {
+    'Photos/Photo Details.csv': appleDetails([['a.HEIC', 'no,yes,no'], ['b.JPG', 'no,no,no'], ['e.JPG', 'no,yes,no']]),
+    'Photos/a.HEIC': 'a', 'Photos/a.MOV': 'a moving', 'Photos/b.JPG': 'b', 'Photos/e.JPG': 'e',
+  })
+  // It dates the video and the edited copy otherwise than what they are named after. And it pairs a hidden photo with a
+  // video of a wanted one.
+  const other = folder('other', {
+    'z1.mov': 'a moving', 'z1.mov.json': google({ photoTakenTime: { timestamp: '1500000000' } }),
+    'z2.jpg': 'c edited', 'z2.jpg.json': google({ photoTakenTime: { timestamp: '1500000000' } }),
+    'z3.jpg': 'e', 'z3.mov': 'f',
+  })
+  project.updateSource(await project.addSource(takeout), { kind: 'google-takeout' })
+  await scan(1)
+  project.updateSource(await project.addSource(apple), { kind: 'icloud' })
+  await scan(2)
+  await addAndScan(folder('plain', { 'f.mov': 'f' }))
+  const alone = ['b.JPG', 'd.jpg', 'f.mov']
+  expect(names()).toEqual(alone)
+  project.updateSource(await project.addSource(other), { kind: 'google-takeout' })
+  await scan(4)
+  addFilesBefore(4)
+  const shown = project.review(ALL).items
+  expect(shown).toHaveLength(5)
+  const wanted = shown.filter(({ name }) => ['b.JPG', 'd.jpg'].includes(name))
+
+  const check = () => {
+    const now = project.review(ALL).items
+    // Some that are wanted may be hidden until everything is worked out again, but never the other way around.
+    expect(alone).toEqual(expect.arrayContaining(now.map(({ name }) => name)))
+    expect(now.map(({ name }) => name)).toEqual(expect.arrayContaining(['b.JPG', 'd.jpg']))
+    for (const item of shown.filter((item) => !wanted.includes(item))) {
+      expect(() => decide(project.db, [item], 'staged')).toThrow('the selected item changed')
+    }
+  }
+  if (change === 'removed') {
+    const removing = project.removeSource(4)
+    expect(project.db.prepare('SELECT count(*) FROM files WHERE source_id = 4 AND item_id IS NOT NULL').pluck().get()).toBe(4)
+    check()
+    // As if the app was closed now.
+    project.close()
+    await removing
+    await reopen()
+    check()
+    await project.removeSource(4)
+  } else {
+    await project.repointSource(4, folder('elsewhere', { 'g.jpg': 'g' }))
+    check()
+    await reopen()
+    check()
+    await scan(4)
+    alone.push('g.jpg')
+  }
+  expect(names()).toEqual(alone)
+  expect(project.db.prepare('SELECT is_unsettled FROM project_state').pluck().get()).toBe(0)
+})
+
+test.each(['the same folder', 'another folder'])('flags are kept without their metadata file, but only for the same content, in %s', async (where) => {
+  const dir = folder('google', {
+    // Replaced by another photo, without a JSON. That of the others can't be read.
+    'a.jpg': 'a', 'a.jpg.json': TRASHED,
+    'b.jpg': 'b', 'b.jpg.json': TRASHED,
+    // Replaced too.
+    'c.jpg': 'c', 'c.jpg.json': TRASHED,
+    // Only the still is.
+    'd.jpg': 'd', 'd.mp4': 'd moving', 'd.jpg.json': TRASHED,
+    // The same, but it has lost its JSON.
+    'e.jpg': 'e', 'e.jpg.json': TRASHED,
+  })
+  project.updateSource(await project.addSource(dir), { kind: 'google-takeout' })
+  await scan(1)
+  expect(names()).toEqual([])
+
+  const cannotRead = (failing: RegExp, unreadableMedia = /^$/): ProjectOptions => {
+    const looks = new Map<string, number>()
+    return {
+      // Reading looks at a file again afterwards, which is the second time.
+      statFile: async (path) => {
+        looks.set(path, (looks.get(path) ?? 0) + 1)
+        if (failing.test(path) && looks.get(path) === 2) throw new Error('It cannot be read.')
+        return stat(path)
+      },
+      hashFile: (path, signal) => hashFile(unreadableMedia.test(path) ? `${path}.gone` : path, signal),
+    }
+  }
+  const next = where === 'the same folder' ? dir : folder('next', { 'b.jpg': 'b', 'd.mp4': 'd moving', 'e.jpg': 'e' })
+  folder(where === 'the same folder' ? 'google' : 'next', {
+    'a.jpg': 'another a', 'c.jpg': 'another c', 'd.jpg': 'another d',
+    'b.jpg.json': TRASHED, 'c.jpg.json': google(), 'd.jpg.json': google(),
+  })
+  for (const name of ['a.jpg.json', 'e.jpg.json']) rmSync(join(next, name), { force: true })
+  await reopen(cannotRead(/[bcd]\.jpg\.json$/, /d\.jpg$/))
+  if (next !== dir) await project.repointSource(1, next)
+  await scan(1)
+  // Nothing is known of the still but that it was hidden.
+  expect(names()).toEqual(['a.jpg', 'c.jpg', 'e.jpg'])
+  expect(hiddenItems()).toBe(2)
+  expect(project.db.prepare("SELECT has_metadata, taken_at, trashed FROM files WHERE path = 'c.jpg'").raw().get()).toEqual([0, null, 0])
+
+  await reopen(cannotRead(/[bcd]\.jpg\.json$/))
+  await scan(1)
+  expect(names()).toEqual(['a.jpg', 'c.jpg', 'd.jpg', 'e.jpg'])
+  expect(hiddenItems()).toBe(1)
+  // It was only touched, so it is read again and is the same.
+  const later = new Date(Date.now() + 5000)
+  utimesSync(join(next, 'b.jpg'), later, later)
+  await reopen(cannotRead(/[bcd]\.jpg\.json$/))
+  await scan(1)
+  expect(hiddenItems()).toBe(1)
+  expect(project.db.prepare('SELECT count(*) FROM files WHERE metadata_of IS NOT NULL').pluck().get()).toBe(0)
+
+  writeFileSync(join(next, 'b.jpg.json'), google())
+  await reopen()
+  await scan(1)
+  expect(names()).toEqual(['a.jpg', 'b.jpg', 'c.jpg', 'd.jpg', 'e.jpg'])
+})
+
+test('a hidden iCloud photo that is replaced is shown while only the CSV file of another folder can be read', async () => {
+  const hiddenIn = (name: string) => ({ 'Photo Details.csv': appleDetails([[name, 'no,yes,no']]), [name]: name })
+  const inFolder = (part: string, files: Record<string, string>) =>
+    Object.fromEntries(Object.entries(files).map(([name, content]) => [`${part}/Photos/${name}`, content]))
+  const dir = folder('apple', { ...inFolder('1', hiddenIn('a.JPG')), ...inFolder('2', hiddenIn('b.JPG')) })
+  project.updateSource(await project.addSource(dir), { kind: 'icloud' })
+  await scan(1)
+  expect(names()).toEqual([])
+
+  writeFileSync(join(dir, '1/Photos/a.JPG'), 'another a')
+  writeFileSync(join(dir, '1/Photos/Photo Details.csv'), appleDetails([]))
+  let looks = 0
+  await reopen({
+    statFile: async (path) => {
+      if (path.endsWith(join('2', 'Photos', 'Photo Details.csv')) && ++looks === 2) throw new Error('It cannot be read.')
+      return stat(path)
+    },
+  })
+  await scan(1)
+  expect(names()).toEqual(['a.JPG'])
+  expect(hiddenItems()).toBe(1)
 })
 
 test('the details of an item are about all of its group, wherever it is', async () => {

@@ -105,6 +105,15 @@ export async function readTakeoutMetadata(
   return { files: described, albums, problems, shared, matches: allMatches, sidecars }
 }
 
+/** The media that `unreadable` JSON files may be about: by their names, or by nothing but being in the same folder. */
+export function mediaWithUnknownSidecar(media: string[], unreadable: string[], matches: TakeoutMetadata['matches']): string[] {
+  const sidecarsOf = (path: string) => matches.get(path)?.sidecars.map((name) => posix.join(folderOf(path), name))
+  const matched = new Set([...matches.keys()].flatMap((path) => sidecarsOf(path)!))
+  const missing = new Set(unreadable)
+  const folders = new Set(unreadable.filter((path) => !matched.has(path)).map(folderOf))
+  return media.filter((path) => sidecarsOf(path)?.some((sidecar) => missing.has(sidecar)) ?? folders.has(folderOf(path)))
+}
+
 function folderOf(path: string): string {
   return posix.dirname(path)
 }

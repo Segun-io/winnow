@@ -55,9 +55,31 @@ export function deleteFiles(db: Database.Database, sourceId: number, files: { id
   })
 }
 
+/**
+ * To be called when a source is removed or its folder is picked. At once, none of its files counts any more: the new
+ * `folder_version` takes them out of `current_files`. What they led to, such as groups, is only worked out again as their
+ * rows are deleted or detached. That is done in batches, as it can be about all items. Until `settleFolder` is called
+ * after that, or the source is deleted, the database hides whatever could turn out to be excluded (see `file_claims`).
+ */
+export function leaveFolder(db: Database.Database, sourceId: number): void {
+  db.prepare('UPDATE sources SET scanned_at = NULL, folder_version = folder_version + 1 WHERE id = ?').run(sourceId)
+}
+
+/** To be called once no file of a folder before has an item. */
+export function settleFolder(db: Database.Database, sourceId: number): void {
+  db.prepare('UPDATE sources SET settled_version = folder_version WHERE id = ? AND settled_version <> folder_version').run(sourceId)
+}
+
+/**
+ * For an UPDATE of `files` that takes the item from a file because its content may be another now. What the metadata said
+ * stays, with the content that it was about. See `saveExportMetadata`.
+ */
+export const KEEP_METADATA = `
+  metadata_of = iif(has_metadata, coalesce(metadata_of, (SELECT hash FROM items WHERE items.id = item_id), ''), NULL)`
+
 /** Like `deleteFiles`, but keeps the rows, without their items. */
 export function detachFiles(db: Database.Database, sourceId: number, files: { id: number; path: string }[]): void {
-  const detachFile = db.prepare('UPDATE files SET item_id = NULL WHERE id = ?')
+  const detachFile = db.prepare(`UPDATE files SET ${KEEP_METADATA}, item_id = NULL WHERE id = ?`)
   changeFiles(db, sourceId, files, () => {
     for (const { id } of files) detachFile.run(id)
   })
@@ -139,6 +161,15 @@ function refreshItems(db: Database.Database, items: Iterable<number>, places: Fi
   setStills(db, linked, isHeld)
   setGroups(db, filesOf, holding)
   setDates(db, filesOf, holding)
+}
+
+/** For a project from before all of that was worked out. */
+export function refreshAllItems(db: Database.Database): void {
+  refreshItems(
+    db,
+    db.prepare('SELECT DISTINCT item_id FROM files WHERE item_id IS NOT NULL').pluck().all() as number[],
+    db.prepare("SELECT source_id AS sourceId, path FROM current_files WHERE role = 'media'").all() as FilePlace[],
+  )
 }
 
 /** Everything that the names of files link to the given items and places, directly or not, and all of those links. */
@@ -300,13 +331,14 @@ function setSharing(db: Database.Database, { filesOf, sharing, fileAt }: Linked,
 /** Also for a still that hasn't been read, or can't be. Its video must not pass for one of its own until it is. */
 function setStills(db: Database.Database, { filesOf, livePhotos }: Linked, isHeld: IsHeld): void {
   const setStill = db.prepare(`
-    UPDATE files SET still_path = @still WHERE source_id = @sourceId AND path = @path AND still_path IS NOT @still`)
-  const stills = new Map(
-    livePhotos.filter(({ still, video }) => isHeld(still, video)).map(({ still, video }) => [keyOfPlace(video), still.path]),
-  )
+    UPDATE files SET still_path = @still, still_disproved = @disproved
+    WHERE source_id = @sourceId AND path = @path AND (still_path IS NOT @still OR still_disproved <> @disproved)`)
+  const stills = new Map(livePhotos.map(({ still, video }) => [keyOfPlace(video), still]))
   for (const file of [...filesOf.values()].flat()) {
     if (mediaType(file.path) !== 'video') continue
-    setStill.run({ sourceId: file.sourceId, path: file.path, still: stills.get(keyOfPlace(file)) ?? null })
+    const still = stills.get(keyOfPlace(file))
+    const disproved = Number(still !== undefined && !isHeld(still, file))
+    setStill.run({ sourceId: file.sourceId, path: file.path, still: still?.path ?? null, disproved })
   }
 }
 

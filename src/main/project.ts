@@ -6,7 +6,7 @@ import type { ItemDetails, Library, Place, ProjectInfo, Review, Source, SourceKi
 import { checkDatabaseFiles, createDatabase, openDatabase, readCopy, ROWS_AT_ONCE } from './database'
 import { isHevc } from './hevc'
 import { findItem, openItemFile } from './item-files'
-import { countItems, deleteFiles } from './items'
+import { countItems, deleteFiles, leaveFolder } from './items'
 import { Pictures, type PictureOptions } from './pictures'
 import { readDetails, readLibrary, readReview } from './review'
 import { isWithin } from './safe-files'
@@ -188,11 +188,10 @@ export class Project {
     // It may have been removed meanwhile.
     this.source(id)
     this.#scanner.cancel(id)
-    this.db
-      .prepare(`
-        UPDATE sources SET path = ?, media_files = ?, scanned_at = NULL, folder_version = folder_version + 1
-        WHERE id = ?`)
-      .run(path, mediaFiles, id)
+    this.db.transaction(() => {
+      leaveFolder(this.db, id)
+      this.db.prepare('UPDATE sources SET path = ?, media_files = ? WHERE id = ?').run(path, mediaFiles, id)
+    })()
   }
 
   /** If the project is closed before this ends, the source is back when it is opened again, and scanned from the start. */
@@ -201,9 +200,7 @@ export class Project {
     this.#scanner.cancel(id)
     this.#removing.add(id)
     try {
-      // The version takes all files out of current_files now, and not batch by batch. So wherever that is asked, none of
-      // them counts any more: a copy in here must not make a photo look wanted that all other sources exclude.
-      this.db.prepare('UPDATE sources SET scanned_at = NULL, folder_version = folder_version + 1 WHERE id = ?').run(id)
+      leaveFolder(this.db, id)
       const next = this.db.prepare('SELECT id, path FROM files WHERE source_id = ? LIMIT ?')
       for (;;) {
         const files = next.all(id, ROWS_AT_ONCE) as { id: number; path: string }[]

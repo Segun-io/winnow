@@ -224,3 +224,9 @@ export function parseAppleDate(text: string): number | null {
   const isReal = month !== -1 && date.getUTCDate() === day && hour >= 1 && hour <= 12 && minute < 60
   return isReal ? date.getTime() : null
 }
+
+/** The media that `unreadable` CSV files may have an entry for. */
+export function mediaWithUnknownDetails(media: string[], unreadable: string[]): string[] {
+  const folders = new Set(unreadable.filter((path) => isPhotoDetails(posix.basename(path))).map((path) => posix.dirname(path)))
+  return media.filter((path) => folders.has(posix.dirname(path)))
+}
