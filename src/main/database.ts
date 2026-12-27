@@ -112,6 +112,17 @@ const MIGRATIONS = [
     WHERE item_id IS NOT NULL AND (path LIKE '%.m4v' OR path LIKE '%.3gp' OR path LIKE '%.3gpp'))`,
   `-- Why there can't be a thumbnail of it. NULL if there is one, or it wasn't tried. See pictures.ts.
   ALTER TABLE items ADD COLUMN thumbnail_error TEXT`,
+  `-- What a Google Takeout says besides the date and whether it is a favorite.
+  ALTER TABLE files ADD COLUMN archived INTEGER NOT NULL DEFAULT 0;
+  ALTER TABLE files ADD COLUMN trashed INTEGER NOT NULL DEFAULT 0;
+  ALTER TABLE files ADD COLUMN partner_shared INTEGER NOT NULL DEFAULT 0;
+  ALTER TABLE files ADD COLUMN description TEXT;
+  -- The path of the file in the same source that this one is an edited copy of. They are decided together.
+  ALTER TABLE files ADD COLUMN edited_from TEXT;
+  CREATE INDEX edited_files ON files (source_id, edited_from) WHERE edited_from IS NOT NULL;
+
+  -- Scanned before Winnow read their metadata.
+  UPDATE sources SET scanned_at = NULL WHERE kind = 'google-takeout'`,
 ]
 
 export function createDatabase(file: string): Database.Database {

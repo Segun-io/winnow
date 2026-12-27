@@ -12,12 +12,16 @@ export function countItems(db: Database.Database, ignoredSources: Iterable<numbe
 export function refreshItems(db: Database.Database, ids: Iterable<number>): void {
   const stillsOf = regroup(db, new Set(ids))
   // The export knows best: dates in files can be missing or wrong, and be corrected in the app that it comes from.
+  // Google's comes first, because Apple's have no seconds.
   // A video can have been paired with several stills. The main item of its group may be one that no export knows.
   // The file's time is the last resort. A copy can only be newer, so the oldest is the closest.
+  const inExports = (itemIds: string) => `(
+    SELECT taken_at FROM current_files JOIN sources ON sources.id = source_id
+    WHERE item_id IN (${itemIds}) AND taken_at IS NOT NULL ORDER BY kind <> 'google-takeout', taken_at LIMIT 1)`
   const selectDate = db.prepare(`
     SELECT captured_at AS known, coalesce(
-      (SELECT min(taken_at) FROM current_files WHERE item_id = items.id),
-      (SELECT min(taken_at) FROM current_files WHERE item_id IN (SELECT value FROM json_each(?))),
+      ${inExports('items.id')},
+      ${inExports('SELECT value FROM json_each(?)')},
       exif_captured_at,
       container_captured_at,
       (SELECT min(modified_at) FROM current_files WHERE item_id = items.id),
@@ -62,16 +66,20 @@ interface MediaFile {
   sourceId: number
   path: string
   itemId: number
-  /** What an export says. Null if there is none, or it doesn't say. */
-  takenAt: number | null
+  /** What an iCloud export says. Null if there is none, or it doesn't say. */
+  appleDate: number | null
+  /** The path of the file in the same source that this one is an edited copy of, by what its export says. */
+  editedFrom: string | null
 }
 
-const MEDIA_FILE = 'source_id AS sourceId, path, item_id AS itemId, taken_at AS takenAt'
+const MEDIA_FILE = `source_id AS sourceId, path, item_id AS itemId, edited_from AS editedFrom,
+  CASE (SELECT kind FROM sources WHERE sources.id = source_id) WHEN 'icloud' THEN taken_at END AS appleDate`
 
 /**
  * Groups the still and the video of Live Photos and Motion Photos: files in one folder with the same name but for the
- * extension. Items can be in several folders, so a group can come from more than one such pair. Returns the given items
- * and all that are or were in a group with them, each with the stills it was paired with, if it is a video.
+ * extension. And edited copies with their originals. Items can be in several folders, so a group can come from more than
+ * one such pair. Returns the given items and all that are or were in a group with them, each with the stills it was
+ * paired with, if it is a video.
  */
 function regroup(db: Database.Database, changed: Set<number>): Map<number, Set<number>> {
   const selectFiles = db.prepare(`SELECT ${MEDIA_FILE} FROM current_files WHERE item_id = ?`)
@@ -79,6 +87,10 @@ function regroup(db: Database.Database, changed: Set<number>): Map<number, Set<n
   const selectNamesakes = db.prepare(`
     SELECT ${MEDIA_FILE} FROM current_files
     WHERE source_id = ? AND path >= ? || '.' AND path < ? || '/' AND item_id IS NOT NULL ORDER BY path`)
+  const selectOriginal = db.prepare(`
+    SELECT ${MEDIA_FILE} FROM current_files WHERE source_id = ? AND path = ? AND item_id IS NOT NULL`)
+  const selectEditedCopies = db.prepare(`
+    SELECT ${MEDIA_FILE} FROM current_files WHERE source_id = ? AND edited_from = ? AND item_id IS NOT NULL`)
   const selectGroup = db
     .prepare('SELECT id FROM items WHERE group_id = (SELECT group_id FROM items WHERE id = ?)')
     .pluck()
@@ -102,25 +114,32 @@ function regroup(db: Database.Database, changed: Set<number>): Map<number, Set<n
    * iPhones number their photos from 1 again after 9999, so an iCloud export can have a video with the name of a Live
    * Photo from years later. Unlike the video half of a Live Photo, it has an entry of its own, with another date. That
    * holds for copies of the two as well, wherever they are and whether or not anything is said about those. A file
-   * without a known date says nothing either way, even if it has an entry.
+   * without a known date says nothing either way, even if it has an entry. Nor do the dates of a Google Takeout: both
+   * halves can have a JSON there, and it has a folder for each year.
    */
   const areUnrelated = memoize(
     (pair: { still: number; video: number }) => `${pair.still}/${pair.video}`,
     ({ still, video }) => {
-      const [stills, videos] = [still, video].map((id) => filesOf(id).filter(({ takenAt }) => takenAt !== null)) as [MediaFile[], MediaFile[]]
+      const [stills, videos] = [still, video].map((id) => filesOf(id).filter(({ appleDate }) => appleDate !== null)) as [MediaFile[], MediaFile[]]
       if (stills.length === 0 || videos.length === 0) return false
-      const datesOfStills = new Set(stills.map(({ takenAt }) => takenAt))
+      const datesOfStills = new Set(stills.map(({ appleDate }) => appleDate))
       const stillsByName = Map.groupBy(stills, nameOf)
       return (
-        videos.every(({ takenAt }) => !datesOfStills.has(takenAt)) ||
-        videos.some((file) => stillsByName.get(nameOf(file))?.some(({ takenAt }) => takenAt !== file.takenAt))
+        videos.every(({ appleDate }) => !datesOfStills.has(appleDate)) ||
+        videos.some((file) => stillsByName.get(nameOf(file))?.some(({ appleDate }) => appleDate !== file.appleDate))
       )
     },
   )
 
+  const originalsOf = ({ sourceId, editedFrom }: MediaFile) =>
+    editedFrom === null ? [] : (selectOriginal.all(sourceId, editedFrom) as MediaFile[])
+  const editedCopiesOf = ({ sourceId, path }: MediaFile) => selectEditedCopies.all(sourceId, path) as MediaFile[]
+
   // Take apart every group that the change can matter to, and pair their files again.
   const nearby = new Set(changed)
-  for (const id of changed) for (const file of filesOf(id)) for (const { itemId } of namesakes(file)) nearby.add(itemId)
+  for (const file of [...changed].flatMap(filesOf)) {
+    for (const { itemId } of [...namesakes(file), ...originalsOf(file), ...editedCopiesOf(file)]) nearby.add(itemId)
+  }
   const affected = new Set(nearby)
   for (const id of nearby) for (const member of selectGroup.all(id) as number[]) affected.add(member)
   for (const id of affected) ungroup.run(id)
@@ -135,6 +154,9 @@ function regroup(db: Database.Database, changed: Set<number>): Map<number, Set<n
       join(still.itemId, video.itemId)
       stillsOf.get(video.itemId)?.add(still.itemId)
     }
+  }
+  for (const copy of [...affected].flatMap(filesOf)) {
+    for (const original of originalsOf(copy)) join(original.itemId, copy.itemId)
   }
   return stillsOf
 }
@@ -155,8 +177,8 @@ function memoize<Input, Output>(key: (input: Input) => unknown, get: (input: Inp
 }
 
 /** With several stills of one name, only one goes with the video. The others may be of something else. */
-function mainStill(files: MediaFile[]): MediaFile | undefined {
-  const rank = ({ path }: MediaFile) => (/\.hei[cf]$/i.test(path) ? 0 : /\.jpe?g$/i.test(path) ? 1 : isRaw(path) ? 3 : 2)
+export function mainStill<File extends { path: string }>(files: File[]): File | undefined {
+  const rank = ({ path }: File) => (/\.hei[cf]$/i.test(path) ? 0 : /\.jpe?g$/i.test(path) ? 1 : isRaw(path) ? 3 : 2)
   return files.filter(({ path }) => mediaType(path) === 'photo').sort((a, b) => rank(a) - rank(b))[0]
 }
 
@@ -165,7 +187,9 @@ function joiner(db: Database.Database): (a: number, b: number) => void {
   const selectMains = db
     .prepare(`
       SELECT id FROM items WHERE id IN (SELECT coalesce(group_id, id) FROM items WHERE id IN (?, ?))
-      ORDER BY type = 'video', hash -- Ids depend on which source was scanned first.`)
+      ORDER BY type = 'video',
+        EXISTS (SELECT 1 FROM current_files WHERE item_id = items.id AND edited_from IS NOT NULL),
+        hash -- Ids depend on which source was scanned first.`)
     .pluck()
   const setGroup = db.prepare('UPDATE items SET group_id = ? WHERE id IN (?, ?) OR group_id IN (?, ?)')
   return (a, b) => {

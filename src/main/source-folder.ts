@@ -3,13 +3,12 @@ import { join } from 'node:path'
 import type { SourceKind } from '../shared/api'
 import { isPhotoDetails } from './icloud'
 import { mediaType } from './media-types'
+import { SIDECAR_NAME_LENGTH } from './sidecar-names'
 
 /** How many JSON files to read per folder. One can be the album's own, which looks different. */
 const SIDECARS_TO_TRY = 3
 /** Google's are a few KB. */
 const MAX_SIDECAR_BYTES = 1_000_000
-/** Google cuts a sidecar's name to this, without its `.json`. */
-const SIDECAR_NAME_LENGTH = 46
 
 export interface FolderListing {
   /** Absolute. */

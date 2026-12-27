@@ -13,6 +13,7 @@ import { deleteFiles, detachFiles, refreshItems } from './items'
 import { type MediaFacts, readMediaFacts } from './media-facts'
 import { type FileRole, fileRole, mediaType } from './media-types'
 import { walkFolder } from './source-folder'
+import { readTakeoutMetadata } from './takeout'
 
 export interface ScanOptions {
   /** Tests replace it to count and interrupt. */
@@ -340,7 +341,7 @@ class SourceScan {
 
   /** Before the media, which can take hours, so that an item has its date and flags from the start. */
   async #readMetadata(): Promise<ExportMetadata> {
-    if (this.#kind !== 'icloud') return { files: new Map(), albums: new Map(), problems: new Map() }
+    if (this.#kind === 'folder') return { files: new Map(), albums: new Map(), problems: new Map() }
     const files: ListedFile[] = []
     const next = this.#db.prepare(`
       SELECT path, role, size, modified_at AS modifiedAt FROM files
@@ -353,17 +354,16 @@ class SourceScan {
     }
     const listed = new Map(files.map((file) => [file.path, file]))
     const unreadable = new Map<string, string>()
-    const { problems, ...metadata } = await readICloudMetadata(files, async (path) => {
+    const read = async (path: string) => {
       const content = await this.#readText(listed.get(path)!)
       if ('text' in content) return content.text
       unreadable.set(path, content.error)
       return ''
-    })
-    const explained = [...problems].flatMap(([path, problem]) => {
-      const text = unreadable.get(path) ?? explainProblems(problem)
-      return text === null ? [] : [[path, text] as const]
-    })
-    return { ...metadata, problems: new Map(explained) }
+    }
+    const { problems, ...metadata } =
+      this.#kind === 'icloud' ? await readICloud(files, read) : await readTakeoutMetadata(files, read)
+    this.#controller.signal.throwIfAborted()
+    return { ...metadata, problems: new Map([...problems, ...unreadable]) }
   }
 
   async #readText({ path, size, modifiedAt }: ListedFile): Promise<{ text: string } | { error: string }> {
@@ -504,6 +504,15 @@ class SourceScan {
     await nextTurn()
     this.#controller.signal.throwIfAborted()
   }
+}
+
+async function readICloud(...parameters: Parameters<typeof readICloudMetadata>): Promise<ExportMetadata> {
+  const { problems, ...metadata } = await readICloudMetadata(...parameters)
+  const explained = [...problems].flatMap(([path, problem]) => {
+    const text = explainProblems(problem)
+    return text === null ? [] : [[path, text] as const]
+  })
+  return { ...metadata, problems: new Map(explained) }
 }
 
 interface FileRow {

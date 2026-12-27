@@ -5,7 +5,7 @@ iCloud or plain-folder exports, review everything in a folder view or a swipe vi
 of each source, ready for [immich-go](https://github.com/simulot/immich-go).
 
 Status: you can create projects and add sources to them, and they are scanned in the background, with the dates, albums
-and flags of iCloud exports. Thumbnails are made in the background too, but nothing shows them yet: reviewing and exporting
+and flags of Google Takeout and iCloud exports. Thumbnails are made in the background too, but nothing shows them yet: reviewing and exporting
 are still to come. See the spec in [docs/specs/winnow.md](docs/specs/winnow.md).
 
 ## Development
@@ -27,9 +27,9 @@ The `takeout-names` source has files for every way Google Takeout names the JSON
 [scripts/fixtures/takeout-names.ts](scripts/fixtures/takeout-names.ts). Each of its locations in `expected.json` says
 which rule leads to its JSON (`sidecarRule`), so a matcher can be tested rule by rule.
 
-To see how much of a real iCloud export gets a date and albums, scan an extracted one (or a part of it) with
-`WINNOW_ICLOUD_SAMPLE=<folder> pnpm sample:icloud`. It only reads the folder, and prints counts only: no file names and
-no metadata.
+To see how much of a real export gets a date and albums, scan an extracted one (or a part of it) with
+`WINNOW_TAKEOUT_SAMPLE=<folder> pnpm sample:takeout` or `WINNOW_ICLOUD_SAMPLE=<folder> pnpm sample:icloud`. They only
+read the folder, and print counts only: no file names and no metadata.
 
 `pnpm install` also downloads ffmpeg into `vendor/`, and fails if it isn't the exact build recorded in
 [scripts/ffmpeg/install.ts](scripts/ffmpeg/install.ts). There are builds for macOS (Apple silicon), Windows (x64) and

@@ -3,13 +3,24 @@ import { ROWS_AT_ONCE } from './database'
 import { refreshItems } from './items'
 import type { FileRole } from './media-types'
 
+/** The flags that exports have, and the columns of `files` for them. An export only has some of them. */
+const FLAGS = {
+  favorite: 'favorite',
+  hidden: 'hidden',
+  deleted: 'deleted',
+  archived: 'archived',
+  trashed: 'trashed',
+  partnerShared: 'partner_shared',
+} as const
+type FlagName = keyof typeof FLAGS
+const FLAG_NAMES = Object.keys(FLAGS) as FlagName[]
+const METADATA_COLUMNS = ['has_metadata', 'taken_at', ...Object.values(FLAGS), 'description', 'edited_from']
+
 /** What an export's metadata files say about one of its media files. */
-export interface FileMetadata {
+export interface FileMetadata extends Partial<Record<FlagName, boolean>> {
   /** In milliseconds since 1970. */
   takenAt: number | null
-  favorite: boolean
-  hidden: boolean
-  deleted: boolean
+  description?: string | null
 }
 
 /** Paths are relative to the source, with forward slashes. */
@@ -20,6 +31,31 @@ export interface ExportMetadata {
   albums: Map<string, Set<string>>
   /** What is wrong with a metadata file, by its path. */
   problems: Map<string, string>
+  /** The path of the original, by that of its edited copy. */
+  originals?: Map<string, string>
+}
+
+/**
+ * Several entries that differ are about different photos. What they agree on is true of a file that any of them can be
+ * about. One without a date doesn't contradict the others.
+ */
+export function agreement(entries: FileMetadata[]): { facts: FileMetadata; isDisputed: boolean } {
+  const only = <T>(values: (T | null | undefined)[]): { value: T | null; isDisputed: boolean } => {
+    const different = [...new Set(values.filter((value) => value !== null && value !== undefined))]
+    return { value: different.length === 1 ? different[0]! : null, isDisputed: different.length > 1 }
+  }
+  const date = only(entries.map(({ takenAt }) => takenAt))
+  const facts: FileMetadata = { takenAt: date.value }
+  let { isDisputed } = date
+  for (const flag of FLAG_NAMES) {
+    if (entries.every((entry) => entry[flag] === undefined)) continue
+    facts[flag] = entries.every((entry) => entry[flag])
+    isDisputed ||= entries.some((entry) => entry[flag] !== facts[flag])
+  }
+  if (entries.some(({ description }) => description !== undefined)) {
+    facts.description = only(entries.map(({ description }) => description)).value
+  }
+  return { facts, isDisputed }
 }
 
 interface FileRow {
@@ -40,7 +76,7 @@ interface FileRow {
 export async function saveExportMetadata(
   db: Database.Database,
   sourceId: number,
-  { files, albums, problems }: ExportMetadata,
+  { files, albums, problems, originals }: ExportMetadata,
   letOthersRun: () => Promise<void>,
 ): Promise<void> {
   const addAlbum = db.prepare('INSERT INTO albums (source_id, title) VALUES (?, ?) ON CONFLICT DO NOTHING')
@@ -56,11 +92,11 @@ export async function saveExportMetadata(
 
   const next = db.prepare(`
     SELECT id, path, role, item_id AS itemId, error,
-      json_array(has_metadata, taken_at, favorite, hidden, deleted) AS metadata,
+      json_array(${METADATA_COLUMNS.join(', ')}) AS metadata,
       (SELECT json_group_array(album_id ORDER BY album_id) FROM album_files WHERE file_id = files.id) AS albums
     FROM files WHERE source_id = ? AND path > ? ORDER BY path LIMIT ?`)
   const setMetadata = db.prepare(`
-    UPDATE files SET has_metadata = ?, taken_at = ?, favorite = ?, hidden = ?, deleted = ? WHERE id = ?`)
+    UPDATE files SET ${METADATA_COLUMNS.map((column) => `${column} = ?`).join(', ')} WHERE id = ?`)
   const leaveAlbums = db.prepare('DELETE FROM album_files WHERE file_id = ?')
   const joinAlbum = db.prepare('INSERT INTO album_files (album_id, file_id) VALUES (?, ?)')
   const setError = db.prepare('UPDATE files SET error = ? WHERE id = ?')
@@ -72,10 +108,15 @@ export async function saveExportMetadata(
       if (role !== 'media' && error !== problem) setError.run(problem, id)
 
       const file = files.get(path)
-      const values = file
-        ? [1, file.takenAt, Number(file.favorite), Number(file.hidden), Number(file.deleted)]
-        : [0, null, 0, 0, 0]
-      if (JSON.stringify(values) !== metadata) {
+      const values = [
+        Number(file !== undefined),
+        file?.takenAt ?? null,
+        ...FLAG_NAMES.map((flag) => Number(file?.[flag] ?? false)),
+        file?.description ?? null,
+        originals?.get(path) ?? null,
+      ]
+      const known = JSON.parse(metadata) as unknown[]
+      if (values.some((value, index) => value !== known[index])) {
         setMetadata.run(...values, id)
         if (itemId !== null) items.add(itemId)
       }
