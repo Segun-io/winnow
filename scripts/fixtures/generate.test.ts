@@ -11,6 +11,14 @@ import sharp from 'sharp'
 import { afterAll, beforeAll, describe, expect, test } from 'vitest'
 import type { Expected, ExpectedItem, ExpectedLocation } from './expected.ts'
 import { generateFixtures } from './generate.ts'
+import {
+  NAMED_FILES,
+  ORPHAN_SIDECARS,
+  SIDECAR_NAME_LENGTH,
+  SIDECAR_RULES,
+  SUPPLEMENTAL,
+  type SidecarRule,
+} from './takeout-names.ts'
 
 const run = promisify(execFile)
 const MEDIA = /\.(jpe?g|png|heic|nef|mp4|mov|3gp)$/i
@@ -112,13 +120,13 @@ describe('expected.json matches the files', () => {
   // libheif, because only some of the ffmpeg builds that ffmpeg-static has for each system can open a HEIC.
   test('every HEIC decodes at its stated size to the picture that starts its video', async () => {
     const heics = files().filter(({ location }) => HEIC.test(location.path))
-    expect(heics).toHaveLength(2)
+    expect(heics).toHaveLength(4)
     for (const { item, location } of heics) {
       const file = locate(location)
       const { width, height, data } = await decodeHeic({ buffer: readFileSync(file) })
       expect({ width, height }, file).toEqual({ width: item.width, height: item.height })
-      // Encoded separately from the same colors, so they differ a little.
-      const frame = await firstFrame(file.replace(HEIC, '.MOV'))
+      // Encoded separately from the same colors, so they differ a little. Google makes an MP4 of the video.
+      const frame = await firstFrame(file.replace(HEIC, location.source === 'takeout-names' ? '.MP4' : '.MOV'))
       expect(frame).toHaveLength(data.length)
       const difference = frame.reduce((sum, value, index) => sum + Math.abs(value - data[index]!), 0) / frame.length
       expect(difference, file).toBeLessThan(5)
@@ -149,11 +157,12 @@ describe('expected.json matches the files', () => {
 
 describe('Google Takeout quirks', () => {
   const takeouts = ['takeout-1', 'takeout-2']
+  const allTakeouts = [...takeouts, 'takeout-names']
 
-  test('two accounts, each with year folders and albums', () => {
+  test('three accounts, each with year folders and albums', () => {
     const kinds = expected.sources.filter(({ kind }) => kind === 'google-takeout').map(({ name }) => name)
-    expect(kinds).toEqual(takeouts)
-    for (const name of takeouts) {
+    expect(kinds).toEqual(allTakeouts)
+    for (const name of allTakeouts) {
       expect(files(name).some(({ location }) => inYearFolder(location))).toBe(true)
       expect(expected.items.some(({ albums }) => albums.some(({ source }) => source === name))).toBe(true)
     }
@@ -201,7 +210,7 @@ describe('Google Takeout quirks', () => {
   })
 
   test('no JSON name is longer than 46 characters before its number and .json', () => {
-    for (const { location } of takeouts.flatMap((name) => files(name))) {
+    for (const { location } of allTakeouts.flatMap((name) => files(name))) {
       const cut = location.sidecar?.replace(/(\(\d+\))?\.json$/, '') ?? ''
       expect(cut.length, cut).toBeLessThanOrEqual(46)
     }
@@ -209,7 +218,7 @@ describe('Google Takeout quirks', () => {
 
   test('every JSON is listed, and gives the date and flags of its files', () => {
     const listed = new Set<string>()
-    for (const { item, location } of takeouts.flatMap((name) => files(name))) {
+    for (const { item, location } of allTakeouts.flatMap((name) => files(name))) {
       if (!location.sidecar) continue
       const path = join(dirname(locate(location)), location.sidecar)
       listed.add(path)
@@ -228,7 +237,8 @@ describe('Google Takeout quirks', () => {
       })
     }
     const onDisk = listFiles(dir).filter((path) => path.startsWith('takeout-') && path.endsWith('.json'))
-    expect(onDisk.filter((path) => basename(path) !== 'metadata.json')).toHaveLength(listed.size)
+    const ofAlbums = ['metadata.json', 'métadonnées.json']
+    expect(onDisk.filter((path) => !ofAlbums.includes(basename(path)))).toHaveLength(listed.size + ORPHAN_SIDECARS.length)
   })
 
   test('an -edited copy is grouped with its original and shares its JSON', () => {
@@ -247,7 +257,7 @@ describe('Google Takeout quirks', () => {
   })
 
   test('a file with no JSON is dated by EXIF', () => {
-    const orphans = takeouts.flatMap((name) => files(name)).filter(({ location }) => location.sidecar === null)
+    const orphans = allTakeouts.flatMap((name) => files(name)).filter(({ location }) => location.sidecar === null)
     expect(orphans).not.toEqual([])
     for (const { item, location } of orphans) expect(exifDate(location)).toBe(item.capturedAt)
   })
@@ -262,6 +272,148 @@ describe('Google Takeout quirks', () => {
       .filter(({ location }) => location.sidecar)
       .map(({ item, location }) => ({ json: item.capturedAt, exif: exifDate(location) }))
     expect(dates.filter(({ json, exif }) => exif && exif !== json)).not.toEqual([])
+  })
+})
+
+describe('the ways Google Takeout names a JSON', () => {
+  const source = 'takeout-names'
+  const yearFolder = 'Takeout/Google Photos/Photos from 2023'
+  const cut = (name: string) => name.slice(0, SIDECAR_NAME_LENGTH)
+  /** `a(1).jpg` is the file numbered 1 of the name `a.jpg`. */
+  const numbered = (file: string) => {
+    const [, start, number, extension] = /^(.*)\((\d+)\)(\.[^.]+)$/.exec(file) ?? []
+    return number === undefined ? null : { name: `${start}${extension}`, number: `(${number})` }
+  }
+  const stem = (file: string) => file.slice(0, file.length - extname(file).length)
+  const inFolder = (location: ExpectedLocation, name: string) =>
+    find(source, posix.join(posix.dirname(location.path), name))
+
+  /** Whether a file and a JSON have the names the rule says, each written out apart from the list of files. */
+  const named: Record<SidecarRule, (file: string, json: string | null, found: FoundFile) => boolean> = {
+    exact: (file, json) => file.length <= SIDECAR_NAME_LENGTH && json === `${file}.json`,
+    supplemental: (file, json) => json === `${file}${SUPPLEMENTAL}.json`,
+    'supplemental-cut': (file, json) =>
+      file.length < SIDECAR_NAME_LENGTH && json === `${cut(file + SUPPLEMENTAL)}.json` && json !== `${file}${SUPPLEMENTAL}.json`,
+    'name-cut': (file, json) => file.length > SIDECAR_NAME_LENGTH && json === `${cut(file)}.json`,
+    numbered: (file, json) => json === `${numbered(file)!.name}${numbered(file)!.number}.json`,
+    'numbered-supplemental': (file, json) => json === `${numbered(file)!.name}${SUPPLEMENTAL}${numbered(file)!.number}.json`,
+    'numbered-supplemental-cut': (file, json) => {
+      const { name, number } = numbered(file)!
+      const whole = `${name}${SUPPLEMENTAL}${number}.json`
+      return name.length < SIDECAR_NAME_LENGTH && json === `${cut(name + SUPPLEMENTAL)}${number}.json` && json !== whole
+    },
+    'numbered-name-cut': (file, json) => {
+      const { name, number } = numbered(file)!
+      return name.length > SIDECAR_NAME_LENGTH && json === `${cut(name)}${number}.json`
+    },
+    'number-in-title': (file, json) => numbered(file) !== null && json === `${file}${SUPPLEMENTAL}.json`,
+    'title-without-extension': (file, json) => json === `${stem(file)}${SUPPLEMENTAL}.json`,
+    'pair-video': (file, json, { item, location }) => {
+      const still = files(source).find(
+        (other) =>
+          other.item.type === 'photo' &&
+          posix.dirname(other.location.path) === posix.dirname(location.path) &&
+          stem(basename(other.location.path)) === stem(file),
+      )
+      return item.type === 'video' && item.group === still?.item.sha1 && json === still.location.sidecar
+    },
+    edited: (file, json, { item, location }) => {
+      const original = files(source).find(
+        (other) =>
+          posix.dirname(other.location.path) === posix.dirname(location.path) &&
+          extname(other.location.path) === extname(file) &&
+          stem(file).startsWith(`${stem(basename(other.location.path))}-`),
+      )
+      return item.group === original?.item.sha1 && item.sha1 !== original.item.sha1 && json === original.location.sidecar
+    },
+    'shared-cut': (file, json, { location }) => {
+      const { name } = numbered(file)!
+      return name.length > SIDECAR_NAME_LENGTH && json === `${cut(name)}.json` && inFolder(location, name).location.sidecar === json
+    },
+    none: (_, json) => json === null,
+  }
+
+  test.each(Object.keys(SIDECAR_RULES) as SidecarRule[])('has files for the rule: %s', (rule) => {
+    const ofRule = files(source).filter(({ location }) => location.sidecarRule === rule)
+    expect(ofRule).not.toEqual([])
+    for (const found of ofRule) {
+      const file = basename(found.location.path)
+      expect(named[rule](file, found.location.sidecar ?? null, found), `${file} and ${found.location.sidecar}`).toBe(true)
+    }
+  })
+
+  test('every file of the list is in the year folder, with its rule and JSON', () => {
+    const inYear = files(source).filter(({ location }) => posix.dirname(location.path) === yearFolder)
+    expect(inYear.map(({ location }) => [basename(location.path), location.sidecarRule, location.sidecar])).toEqual(
+      NAMED_FILES.map(({ name, rule, sidecar }) => [name, rule, sidecar]),
+    )
+    expect(files(source).every(({ location }) => location.sidecarRule)).toBe(true)
+    // The other sources don't say.
+    expect(files().filter(({ location }) => location.source !== source && location.sidecarRule)).toEqual([])
+  })
+
+  test('each rule is the only one that fits its files, but for the forms that look alike', () => {
+    const alike: Partial<Record<SidecarRule, SidecarRule[]>> = {
+      'number-in-title': ['supplemental'],
+      'shared-cut': ['name-cut'],
+    }
+    for (const found of files(source)) {
+      const file = basename(found.location.path)
+      const rule = found.location.sidecarRule!
+      const fitting = (Object.keys(named) as SidecarRule[]).filter((other) => {
+        // Only files with a number can be asked about the rules for those.
+        if (/numbered|shared-cut/.test(other) && !numbered(file)) return false
+        return named[other](file, found.location.sidecar ?? null, found)
+      })
+      expect(fitting.filter((other) => !alike[rule]?.includes(other)), file).toEqual([rule])
+    }
+  })
+
+  test('a JSON has the name its file was uploaded with, and every name is of one form on every system', () => {
+    for (const { name, sidecar, title } of NAMED_FILES) {
+      expect(name.normalize('NFC'), name).toBe(name)
+      // What Windows refuses.
+      expect(name, name).not.toMatch(/[<>:"/\\|?*]|[. ]$/)
+      if (!sidecar) continue
+      const json = readJson(join(dir, source, yearFolder, sidecar))
+      // The first file of a JSON is the one it was written for.
+      const first = NAMED_FILES.find((file) => file.sidecar === sidecar)!
+      expect(json.title, sidecar).toBe(first.title ?? first.name)
+      if (first.name === name && numbered(name) && title) expect(title).toBe(numbered(name)!.name)
+    }
+    for (const { sidecar, title } of ORPHAN_SIDECARS) {
+      expect(readJson(join(dir, source, yearFolder, sidecar)).title).toBe(title)
+      expect(files(source).filter(({ location }) => location.sidecar === sidecar)).toEqual([])
+    }
+  })
+
+  test('no file is dated like its JSON by what is in it, so one that is joined to the wrong JSON shows', async () => {
+    const jsonDates = new Map<string, string[]>()
+    for (const { item, location } of files(source)) {
+      const own = item.type === 'video' ? await videoDate(location) : exifDate(location)
+      if (location.sidecar) expect(own, location.path).not.toBe(item.capturedAt)
+      else expect(own, location.path).toBe(item.capturedAt)
+      if (location.sidecar) jsonDates.set(item.capturedAt, [...(jsonDates.get(item.capturedAt) ?? []), location.sidecar])
+    }
+    // Each JSON has a date of its own.
+    for (const [date, sidecars] of jsonDates) expect(new Set(sidecars).size, date).toBe(1)
+  })
+
+  test('the album file has a French name, and neither the trash nor an album with no title is an album', () => {
+    const titleIn = (folder: string) => readJson(join(dir, source, 'Takeout/Google Photos', folder, 'métadonnées.json')).title
+    expect(titleIn('Week-end à la mer')).toBe('Week-end à la mer')
+    expect(titleIn('Sans titre(1)')).toBe('')
+    expect(listFiles(join(dir, source)).filter((path) => basename(path) === 'metadata.json')).toEqual([])
+
+    const albumsOf = (folder: string) =>
+      files(source)
+        .filter(({ location }) => location.path.startsWith(`Takeout/Google Photos/${folder}/`))
+        .map(({ item }) => item.albums)
+    expect(albumsOf('Week-end à la mer')).toHaveLength(5)
+    for (const albums of albumsOf('Week-end à la mer')) expect(albums).toEqual([{ source, title: 'Week-end à la mer' }])
+    expect(albumsOf('Sans titre(1)')).toEqual([[]])
+    expect(albumsOf('Corbeille')).toEqual([[]])
+    expect(find(source, 'Takeout/Google Photos/Corbeille/IMG_4070.jpg').item.flags).toEqual(['trashed'])
   })
 })
 

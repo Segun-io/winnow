@@ -3,6 +3,7 @@ import { mkdir, readdir, utimes, writeFile } from 'node:fs/promises'
 import { dirname, join, posix } from 'node:path'
 import type { Expected, ExpectedItem, ExpectedSource, Flag } from './expected.ts'
 import { heic, jpeg, png, rawStandIn, video, type Media } from './media.ts'
+import { NAMED_FILES, ORPHAN_SIDECARS, type SidecarRule } from './takeout-names.ts'
 
 /** The modification time of every file, except those whose capture date can only come from it. */
 const EXTRACTED_AT = new Date('2024-01-15T09:00:00Z')
@@ -13,6 +14,7 @@ interface MediaFacts {
   /** The still or original this is decided with. */
   partOf?: Media
   sidecar?: string | null
+  sidecarRule?: SidecarRule
   modifiedAt?: Date
 }
 
@@ -35,6 +37,8 @@ export async function generateFixtures(outDir: string): Promise<Generated> {
   await writeSecondTakeout(fixtures.source('takeout-2', 'google-takeout'), reunion)
   await writeICloud(fixtures.source('icloud', 'icloud'), lighthouse)
   await writeFolder(fixtures.source('folder', 'folder'), lighthouse)
+  // Last, so that the sources before it keep their places in `expected.json`.
+  await writeNamedTakeout(fixtures.source('takeout-names', 'google-takeout'))
 
   await fixtures.write('expected.json', json(fixtures.expected))
   return { expected: fixtures.expected, written: fixtures.written }
@@ -150,6 +154,60 @@ async function writeSecondTakeout(source: Source, reunion: Media): Promise<void>
     sidecar: 'IMG_3001.jpg.supplemental-metadata.json',
   })
   await takeout.album('Family reunion', 'Family reunion', [shared])
+}
+
+/** A French account's Takeout, with files for every way Google names a JSON: see `takeout-names.ts`. */
+async function writeNamedTakeout(source: Source): Promise<void> {
+  const takeout = new Takeout(source, 'métadonnées.json')
+  const files = new Map<string, TakeoutFile>()
+  const sidecarDates = new Map<string, Date>()
+  const day = (index: number, hour: number) => new Date(Date.UTC(2023, 0, 1 + index, hour))
+  for (const [index, { rule, name, sidecar, title, partOf }] of NAMED_FILES.entries()) {
+    // The camera's clock was an hour ahead, so a file that is dated by itself, or by the JSON of another, shows.
+    const cameraAt = day(index, 11)
+    const takenAt = sidecar ? (sidecarDates.get(sidecar) ?? day(index, 10)) : cameraAt
+    if (sidecar) sidecarDates.set(sidecar, takenAt)
+    // A video starts with the picture of its still.
+    const still = /\.mp4$/i.test(name) ? NAMED_FILES.findIndex((other) => other.name === partOf) : -1
+    const file = await takeout.media(`Photos from 2023/${name}`, await mediaNamed(name, still < 0 ? index : still, cameraAt), {
+      takenAt,
+      sidecar,
+      sidecarRule: rule,
+      title,
+      partOf: partOf === undefined ? undefined : files.get(partOf)!.media,
+    })
+    files.set(name, file)
+  }
+  for (const [index, { sidecar, title }] of ORPHAN_SIDECARS.entries()) {
+    await takeout.sidecar(`Photos from 2023/${sidecar}`, title, { takenAt: day(NAMED_FILES.length + index, 10) })
+  }
+
+  const named = (...names: string[]) => names.map((name) => files.get(name)!)
+  await takeout.album(
+    'Week-end à la mer',
+    'Week-end à la mer',
+    named('IMG_4001.jpg', 'IMG_4030.jpg', 'IMG_4030-modifié.jpg', 'IMG_4050.HEIC', 'IMG_4050.MP4'),
+  )
+  // immich-go makes no album of a folder whose title is empty, unless it is asked to.
+  await takeout.album('Sans titre(1)', '', named('IMG_4002.jpg'))
+  // The trash is a folder with no file of its own to give it a title, so it isn't an album.
+  const trashed = NAMED_FILES.length + ORPHAN_SIDECARS.length
+  await takeout.media('Corbeille/IMG_4070.jpg', await jpeg('named trashed', day(trashed, 11)), {
+    takenAt: day(trashed, 10),
+    flags: ['trashed'],
+    sidecar: 'IMG_4070.jpg.supplemental-metadata.json',
+    sidecarRule: 'supplemental',
+  })
+}
+
+/** The kind of media its extension says. The picture comes from `seed`, not from the name, which EXIF could not hold. */
+function mediaNamed(name: string, seedIndex: number, takenAt: Date): Promise<Media> {
+  const seed = `named ${seedIndex}`
+  const extension = posix.extname(name).toLowerCase()
+  if (extension === '.png') return png(seed)
+  if (extension === '.heic') return heic(seed, takenAt)
+  if (extension === '.mp4') return video(seed, 'mp4', takenAt)
+  return jpeg(seed, takenAt)
 }
 
 async function writeICloud(source: Source, lighthouse: Media): Promise<void> {
@@ -275,7 +333,8 @@ class Source {
   async media(path: string, media: Media, facts: MediaFacts): Promise<void> {
     await this.write(path, media.bytes, facts.modifiedAt)
     const sidecar = facts.sidecar === undefined ? {} : { sidecar: facts.sidecar }
-    this.#fixtures.item(media, facts).locations.push({ source: this.#source.name, path, ...sidecar })
+    const rule = facts.sidecarRule === undefined ? {} : { sidecarRule: facts.sidecarRule }
+    this.#fixtures.item(media, facts).locations.push({ source: this.#source.name, path, ...sidecar, ...rule })
     this.#source.mediaFiles += 1
   }
 
@@ -306,10 +365,13 @@ interface TakeoutFile {
 
 class Takeout {
   readonly #source: Source
+  /** What the account's language calls the file with an album's title. */
+  readonly #albumFile: string
   readonly #sidecars = new Set<string>()
 
-  constructor(source: Source) {
+  constructor(source: Source, albumFile = 'metadata.json') {
     this.#source = source
+    this.#albumFile = albumFile
   }
 
   /** The path is relative to `Takeout/Google Photos`. */
@@ -317,23 +379,27 @@ class Takeout {
     const fullPath = posix.join('Takeout/Google Photos', path)
     await this.#source.media(fullPath, media, { ...facts, sidecar: facts.sidecar ?? null })
     if (facts.sidecar) {
-      const sidecarPath = posix.join(posix.dirname(fullPath), facts.sidecar)
       // Files that share a JSON come after the one it was written for.
-      if (!this.#sidecars.has(sidecarPath)) {
-        this.#sidecars.add(sidecarPath)
-        await this.#source.write(sidecarPath, json(photoMetadata(facts.title ?? posix.basename(path), facts)))
-      }
+      await this.sidecar(posix.join(posix.dirname(path), facts.sidecar), facts.title ?? posix.basename(path), facts)
     }
     return { path: fullPath, media, facts }
   }
 
-  /** Album folders hold copies of the files and of their JSON. */
+  /** Writes a JSON, unless it is there already. The path is relative to `Takeout/Google Photos`. */
+  async sidecar(path: string, title: string, facts: TakeoutFacts): Promise<void> {
+    const fullPath = posix.join('Takeout/Google Photos', path)
+    if (this.#sidecars.has(fullPath)) return
+    this.#sidecars.add(fullPath)
+    await this.#source.write(fullPath, json(photoMetadata(title, facts)))
+  }
+
+  /** Album folders hold copies of the files and of their JSON. One with no title is not an album to immich-go. */
   async album(folder: string, title: string, files: TakeoutFile[]): Promise<void> {
     const metadata = { title, description: '', access: 'protected', date: googleDate(EXTRACTED_AT) }
-    await this.#source.write(posix.join('Takeout/Google Photos', folder, 'metadata.json'), json(metadata))
+    await this.#source.write(posix.join('Takeout/Google Photos', folder, this.#albumFile), json(metadata))
     for (const { path, media, facts } of files) {
       const copy = await this.media(posix.join(folder, posix.basename(path)), media, facts)
-      this.#source.addToAlbum(copy.path, title)
+      if (title) this.#source.addToAlbum(copy.path, title)
     }
   }
 }
