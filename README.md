@@ -13,9 +13,14 @@ Needs Node 24 or later and pnpm.
 
 ```bash
 pnpm install
-pnpm dev      # run the app with hot reload
-pnpm verify   # lint, typecheck, unit tests and end-to-end tests
+pnpm dev        # run the app with hot reload
+pnpm verify     # lint, typecheck, unit tests and end-to-end tests
+pnpm fixtures   # write synthetic sources of each kind into fixtures/
 ```
+
+`fixtures/expected.json` lists every item in those sources with its date, albums, flags, group and locations. Tests
+get the same files from `generateFixtures()` in [scripts/fixtures/generate.ts](scripts/fixtures/generate.ts). Never
+commit real photos.
 
 On Linux the end-to-end tests need a display (or `xvfb-run`) and Electron's system libraries (`libnss3`, `libasound2`).
 
