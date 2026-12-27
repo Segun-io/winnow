@@ -3,9 +3,9 @@ import { createHash } from 'node:crypto'
 import { mkdtemp, readFile, rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import sharp from 'sharp'
+import sharp, { type Sharp } from 'sharp'
 import { findFfmpeg } from '../../src/main/ffmpeg.ts'
-import { wrapHeic } from './heic.ts'
+import { type HevcPicture, wrapHeic } from './heic.ts'
 
 export interface Media {
   bytes: Buffer
@@ -17,11 +17,18 @@ export interface Media {
 
 const WIDTH = 48
 const HEIGHT = 32
+/** Of the six colors in a picture. */
+const COLUMNS = 3
+const ROWS = 2
 
-/** A six-tile picture whose colors come from the seed, so each seed gives different content. */
-function picture(seed: string) {
-  const colors = createHash('sha1').update(seed).digest().subarray(0, 18)
-  return sharp(colors, { raw: { width: 3, height: 2, channels: 3 } }).resize(WIDTH, HEIGHT, { kernel: 'nearest' })
+/** A picture of six colored squares, row by row. */
+function picture(colors: Buffer, width = WIDTH, height = HEIGHT) {
+  return sharp(colors, { raw: { width: COLUMNS, height: ROWS, channels: 3 } }).resize(width, height, { kernel: 'nearest' })
+}
+
+/** Six colors in RGB that come from the seed, so each seed gives a picture with different content. */
+export function colorsOf(seed: string): Buffer {
+  return createHash('sha1').update(seed).digest().subarray(0, COLUMNS * ROWS * 3)
 }
 
 /** As EXIF writes it. The offset from UTC goes in another tag. */
@@ -30,7 +37,7 @@ function exifDate(date: Date): string {
 }
 
 export async function jpeg(seed: string, takenAt: Date): Promise<Media> {
-  const image = picture(seed).withExif({
+  const image = picture(colorsOf(seed)).withExif({
     IFD0: { ImageDescription: seed },
     // sharp's name for the Exif IFD.
     IFD2: { DateTimeOriginal: exifDate(takenAt), OffsetTimeOriginal: '+00:00' },
@@ -39,15 +46,51 @@ export async function jpeg(seed: string, takenAt: Date): Promise<Media> {
 }
 
 export async function png(seed: string): Promise<Media> {
-  return { bytes: await picture(seed).png().toBuffer(), type: 'photo', width: WIDTH, height: HEIGHT }
+  return { bytes: await picture(colorsOf(seed)).png().toBuffer(), type: 'photo', width: WIDTH, height: HEIGHT }
 }
 
-/** sharp can't write HEIC and ffmpeg can only encode the HEVC frame inside it, so the container is built here. */
+/** One picture, with nothing else but its EXIF. */
 export async function heic(seed: string, takenAt: Date): Promise<Media> {
-  const x265 = 'pools=none:frame-threads=1:info=0:log-level=none'
-  const hevc = await encode(seed, 'hevc', ['-frames:v', '1', '-c:v', 'libx265', '-x265-params', x265])
-  const bytes = wrapHeic({ hevc, exif: appleExif(takenAt), width: WIDTH, height: HEIGHT })
+  const tiles = [await hevcPicture(picture(colorsOf(seed)), WIDTH, HEIGHT)]
+  const bytes = wrapHeic({ tiles, columns: 1, exif: appleExif(takenAt) })
   return { bytes, type: 'photo', width: WIDTH, height: HEIGHT }
+}
+
+/** The long edge is 288 pixels. It shows the colors of another seed, so that it can be told from the picture itself. */
+export async function heicWithThumbnail(seed: string, thumbnailSeed: string, takenAt: Date): Promise<Media> {
+  const [width, height] = [384, 256]
+  const tiles = [await hevcPicture(picture(colorsOf(seed), width, height), width, height)]
+  const thumbnail = await hevcPicture(picture(colorsOf(thumbnailSeed), 288, 192), 288, 192)
+  return { bytes: wrapHeic({ tiles, columns: 1, exif: appleExif(takenAt), thumbnail }), type: 'photo', width, height }
+}
+
+/** As iPhones write them: a grid of tiles, here one for each color. */
+export async function tiledHeic(seed: string, takenAt: Date): Promise<Media> {
+  const colors = colorsOf(seed)
+  const tiles = await Promise.all(
+    Array.from({ length: COLUMNS * ROWS }, (_, index) => {
+      const [r, g, b] = colors.subarray(index * 3)
+      const background = { r: r!, g: g!, b: b! }
+      return hevcPicture(sharp({ create: { width: TILE, height: TILE, channels: 3, background } }), TILE, TILE)
+    }),
+  )
+  const bytes = wrapHeic({ tiles, columns: COLUMNS, exif: appleExif(takenAt) })
+  return { bytes, type: 'photo', width: TILE * COLUMNS, height: TILE * ROWS }
+}
+
+const TILE = 64
+/**
+ * Without looking ahead, as cameras do it. With that, a Windows build of ffmpeg 6.1.1 corrupted its memory in about half
+ * of the runs with more than one frame, and ended with exit code 0xC0000374 and not a word.
+ */
+const X265 = [
+  ...['-c:v', 'libx265'],
+  ...['-x265-params', 'pools=none:frame-threads=1:bframes=0:rc-lookahead=0:info=0:log-level=none'],
+]
+
+/** sharp can't write HEIC and ffmpeg can only encode the HEVC frame inside it, so the container is built in heic.ts. */
+async function hevcPicture(image: Sharp, width: number, height: number): Promise<HevcPicture> {
+  return { hevc: await encode(image, 'hevc', ['-frames:v', '1', ...X265]), width, height }
 }
 
 /**
@@ -85,11 +128,18 @@ export async function video(
   createdAt: Date,
   appleDate?: string,
 ): Promise<Media> {
-  const bytes = await encode(seed, VIDEO_FORMATS[extension], [
+  const bytes = await encode(picture(colorsOf(seed)), VIDEO_FORMATS[extension], [
     ...['-frames:v', '5', '-c:v', 'libx264', '-threads', '1'],
     ...['-metadata', `creation_time=${createdAt.toISOString()}`],
     ...(appleDate ? ['-movflags', 'use_metadata_tags', '-metadata', `com.apple.quicktime.creationdate=${appleDate}`] : []),
   ])
+  return { bytes, type: 'video', width: WIDTH, height: HEIGHT }
+}
+
+/** Half a second of HEVC in a MOV, as iPhones write it. */
+export async function hevcVideo(seed: string, createdAt: Date): Promise<Media> {
+  const args = ['-frames:v', '5', ...X265, '-tag:v', 'hvc1', '-metadata', `creation_time=${createdAt.toISOString()}`]
+  const bytes = await encode(picture(colorsOf(seed)), 'mov', args)
   return { bytes, type: 'video', width: WIDTH, height: HEIGHT }
 }
 
@@ -98,8 +148,8 @@ export function rawStandIn(seed: string): Media {
   return { bytes: Buffer.from(`Winnow fixture, not a real RAW file: ${seed}\n`), type: 'photo', width: null, height: null }
 }
 
-async function encode(seed: string, format: string, args: string[]): Promise<Buffer> {
-  const frame = await picture(seed).png().toBuffer()
+async function encode(image: Sharp, format: string, args: string[]): Promise<Buffer> {
+  const frame = await image.png().toBuffer()
   // These video formats need a seekable output, so not a pipe.
   const dir = await mkdtemp(join(tmpdir(), 'winnow-fixtures-'))
   try {
@@ -116,9 +166,12 @@ async function encode(seed: string, format: string, args: string[]): Promise<Buf
 
 function run(command: string, args: string[], stdin: Buffer): Promise<void> {
   return new Promise((resolve, reject) => {
-    const child = execFile(command, args, { timeout: 60_000 }, (error) => {
-      if (error) reject(new Error(`ffmpeg failed: ${error.message}`))
-      else resolve()
+    const child = execFile(command, args, { timeout: 60_000 }, (error, _stdout, stderr) => {
+      if (!error) return resolve()
+      // Windows says why it ended a program in the exit code, which is easier to look up as hexadecimal.
+      const code = typeof error.code === 'number' ? `0x${(error.code >>> 0).toString(16)}` : error.code
+      const why = `exit code ${code}, signal ${error.signal}, stderr: ${stderr.trim() || 'nothing'}`
+      reject(new Error(`ffmpeg failed: ${why}\n${args.join(' ')}`))
     })
     // ffmpeg can stop reading early. If that was a failure, its exit code reports it.
     child.stdin?.on('error', () => {})

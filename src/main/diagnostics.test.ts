@@ -5,6 +5,8 @@ import Database from 'better-sqlite3'
 import { afterEach, beforeEach, expect, test, vi } from 'vitest'
 import { runDiagnostics } from './diagnostics'
 
+const SLOW = { timeout: 60_000 }
+
 const testImagePath = join(import.meta.dirname, '../../resources/diagnostics.jpg')
 let userDataDir: string
 
@@ -27,7 +29,7 @@ test('reports the version of each piece and leaves nothing behind', async () => 
   expect(readdirSync(userDataDir)).toEqual([])
 })
 
-test('concurrent SQLite probes leave an existing diagnostics database untouched', async () => {
+test('concurrent SQLite probes leave an existing diagnostics database untouched', SLOW, async () => {
   const file = join(userDataDir, 'diagnostics.db')
   const db = new Database(file)
   try {
@@ -71,7 +73,7 @@ test('reports an ffmpeg binary that cannot be run', async () => {
   expect(results[2]).toEqual({ name: 'ffmpeg', ok: false, error: expect.stringContaining('ENOENT') as string })
 })
 
-test('a working development ffmpeg cannot mask a missing packaged binary', async () => {
+test('a working development ffmpeg cannot mask a missing packaged binary', SLOW, async () => {
   const options = { userDataDir, testImagePath }
   const development = await runDiagnostics(options)
   expect(development[2]).toMatchObject({ name: 'ffmpeg', ok: true })

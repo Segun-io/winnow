@@ -20,6 +20,11 @@ export interface ExpectedItem {
   width: number | null
   height: number | null
   /**
+   * How the HEIC is built, if it isn't just one picture. In `thumbnail`, it also has a smaller one, which shows other
+   * colors. In `tiled`, the picture is a grid of smaller ones.
+   */
+  heic?: 'thumbnail' | 'tiled'
+  /**
    * From the best source there is: Takeout JSON, then iCloud CSV, then EXIF, then the date in an MP4, MOV, M4V or 3GP,
    * then the file's modification time.
    */

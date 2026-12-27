@@ -2,6 +2,7 @@ import { dirname } from 'node:path'
 import type { Diagnostic, WinnowApi } from '../shared/api'
 import { Project, type ProjectOptions } from './project'
 import type { RecentProjects } from './recent-projects'
+import { serve } from './serve'
 
 export interface FolderPrompt {
   title: string
@@ -33,6 +34,7 @@ export class Api implements WinnowApi {
     try {
       this.#project = await Project.open(path, this.#options.projectOptions)
       this.#project.resumeScans()
+      this.#project.pictures.fill()
     } catch (error) {
       // The start screen lists it, and choosing it there shows what is wrong.
       console.error(error)
@@ -43,6 +45,11 @@ export class Api implements WinnowApi {
   dispose(): void {
     this.#project?.close()
     this.#project = null
+  }
+
+  /** Answers a `winnow://` request. */
+  serve(request: Request): Promise<Response> {
+    return serve(this.#project, request)
   }
 
   runDiagnostics(): Promise<Diagnostic[]> {
@@ -107,10 +114,15 @@ export class Api implements WinnowApi {
     await this.#current().removeSource(id)
   }
 
+  async setVisibleItems(hashes: string[]): Promise<void> {
+    await Promise.resolve(this.#project?.pictures.setVisible(hashes))
+  }
+
   async #show(project: Project): Promise<void> {
     this.dispose()
     this.#project = project
     project.resumeScans()
+    project.pictures.fill()
     await this.#options.recentProjects.opened(project.path)
   }
 

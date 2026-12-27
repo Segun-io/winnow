@@ -22,6 +22,14 @@ export interface ScanOptions {
   packagedResourcesPath?: string
 }
 
+/** Called while the database can be used, so not after `stop`. */
+export interface ScanListener {
+  /** Files were read, and there may be new items. */
+  foundItems(): void
+  /** A scan has ended, whether it finished or not. */
+  scanned(): void
+}
+
 /** More would mostly wait for the disk. One processor core is left to the rest of the app. */
 const FILES_AT_ONCE = Math.max(1, Math.min(4, availableParallelism() - 1))
 /** A folder can have all files of an export, and what was asked of the disk can't be taken back. */
@@ -45,10 +53,17 @@ export class Scanner {
   readonly #waiting: number[] = []
   #running: SourceScan | null = null
   readonly #failures = new Map<number, string>()
+  #stopped = false
+  readonly #listener: ScanListener | undefined
 
-  constructor(db: Database.Database, options: ScanOptions = {}) {
+  constructor(db: Database.Database, options: ScanOptions = {}, listener?: ScanListener) {
     this.#db = db
     this.#options = options
+    this.#listener = listener
+  }
+
+  isScanning(): boolean {
+    return this.#running !== null
   }
 
   /** The sources whose last scan didn't finish, or that never had one. */
@@ -89,6 +104,7 @@ export class Scanner {
 
   /** Saves what was read. The database isn't used after this, so it can be closed. */
   stop(): void {
+    this.#stopped = true
     this.#waiting.length = 0
     this.#running?.stop()
   }
@@ -100,7 +116,7 @@ export class Scanner {
   async #work(): Promise<void> {
     if (this.#running) return
     for (let id = this.#waiting.shift(); id !== undefined; id = this.#waiting.shift()) {
-      const scan = new SourceScan(this.#db, id, this.#options)
+      const scan = new SourceScan(this.#db, id, this.#options, () => this.#listener?.foundItems())
       this.#running = scan
       try {
         await scan.run()
@@ -108,6 +124,7 @@ export class Scanner {
         if (!scan.stopped) this.#failures.set(id, error instanceof Error ? error.message : String(error))
       }
       this.#running = null
+      if (!this.#stopped) this.#listener?.scanned()
     }
   }
 }
@@ -145,12 +162,14 @@ class SourceScan {
   #device: number | null = null
   /** Aborts when the scan is stopped, and when it fails. */
   readonly #controller = new AbortController()
+  readonly #onSaved: () => void
   readonly #unsaved: ReadFile[] = []
   #savedAt = 0
   #reading: { startedAt: number; doneFiles: number; totalFiles: number; doneWork: number; totalWork: number } | null =
     null
 
-  constructor(db: Database.Database, sourceId: number, options: ScanOptions) {
+  constructor(db: Database.Database, sourceId: number, options: ScanOptions, onSaved: () => void) {
+    this.#onSaved = onSaved
     this.#db = db
     this.sourceId = sourceId
     this.#options = options
@@ -477,6 +496,7 @@ class SourceScan {
       }
       refreshItems(this.#db, items)
     })()
+    if (!this.stopped) this.#onSaved()
   }
 
   /** Requests from the window, mostly. Rejects if the scan was stopped meanwhile. */

@@ -120,11 +120,13 @@ describe('expected.json matches the files', () => {
   // libheif, because that is what the app decodes HEIC with.
   test('every HEIC decodes at its stated size to the picture that starts its video', async () => {
     const heics = files().filter(({ location }) => HEIC.test(location.path))
-    expect(heics).toHaveLength(4)
+    expect(heics).toHaveLength(6)
     for (const { item, location } of heics) {
       const file = locate(location)
       const { width, height, data } = await decodeHeic({ buffer: readFileSync(file) })
       expect({ width, height }, file).toEqual({ width: item.width, height: item.height })
+      // Those have no video. The tests of thumbnails look at their pictures.
+      if (item.heic) continue
       // Encoded separately from the same colors, so they differ a little. Google makes an MP4 of the video.
       const frame = await firstFrame(file.replace(HEIC, location.source === 'takeout-names' ? '.MP4' : '.MOV'))
       expect(frame).toHaveLength(data.length)
@@ -485,7 +487,7 @@ describe('plain folder quirks', () => {
       dated[exif ? 'exif' : inVideo ? 'video' : 'fileTime'] += 1
       expect(exif ?? inVideo ?? statSync(locate(location)).mtime.toISOString(), location.path).toBe(item.capturedAt)
     }
-    expect(dated).toEqual({ exif: 2, video: 4, fileTime: 2 })
+    expect(dated).toEqual({ exif: 4, video: 5, fileTime: 2 })
   })
 
   test('an MP4, a MOV and a 3GP have a date that differs from their file time', () => {
