@@ -1,0 +1,364 @@
+{
+  "machine": {
+    "platform": "darwin",
+    "arch": "arm64",
+    "osRelease": "27.0.0",
+    "osVersion": "Darwin Kernel Version 27.0.0: Tue Aug 11 21:02:57 PDT 2026; root:xnu-13432.1.9~1/RELEASE_ARM64_T8132",
+    "cpu": "Apple M4",
+    "logicalCores": 10,
+    "memoryGb": 32,
+    "node": "v26.13.0",
+    "loadavg": [
+      3.44,
+      3.91,
+      4.65
+    ],
+    "cpuBusyPercentBefore": 3.3,
+    "when": "2026-12-27T18:23:27.201Z"
+  },
+  "runs": 3,
+  "versions": {
+    "ffmpeg-static": "ffmpeg version 6.0",
+    "ffmpeg-new": "ffmpeg version 9.1-https://www.martin-riedl.de"
+  },
+  "encoders": {
+    "ffmpeg-static": [
+      "libx264",
+      "h264_videotoolbox"
+    ],
+    "ffmpeg-new": [
+      "libx264",
+      "h264_videotoolbox"
+    ]
+  },
+  "previews": [
+    {
+      "ffmpeg": "ffmpeg-static",
+      "file": "hevc10-hlg-1080p30.mov",
+      "encoder": "libx264",
+      "ok": "3/3",
+      "cpuBusyPercentBefore": 3.2,
+      "firstFragmentMs": 125.5,
+      "firstFragmentRuns": [
+        155.8,
+        125.5,
+        124.9
+      ],
+      "firstByteMs": 28.6,
+      "totalMs": 1645.3,
+      "megabytes": 2.05
+    },
+    {
+      "ffmpeg": "ffmpeg-static",
+      "file": "hevc10-hlg-1080p30.mov",
+      "encoder": "h264_videotoolbox",
+      "ok": "3/3",
+      "cpuBusyPercentBefore": 4.1,
+      "firstFragmentMs": 186.8,
+      "firstFragmentRuns": [
+        222.7,
+        186.8,
+        183.7
+      ],
+      "firstByteMs": 128.5,
+      "totalMs": 1670.5,
+      "megabytes": 6.03
+    },
+    {
+      "ffmpeg": "ffmpeg-static",
+      "file": "hevc8-1080p30.mov",
+      "encoder": "libx264",
+      "ok": "3/3",
+      "cpuBusyPercentBefore": 2.6,
+      "firstFragmentMs": 193.5,
+      "firstFragmentRuns": [
+        216.4,
+        193.5,
+        191.8
+      ],
+      "firstByteMs": 46.6,
+      "totalMs": 2202.4,
+      "megabytes": 1.96
+    },
+    {
+      "ffmpeg": "ffmpeg-static",
+      "file": "hevc8-1080p30.mov",
+      "encoder": "h264_videotoolbox",
+      "ok": "3/3",
+      "cpuBusyPercentBefore": 11.4,
+      "firstFragmentMs": 246.2,
+      "firstFragmentRuns": [
+        246.2,
+        238.1,
+        247
+      ],
+      "firstByteMs": 148.9,
+      "totalMs": 2286.7,
+      "megabytes": 6.02
+    },
+    {
+      "ffmpeg": "ffmpeg-static",
+      "file": "hevc8-2160p30.mov",
+      "encoder": "libx264",
+      "ok": "3/3",
+      "cpuBusyPercentBefore": 13.1,
+      "firstFragmentMs": 373.5,
+      "firstFragmentRuns": [
+        397.9,
+        360.7,
+        373.5
+      ],
+      "firstByteMs": 142.4,
+      "totalMs": 3683.9,
+      "megabytes": 1.57
+    },
+    {
+      "ffmpeg": "ffmpeg-static",
+      "file": "hevc8-2160p30.mov",
+      "encoder": "h264_videotoolbox",
+      "ok": "3/3",
+      "cpuBusyPercentBefore": 13.1,
+      "firstFragmentMs": 379.3,
+      "firstFragmentRuns": [
+        381.1,
+        379.3,
+        372.5
+      ],
+      "firstByteMs": 257.2,
+      "totalMs": 3579.5,
+      "megabytes": 5.66
+    },
+    {
+      "ffmpeg": "ffmpeg-static",
+      "file": "immich-train.mov",
+      "encoder": "libx264",
+      "ok": "3/3",
+      "cpuBusyPercentBefore": 4.9,
+      "firstFragmentMs": 227,
+      "firstFragmentRuns": [
+        258.2,
+        227,
+        216.2
+      ],
+      "firstByteMs": 67.8,
+      "totalMs": 3376.4,
+      "megabytes": 2.43
+    },
+    {
+      "ffmpeg": "ffmpeg-static",
+      "file": "immich-train.mov",
+      "encoder": "h264_videotoolbox",
+      "ok": "3/3",
+      "cpuBusyPercentBefore": 5.2,
+      "firstFragmentMs": 247.7,
+      "firstFragmentRuns": [
+        278.5,
+        246.5,
+        247.7
+      ],
+      "firstByteMs": 165.6,
+      "totalMs": 3303,
+      "megabytes": 4.41
+    },
+    {
+      "ffmpeg": "ffmpeg-new",
+      "file": "hevc10-hlg-1080p30.mov",
+      "encoder": "libx264",
+      "ok": "3/3",
+      "cpuBusyPercentBefore": 4.5,
+      "firstFragmentMs": 127.3,
+      "firstFragmentRuns": [
+        152.6,
+        122.2,
+        127.3
+      ],
+      "firstByteMs": 34.3,
+      "totalMs": 1376.4,
+      "megabytes": 2.07
+    },
+    {
+      "ffmpeg": "ffmpeg-new",
+      "file": "hevc10-hlg-1080p30.mov",
+      "encoder": "h264_videotoolbox",
+      "ok": "3/3",
+      "cpuBusyPercentBefore": 6.3,
+      "firstFragmentMs": 201.3,
+      "firstFragmentRuns": [
+        219.3,
+        189.7,
+        201.3
+      ],
+      "firstByteMs": 137.7,
+      "totalMs": 1391.7,
+      "megabytes": 6.02
+    },
+    {
+      "ffmpeg": "ffmpeg-new",
+      "file": "hevc8-1080p30.mov",
+      "encoder": "libx264",
+      "ok": "3/3",
+      "cpuBusyPercentBefore": 9.2,
+      "firstFragmentMs": 127.7,
+      "firstFragmentRuns": [
+        144.6,
+        127.7,
+        125
+      ],
+      "firstByteMs": 40,
+      "totalMs": 1314.3,
+      "megabytes": 1.97
+    },
+    {
+      "ffmpeg": "ffmpeg-new",
+      "file": "hevc8-1080p30.mov",
+      "encoder": "h264_videotoolbox",
+      "ok": "3/3",
+      "cpuBusyPercentBefore": 1.8,
+      "firstFragmentMs": 200.6,
+      "firstFragmentRuns": [
+        220.4,
+        200.6,
+        188
+      ],
+      "firstByteMs": 136.5,
+      "totalMs": 1366.4,
+      "megabytes": 6.02
+    },
+    {
+      "ffmpeg": "ffmpeg-new",
+      "file": "hevc8-2160p30.mov",
+      "encoder": "libx264",
+      "ok": "3/3",
+      "cpuBusyPercentBefore": 6.8,
+      "firstFragmentMs": 263.4,
+      "firstFragmentRuns": [
+        296.6,
+        263.4,
+        254.2
+      ],
+      "firstByteMs": 93.4,
+      "totalMs": 2376.9,
+      "megabytes": 1.58
+    },
+    {
+      "ffmpeg": "ffmpeg-new",
+      "file": "hevc8-2160p30.mov",
+      "encoder": "h264_videotoolbox",
+      "ok": "3/3",
+      "cpuBusyPercentBefore": 2.3,
+      "firstFragmentMs": 297.7,
+      "firstFragmentRuns": [
+        311.3,
+        287.5,
+        297.7
+      ],
+      "firstByteMs": 203,
+      "totalMs": 2271.4,
+      "megabytes": 5.69
+    },
+    {
+      "ffmpeg": "ffmpeg-new",
+      "file": "immich-train.mov",
+      "encoder": "libx264",
+      "ok": "3/3",
+      "cpuBusyPercentBefore": 5.9,
+      "firstFragmentMs": 211.1,
+      "firstFragmentRuns": [
+        237.5,
+        207.6,
+        211.1
+      ],
+      "firstByteMs": 64.5,
+      "totalMs": 2781.4,
+      "megabytes": 2.42
+    },
+    {
+      "ffmpeg": "ffmpeg-new",
+      "file": "immich-train.mov",
+      "encoder": "h264_videotoolbox",
+      "ok": "3/3",
+      "cpuBusyPercentBefore": 4.3,
+      "firstFragmentMs": 249.1,
+      "firstFragmentRuns": [
+        277.9,
+        248.7,
+        249.1
+      ],
+      "firstByteMs": 165.3,
+      "totalMs": 2717.8,
+      "megabytes": 4.29
+    }
+  ],
+  "frameGrabs": [
+    {
+      "ffmpeg": "ffmpeg-static",
+      "file": "h264-1080p30.mp4",
+      "medianMs": 140.3,
+      "minMs": 137.5,
+      "maxMs": 143.1
+    },
+    {
+      "ffmpeg": "ffmpeg-static",
+      "file": "hevc10-hlg-1080p30.mov",
+      "medianMs": 85.1,
+      "minMs": 84.8,
+      "maxMs": 85.4
+    },
+    {
+      "ffmpeg": "ffmpeg-static",
+      "file": "hevc8-1080p30.mov",
+      "medianMs": 138,
+      "minMs": 137.4,
+      "maxMs": 138.5
+    },
+    {
+      "ffmpeg": "ffmpeg-static",
+      "file": "hevc8-2160p30.mov",
+      "medianMs": 261.9,
+      "minMs": 252.8,
+      "maxMs": 275.1
+    },
+    {
+      "ffmpeg": "ffmpeg-static",
+      "file": "immich-train.mov",
+      "medianMs": 198.3,
+      "minMs": 193.9,
+      "maxMs": 230.8
+    },
+    {
+      "ffmpeg": "ffmpeg-new",
+      "file": "h264-1080p30.mp4",
+      "medianMs": 242.1,
+      "minMs": 237.3,
+      "maxMs": 243.8
+    },
+    {
+      "ffmpeg": "ffmpeg-new",
+      "file": "hevc10-hlg-1080p30.mov",
+      "medianMs": 89.9,
+      "minMs": 87.8,
+      "maxMs": 93
+    },
+    {
+      "ffmpeg": "ffmpeg-new",
+      "file": "hevc8-1080p30.mov",
+      "medianMs": 91.3,
+      "minMs": 90.7,
+      "maxMs": 104.8
+    },
+    {
+      "ffmpeg": "ffmpeg-new",
+      "file": "hevc8-2160p30.mov",
+      "medianMs": 186.3,
+      "minMs": 183.9,
+      "maxMs": 189.6
+    },
+    {
+      "ffmpeg": "ffmpeg-new",
+      "file": "immich-train.mov",
+      "medianMs": 202.4,
+      "minMs": 198.5,
+      "maxMs": 208.3
+    }
+  ]
+}
