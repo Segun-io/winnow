@@ -2,11 +2,13 @@ import { mkdir, readdir, realpath, stat } from 'node:fs/promises'
 import { basename, dirname, join, resolve } from 'node:path'
 import { setImmediate as nextTurn } from 'node:timers/promises'
 import type Database from 'better-sqlite3'
-import type { Library, Place, ProjectInfo, Review, Source, SourceKind } from '../shared/api'
+import type { ItemDetails, Library, Place, ProjectInfo, Review, Source, SourceKind } from '../shared/api'
 import { checkDatabaseFiles, createDatabase, openDatabase, readCopy, ROWS_AT_ONCE } from './database'
+import { isHevc } from './hevc'
+import { findItem, openItemFile } from './item-files'
 import { countItems, deleteFiles } from './items'
 import { Pictures, type PictureOptions } from './pictures'
-import { readLibrary, readReview } from './review'
+import { readDetails, readLibrary, readReview } from './review'
 import { isWithin } from './safe-files'
 import { Scanner, type ScanOptions } from './scanner'
 import { inspectSource } from './source-folder'
@@ -105,6 +107,30 @@ export class Project {
 
   review(place: Place): Review {
     return readReview(this.db, place, this.#removing)
+  }
+
+  /** Null if there is no such item. */
+  async itemDetails(hash: string): Promise<ItemDetails | null> {
+    const details = readDetails(this.db, hash, this.#removing)
+    if (!details) return null
+    const parts = details.parts.map(async (part) => ({ ...part, isHevc: part.type === 'video' && (await this.#isHevc(part.hash)) }))
+    return { ...details, parts: await Promise.all(parts) }
+  }
+
+  /** False if none of the video's files can be read right now. */
+  async #isHevc(hash: string): Promise<boolean> {
+    for (const file of findItem(this.db, hash)?.files ?? []) {
+      const handle = await openItemFile(file).catch(() => null)
+      if (!handle) continue
+      try {
+        return await isHevc(handle)
+      } catch {
+        // Perhaps another one can be.
+      } finally {
+        await handle.close()
+      }
+    }
+    return false
   }
 
   /** Goes on with the scans that hadn't finished when the project was closed. */

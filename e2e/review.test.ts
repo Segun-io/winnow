@@ -1,12 +1,9 @@
-import { createHash } from 'node:crypto'
 import { mkdirSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { DatabaseSync } from 'node:sqlite'
 import { expect, type Locator, type Page } from '@playwright/test'
-import sharp from 'sharp'
 import { snapshot } from '../scripts/fixtures/snapshot.ts'
-import type { RunningApp } from './app'
-import { addSource, createProject, source, test } from './project'
+import { createLargeProject, review, test } from './project'
 
 const items = (page: Page) => page.getByRole('option')
 const selected = (page: Page) => page.getByRole('option', { selected: true })
@@ -26,17 +23,6 @@ const openFolder = async (page: Page, name: string, level?: number) => {
   const row = page.getByRole('treeitem', { name: new RegExp(`^${name}, `), level })
   await row.click()
   await expect(row).toHaveAttribute('aria-selected', 'true')
-}
-
-/** Scans these sources of the fixtures and shows all of their items. */
-async function review(app: RunningApp, project: string, dir: string, sources: string[]): Promise<void> {
-  await createProject(app, project)
-  for (const name of sources) {
-    await addSource(app, join(dir, name))
-    await expect(source(app.page, name)).toContainText('Scanned')
-  }
-  await app.page.getByRole('button', { name: 'Review' }).click()
-  await expect(items(app.page).first()).toBeVisible()
 }
 
 test('a range of ten is staged, filtered, undone in one step, and there after a restart', async ({ launch, exports }, testInfo) => {
@@ -260,44 +246,12 @@ test('what the user selects or opens while an undo is pending stays', async ({ l
   await expect(selected(page)).toHaveCount(0)
 })
 
-/** Puts photos into the database of a closed project, as if they had been scanned. The first 1,000 have a thumbnail, and some others. */
-async function addItems(project: string, count: number): Promise<void> {
-  const db = new DatabaseSync(join(project, 'winnow.db'))
-  const addItem = db.prepare("INSERT INTO items (hash, type, width, height, captured_at) VALUES (?, 'photo', 4032, 3024, ?)")
-  const addFile = db.prepare(`
-    INSERT INTO files (source_id, path, role, size, modified_at, folder_version, item_id) VALUES (1, ?, 'media', 1, 0, 1, ?)`)
-  const hashes = Array.from({ length: count }, (_, number) => createHash('sha1').update(`item ${number}`).digest('hex'))
-  db.exec('BEGIN')
-  for (const [number, hash] of hashes.entries()) {
-    const { lastInsertRowid } = addItem.run(hash, number * 60_000)
-    addFile.run(`${2000 + (number % 20)}/IMG_${String(number).padStart(5, '0')}.jpg`, lastInsertRowid)
-  }
-  db.exec('COMMIT')
-  db.close()
-
-  const noise = { type: 'gaussian', mean: 128, sigma: 40 } as const
-  const jpeg = await sharp({ create: { width: 320, height: 240, channels: 3, background: 'gray', noise } }).jpeg().toBuffer()
-  for (const hash of hashes.filter((_, number) => number < 1000 || number % 20 === 0)) {
-    mkdirSync(join(project, 'thumbs', hash.slice(0, 2)), { recursive: true })
-    writeFileSync(join(project, 'thumbs', hash.slice(0, 2), `${hash}.jpg`), jpeg)
-  }
-}
-
 test('80,000 items scroll from top to bottom without a task of over 100 ms', async ({ launch }, testInfo) => {
   test.setTimeout(180_000)
   const count = 80_000
-  const project = testInfo.outputPath('project')
-  const photos = testInfo.outputPath('photos')
-  mkdirSync(photos)
-  let app = await launch()
-  await createProject(app, project)
-  await addSource(app, photos)
-  await expect(source(app.page, 'photos')).toContainText('Scanned')
-  await app.close()
-  await addItems(project, count)
+  await createLargeProject(await launch(), testInfo.outputPath('project'), testInfo.outputPath('photos'), count)
 
-  app = await launch()
-  const { page } = app
+  const { page } = await launch()
   await page.getByRole('button', { name: 'Review' }).click()
   await expect(page.getByRole('option', { name: 'IMG_00000.jpg' })).toBeVisible({ timeout: 30_000 })
   const { tasks, rowsSeen, picturesSeen } = await page.getByRole('listbox').evaluate(async (grid) => {

@@ -70,6 +70,27 @@ export interface ReviewItem {
   members: string
 }
 
+/** What else there is to know about a `ReviewItem`. */
+export interface ItemDetails {
+  /** As in `ReviewItem`. If it is another string there, a scan has changed the group since. */
+  members: string
+  /** The items of the group, the main one first. */
+  parts: ItemPart[]
+  /** The labels of the sources that have one of them. */
+  sources: string[]
+  /** The titles of the albums that have one of them. */
+  albums: string[]
+}
+
+export interface ItemPart {
+  hash: string
+  /** Of one of its files. */
+  name: string
+  type: 'photo' | 'video'
+  /** Whether it is a video that only some computers can play. */
+  isHevc: boolean
+}
+
 /** An item as the user saw it when they decided about it. */
 export type SeenItem = Pick<ReviewItem, 'hash' | 'members' | 'decision'>
 
@@ -155,11 +176,14 @@ export interface WinnowApi {
 
   getLibrary(): Promise<Library>
   getReview(place: Place): Promise<Review>
+  /** Null if there is no such item. */
+  getItemDetails(hash: string): Promise<ItemDetails | null>
   /**
    * Decides about these items and all others in their groups, as one action. It is on the disk when this resolves.
-   * Rejects, and decides nothing, if one of them now has other members or another decision than the user saw.
+   * Rejects, and decides nothing, if one of them now has other members or another decision than the user saw. Otherwise,
+   * says whether that changed anything. If not, there is nothing new to undo.
    */
-  decide(items: SeenItem[], decision: Decision): Promise<void>
+  decide(items: SeenItem[], decision: Decision): Promise<boolean>
   /** Takes back the last action, also one from before a restart. Null if there is none left. */
   undo(): Promise<Undone | null>
 }
@@ -200,6 +224,7 @@ export const API_CHANNELS: Record<keyof WinnowApi, string> = {
   setVisibleItems: 'items:visible',
   getLibrary: 'review:library',
   getReview: 'review:get',
+  getItemDetails: 'review:details',
   decide: 'review:decide',
   undo: 'review:undo',
 }
