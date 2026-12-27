@@ -1,10 +1,11 @@
 import { execFile } from 'node:child_process'
 import { createHash } from 'node:crypto'
-import { mkdtempSync, readdirSync, readFileSync, rmSync, statSync } from 'node:fs'
+import { mkdtempSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { basename, dirname, extname, join, posix, sep } from 'node:path'
 import { promisify } from 'node:util'
 import ffmpegPath from 'ffmpeg-static'
+import decodeHeic from 'heic-decode'
 import sharp from 'sharp'
 import { afterAll, beforeAll, describe, expect, test } from 'vitest'
 import type { Expected, ExpectedItem, ExpectedLocation } from './expected.ts'
@@ -12,6 +13,7 @@ import { generateFixtures } from './generate.ts'
 
 const run = promisify(execFile)
 const MEDIA = /\.(jpe?g|png|heic|nef|mp4|mov)$/i
+const HEIC = /\.heic$/i
 
 let root: string
 let dir: string
@@ -38,6 +40,38 @@ test('refuses to write into a folder that has something in it', async () => {
   await expect(generateFixtures(dir)).rejects.toThrow('is not empty')
 })
 
+describe('pnpm fixtures', () => {
+  const cli = (folder: string) => run(process.execPath, [join(import.meta.dirname, 'cli.ts'), folder])
+
+  test('writes the sources, and replaces them when it runs again', async () => {
+    const folder = join(root, 'cli')
+    await cli(folder)
+    const first = hashTree(folder)
+    expect(first).toMatchObject(hashTree(dir))
+    rmSync(join(folder, 'takeout-1'), { recursive: true })
+    writeFileSync(join(folder, 'expected.json'), 'changed')
+    await cli(folder)
+    expect(Object.keys(hashTree(folder))).toEqual(Object.keys(first))
+    expect(hashTree(folder)).toMatchObject(hashTree(dir))
+  }, 60_000)
+
+  test.each(['notes.txt', 'icloud/Photos/mine.jpg'])('changes nothing in a folder with a file of yours: %s', async (path) => {
+    const folder = mkdtempSync(join(root, 'cli-'))
+    await cli(folder)
+    writeFileSync(join(folder, path), 'mine')
+    const before = hashTree(folder)
+    await expect(cli(folder)).rejects.toThrow(path)
+    expect(hashTree(folder)).toEqual(before)
+  }, 60_000)
+
+  test('changes nothing in a folder it never wrote to', async () => {
+    const folder = mkdtempSync(join(root, 'cli-'))
+    writeFileSync(join(folder, 'expected.json'), 'mine')
+    await expect(cli(folder)).rejects.toThrow('expected.json')
+    expect(readFileSync(join(folder, 'expected.json'), 'utf8')).toBe('mine')
+  })
+})
+
 describe('expected.json matches the files', () => {
   test('every media file is one location of the item with its hash', () => {
     const listed = expected.items.flatMap(({ sha1, locations }) =>
@@ -53,19 +87,33 @@ describe('expected.json matches the files', () => {
     }
   })
 
-  test('every picture and video decodes at its stated size, and a RAW file does not', async () => {
-    for (const item of expected.items) {
-      const file = locate(item.locations[0]!)
-      const args = ['-loglevel', 'error', '-i', file, '-frames:v', '1', '-f', 'rawvideo', '-pix_fmt', 'rgb24', 'pipe:1']
-      const decoded = run(ffmpegPath!, args, { encoding: 'buffer' })
-      if (item.width === null || item.height === null) await expect(decoded, file).rejects.toThrow()
-      else expect((await decoded).stdout, file).toHaveLength(item.width * item.height * 3)
+  test('every JPEG, PNG and video decodes at its stated size, and a RAW file does not', async () => {
+    for (const { item, location } of files().filter(({ location }) => !HEIC.test(location.path))) {
+      const file = locate(location)
+      if (item.width === null || item.height === null) await expect(firstFrame(file), file).rejects.toThrow()
+      else expect(await firstFrame(file), file).toHaveLength(item.width * item.height * 4)
     }
   }, 60_000)
 
+  // libheif, because only some of the ffmpeg builds that ffmpeg-static has for each system can open a HEIC.
+  test('every HEIC decodes at its stated size to the picture that starts its video', async () => {
+    const heics = files().filter(({ location }) => HEIC.test(location.path))
+    expect(heics).toHaveLength(2)
+    for (const { item, location } of heics) {
+      const file = locate(location)
+      const { width, height, data } = await decodeHeic({ buffer: readFileSync(file) })
+      expect({ width, height }, file).toEqual({ width: item.width, height: item.height })
+      // Encoded separately from the same colors, so they differ a little.
+      const frame = await firstFrame(file.replace(HEIC, '.MOV'))
+      expect(frame).toHaveLength(data.length)
+      const difference = frame.reduce((sum, value, index) => sum + Math.abs(value - data[index]!), 0) / frame.length
+      expect(difference, file).toBeLessThan(5)
+    }
+  })
+
   // The HEIC container is built by hand, so have Apple's own decoder read it too.
   test.runIf(process.platform === 'darwin')('macOS decodes every HEIC', async () => {
-    for (const { item, location } of files().filter(({ location }) => /\.heic$/i.test(location.path))) {
+    for (const { item, location } of files().filter(({ location }) => HEIC.test(location.path))) {
       const converted = join(root, `${item.sha1}.jpg`)
       await run('sips', ['-s', 'format', 'jpeg', locate(location), '--out', converted])
       expect(await sharp(converted).metadata()).toMatchObject({ width: item.width, height: item.height })
@@ -117,14 +165,18 @@ describe('Google Takeout quirks', () => {
     ['.supplemental-metadata.json', (file, json) => json === `${file}.supplemental-metadata.json`],
     ['truncated suffix', (file, json) => json.length === 51 && /\.suppl[a-z-]*\.json$/.test(json) && json.startsWith(file)],
     ['truncated file name', (file, json) => json.length === 51 && file.startsWith(json.slice(0, 46)) && file.length > 46],
-    ['(1) duplicate', (file, json) => json === `${file.replace('(1).jpg', '.jpg(1)')}.json`],
+    ['(1) duplicate', (file, json) => file.endsWith('(1).jpg') && json === `${file.replace('(1).jpg', '.jpg(1)')}.json`],
     [
       '(1) duplicate with .supplemental-metadata',
-      (file, json) => json === `${file.replace('(1).jpg', '.jpg')}.supplemental-metadata(1).json`,
+      (file, json) =>
+        file.endsWith('(1).jpg') && json === `${file.replace('(1).jpg', '.jpg')}.supplemental-metadata(1).json`,
     ],
     [
       '(1) duplicate with a truncated name',
-      (file, json) => file.endsWith('(1).jpg') && json === `${file.replace('(1).jpg', '.jpg').slice(0, 46)}(1).json`,
+      (file, json) => {
+        const unnumbered = file.replace('(1).jpg', '.jpg')
+        return file.endsWith('(1).jpg') && unnumbered.length > 46 && json === `${unnumbered.slice(0, 46)}(1).json`
+      },
     ],
     ['(1) duplicate sharing a truncated JSON', (file, json) => file.endsWith('_P(1).jpg') && json.endsWith('_.json')],
   ] satisfies [string, (file: string, json: string) => boolean][])('JSON named in the form: %s', (_, matches) => {
@@ -132,6 +184,13 @@ describe('Google Takeout quirks', () => {
       ({ location }) => location.sidecar && matches(basename(location.path), location.sidecar),
     )
     expect(named).not.toEqual([])
+  })
+
+  test('no JSON name is longer than 46 characters before its number and .json', () => {
+    for (const { location } of takeouts.flatMap((name) => files(name))) {
+      const cut = location.sidecar?.replace(/(\(\d+\))?\.json$/, '') ?? ''
+      expect(cut.length, cut).toBeLessThanOrEqual(46)
+    }
   })
 
   test('every JSON is listed, and gives the date and flags of its files', () => {
@@ -300,6 +359,12 @@ function expectPair(source: string, videoExtension: string, stillExtension: stri
     expect([item.type, still.type]).toEqual(['video', 'photo'])
     expect([item.group, still.group, item.capturedAt]).toEqual([still.sha1, still.sha1, still.capturedAt])
   }
+}
+
+/** As RGBA pixels, like heic-decode's. */
+async function firstFrame(file: string): Promise<Buffer> {
+  const args = ['-loglevel', 'error', '-i', file, '-frames:v', '1', '-f', 'rawvideo', '-pix_fmt', 'rgba', 'pipe:1']
+  return (await run(ffmpegPath!, args, { encoding: 'buffer' })).stdout
 }
 
 function inYearFolder({ path }: ExpectedLocation): boolean {

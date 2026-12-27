@@ -1,5 +1,5 @@
 import { createHash } from 'node:crypto'
-import { mkdir, readdir, rm, utimes, writeFile } from 'node:fs/promises'
+import { mkdir, readdir, utimes, writeFile } from 'node:fs/promises'
 import { dirname, join, posix } from 'node:path'
 import type { Expected, ExpectedItem, ExpectedSource, Flag } from './expected.ts'
 import { heic, jpeg, png, rawStandIn, video, type Media } from './media.ts'
@@ -66,15 +66,15 @@ async function writeFirstTakeout(source: Source, reunion: Media): Promise<void> 
     sidecar: 'IMG_2003.jpg.supplemental-metadata.json',
   })
 
-  // A Motion Photo's video shares the still's JSON.
+  // A Motion Photo's video shares the still's JSON, whose name is cut to 46 characters (see below).
   const motionAt = new Date('2020-08-08T18:30:00Z')
   const motion = await takeout.media('Photos from 2020/MVIMG_20200808_183000.jpg', await jpeg('motion', motionAt), {
     takenAt: motionAt,
-    sidecar: 'MVIMG_20200808_183000.jpg.supplemental-metadata.json',
+    sidecar: 'MVIMG_20200808_183000.jpg.supplemental-metadat.json',
   })
   await takeout.media('Photos from 2020/MVIMG_20200808_183000.mp4', await video('motion', 'mp4', motionAt), {
     takenAt: motionAt,
-    sidecar: 'MVIMG_20200808_183000.jpg.supplemental-metadata.json',
+    sidecar: 'MVIMG_20200808_183000.jpg.supplemental-metadat.json',
     partOf: motion.media,
   })
 
@@ -105,7 +105,11 @@ async function writeFirstTakeout(source: Source, reunion: Media): Promise<void> 
   ].entries()) {
     // The last two share a date too, because it comes from the JSON.
     const takenAt = new Date(Date.UTC(2021, 3, 5 + Math.min(day, 4), 10, 11, 12))
-    await takeout.media(`Photos from 2021/${name}`, await jpeg(name!, takenAt), { takenAt, sidecar })
+    await takeout.media(`Photos from 2021/${name}`, await jpeg(name!, takenAt), {
+      takenAt,
+      sidecar,
+      title: name!.replace('(1)', ''),
+    })
   }
 
   for (const [index, flags] of ([['trashed'], ['partner-shared'], ['archived', 'favorite']] as Flag[][]).entries()) {
@@ -374,12 +378,4 @@ function json(value: object): string {
 
 function lines(...values: string[]): string {
   return `${values.join('\n')}\n`
-}
-
-if (import.meta.main) {
-  const outDir = join(import.meta.dirname, '../../fixtures')
-  await rm(outDir, { recursive: true, force: true })
-  const { sources, items } = await generateFixtures(outDir)
-  for (const { name, kind, mediaFiles } of sources) console.log(`${name} (${kind}): ${mediaFiles} media files`)
-  console.log(`${items.length} items in ${outDir}`)
 }

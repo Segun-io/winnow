@@ -20,7 +20,7 @@ pnpm fixtures   # write synthetic sources of each kind into fixtures/
 
 `fixtures/expected.json` lists every item in those sources with its date, albums, flags, group and locations. Tests
 get the same files from `generateFixtures()` in [scripts/fixtures/generate.ts](scripts/fixtures/generate.ts). Never
-commit real photos.
+commit real photos. `pnpm fixtures` replaces what it wrote before, and stops if `fixtures/` has any other file in it.
 
 On Linux the end-to-end tests need a display (or `xvfb-run`) and Electron's system libraries (`libnss3`, `libasound2`).
 
