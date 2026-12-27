@@ -75,7 +75,7 @@ export interface WinnowApi {
   /** Asks for an export folder, adds it with the kind it looks like, and starts scanning it in the background. */
   addSource(): Promise<void>
   updateSource(id: number, changes: { kind?: SourceKind; label?: string }): Promise<void>
-  /** Asks where the source's folder is now, and scans it for differences. */
+  /** Asks where the source's folder is now, and reads all files there. */
   repointSource(id: number): Promise<void>
   /** Starts looking for added, changed and removed files in the background. */
   rescanSource(id: number): Promise<void>

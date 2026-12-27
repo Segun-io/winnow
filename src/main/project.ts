@@ -3,7 +3,7 @@ import { basename, dirname, isAbsolute, join, relative, resolve, sep } from 'nod
 import type Database from 'better-sqlite3'
 import type { ProjectInfo, Source, SourceKind } from '../shared/api'
 import { createDatabase, openDatabase, readCopy } from './database'
-import { countItems, forgetItems } from './items'
+import { countItems, forgetFiles } from './items'
 import { Scanner, type ScanOptions } from './scanner'
 import { inspectSource } from './source-folder'
 
@@ -113,20 +113,30 @@ export class Project {
     this.db.prepare('UPDATE sources SET kind = ?, label = ? WHERE id = ?').run(kind, label, id)
   }
 
-  /** Keeps the source's kind and label, which the user may have set. */
+  /**
+   * Keeps the source's kind and label, which the user may have set. The files are all read again: another folder can
+   * have different ones with the same name, size and time. Those that did only move get their items back.
+   */
   async repointSource(id: number, folder: string): Promise<void> {
     const path = resolve(folder)
     await this.#checkOverlap(path, id)
     const { mediaFiles } = await inspectSource(path)
     this.#scanner.cancel(id)
-    this.db
-      .prepare('UPDATE sources SET path = ?, media_files = ?, scanned_at = NULL WHERE id = ?')
-      .run(path, mediaFiles, id)
+    const update = this.db.prepare('UPDATE sources SET path = ?, media_files = ?, scanned_at = NULL WHERE id = ?')
+    if (path === this.source(id).path) {
+      update.run(path, mediaFiles, id)
+      return
+    }
+    forgetFiles(this.db, id, () => {
+      // With this scan to be done, the items without files are kept.
+      update.run(path, mediaFiles, id)
+      this.db.prepare('DELETE FROM files WHERE source_id = ?').run(id)
+    })
   }
 
   removeSource(id: number): void {
     this.#scanner.cancel(id)
-    forgetItems(this.db, id, () => this.db.prepare('DELETE FROM sources WHERE id = ?').run(id))
+    forgetFiles(this.db, id, () => this.db.prepare('DELETE FROM sources WHERE id = ?').run(id))
   }
 
   source(id: number): SourceRow {

@@ -1,23 +1,27 @@
 import { stat } from 'node:fs/promises'
 import { availableParallelism } from 'node:os'
-import { join, relative, sep } from 'node:path'
+import { basename, join, relative, sep } from 'node:path'
 import { setImmediate as nextTurn } from 'node:timers/promises'
 import type Database from 'better-sqlite3'
 import type { Scan, UnreadableFile } from '../shared/api'
 import { hashFile } from './hash-file'
 import { deleteUnusedItems, refreshItems } from './items'
 import { type MediaFacts, readMediaFacts } from './media-facts'
-import { fileRole, mediaType } from './media-types'
+import { type FileRole, fileRole, mediaType } from './media-types'
 import { walkFolder } from './source-folder'
 
 export interface ScanOptions {
   /** Tests replace it to count and interrupt. */
   hashFile?: typeof hashFile
+  /** Used for the files in a source, not for its folder. Tests replace it too. */
+  statFile?: (path: string) => Promise<{ size: number; mtimeMs: number }>
   packagedResourcesPath?: string
 }
 
 /** More would mostly wait for the disk. One processor core is left to the rest of the app. */
 const FILES_AT_ONCE = Math.max(1, Math.min(4, availableParallelism() - 1))
+/** A folder can have all files of an export, and what was asked of the disk can't be taken back. */
+const STATS_AT_ONCE = 100
 /** The database is written on the main thread, so not too many rows at once. */
 const ROWS_AT_ONCE = 1000
 /** What a crash can lose of the files read. */
@@ -108,11 +112,12 @@ export class Scanner {
 
 interface ListedFile {
   path: string
+  role: FileRole
   size: number
   modifiedAt: number
 }
 
-interface PendingFile extends ListedFile {
+interface PendingFile extends Omit<ListedFile, 'role'> {
   id: number
 }
 
@@ -130,6 +135,8 @@ class SourceScan {
   readonly #db: Database.Database
   readonly #options: ScanOptions
   readonly #root: string
+  /** The drive that the folder is on. */
+  #device: number | null = null
   /** Aborts when the scan is stopped, and when it fails. */
   readonly #controller = new AbortController()
   readonly #unsaved: ReadFile[] = []
@@ -172,6 +179,7 @@ class SourceScan {
       }
       throw error
     }
+    this.#controller.signal.throwIfAborted()
     this.#db.transaction(() => {
       this.#db.prepare('UPDATE sources SET scanned_at = ? WHERE id = ?').run(Date.now(), this.sourceId)
       deleteUnusedItems(this.#db)
@@ -180,31 +188,43 @@ class SourceScan {
 
   /** Brings the `files` table in line with the folder. Media that is new or changed is left without an item. */
   async #list(): Promise<void> {
-    if (!(await isDirectory(this.#root))) throw new Error(`${this.#root} is not there.`)
+    this.#device = await deviceOf(this.#root)
+    if (this.#device === null) throw new Error(`${this.#root} is not there.`)
     const found = new Set<string>()
     let mediaFiles = 0
     let batch: ListedFile[] = []
     for await (const { path: folder, fileNames } of walkFolder(this.#root)) {
-      const listed = await Promise.all(fileNames.map((name) => this.#stat(join(folder, name))))
       this.#controller.signal.throwIfAborted()
-      for (const file of listed) {
-        if (!file) continue
-        found.add(file.path)
-        if (mediaType(file.path)) mediaFiles += 1
-        batch.push(file)
+      for (let start = 0; start < fileNames.length; start += STATS_AT_ONCE) {
+        const names = fileNames.slice(start, start + STATS_AT_ONCE)
+        const listed = await Promise.all(names.map((name) => this.#stat(join(folder, name))))
+        this.#controller.signal.throwIfAborted()
+        for (const file of listed) {
+          if (!file) continue
+          found.add(file.path)
+          if (file.role === 'media') mediaFiles += 1
+          batch.push(file)
+        }
         if (batch.length < ROWS_AT_ONCE) continue
         this.#saveListed(batch)
         batch = []
         await this.#letOthersRun()
       }
     }
+    await this.#checkRoot()
     this.#controller.signal.throwIfAborted()
     this.#saveListed(batch)
-    this.#db.prepare('UPDATE sources SET media_files = ? WHERE id = ?').run(mediaFiles, this.sourceId)
 
+    const known = this.#db
+      .prepare('SELECT id, path, item_id AS itemId FROM files WHERE source_id = ?')
+      .all(this.sourceId) as FileRow[]
+    // On some systems, the folder that a drive appears in stays there when the drive is disconnected.
+    if (found.size === 0 && known.length > 0) {
+      throw new Error(`${this.#root} is empty now. Connect its drive and rescan, or remove the source.`)
+    }
+    this.#db.prepare('UPDATE sources SET media_files = ? WHERE id = ?').run(mediaFiles, this.sourceId)
     // Only now is it certain that the others are gone.
-    const known = this.#db.prepare('SELECT id, path, item_id AS itemId FROM files WHERE source_id = ?')
-    const gone = (known.all(this.sourceId) as FileRow[]).filter(({ path }) => !found.has(path))
+    const gone = known.filter(({ path }) => !found.has(path))
     for (let start = 0; start < gone.length; start += ROWS_AT_ONCE) {
       this.#deleteFiles(gone.slice(start, start + ROWS_AT_ONCE))
       await this.#letOthersRun()
@@ -213,13 +233,29 @@ class SourceScan {
 
   /** Null if the file was deleted since its folder was listed. */
   async #stat(file: string): Promise<ListedFile | null> {
-    try {
-      const { size, mtimeMs } = await stat(file)
-      return { path: relative(this.#root, file).replaceAll(sep, '/'), size, modifiedAt: Math.floor(mtimeMs) }
-    } catch (error) {
-      if ((error as NodeJS.ErrnoException).code === 'ENOENT') return null
+    const statFile = this.#options.statFile ?? stat
+    const orNull = (error: NodeJS.ErrnoException) => {
+      if (error.code === 'ENOENT') return null
       throw error
     }
+    let info = await statFile(file).catch(orNull)
+    if (!info) {
+      // It looks the same when the drive was disconnected, even if only for a moment.
+      await this.#checkRoot()
+      info = await statFile(file).catch(orNull)
+    }
+    if (!info) return null
+    return {
+      path: relative(this.#root, file).replaceAll(sep, '/'),
+      role: fileRole(basename(file)),
+      size: info.size,
+      modifiedAt: Math.floor(info.mtimeMs),
+    }
+  }
+
+  /** Rejects if the source's folder is gone, or its drive is and left an empty folder in its place. */
+  async #checkRoot(cause?: unknown): Promise<void> {
+    if ((await deviceOf(this.#root)) !== this.#device) throw new Error(`${this.#root} is no longer there.`, { cause })
   }
 
   #saveListed(files: ListedFile[]): void {
@@ -230,9 +266,8 @@ class SourceScan {
       UPDATE files SET role = ?, size = ?, modified_at = ?, item_id = NULL, error = NULL WHERE id = ?`)
     this.#db.transaction(() => {
       const items = new Set<number>()
-      for (const { path, size, modifiedAt } of files) {
-        const role = fileRole(path.slice(path.lastIndexOf('/') + 1))
-        const known = find.get(this.sourceId, path) as (FileRow & ListedFile & { role: string }) | undefined
+      for (const { path, role, size, modifiedAt } of files) {
+        const known = find.get(this.sourceId, path) as (FileRow & ListedFile) | undefined
         if (!known) add.run(this.sourceId, path, role, size, modifiedAt)
         else if (known.size !== size || known.modifiedAt !== modifiedAt || known.role !== role) {
           change.run(role, size, modifiedAt, known.id)
@@ -279,7 +314,10 @@ class SourceScan {
           bytesRead += bytes
           reading.doneWork += bytes
         }
-        this.#unsaved.push({ file, result: await this.#readFile(file, onRead) })
+        const result = await this.#readFile(file, onRead)
+        // Once stopped, the file's row may be gone, and its id another file's.
+        this.#controller.signal.throwIfAborted()
+        this.#unsaved.push({ file, result })
         reading.doneFiles += 1
         reading.doneWork += work(file) - bytesRead
         if (performance.now() - this.#savedAt > SAVE_EVERY_MS) this.#save()
@@ -304,9 +342,8 @@ class SourceScan {
     } catch (error) {
       signal.throwIfAborted()
       // Not the file's fault if its drive was disconnected.
-      const isThere = await isDirectory(this.#root)
+      await this.#checkRoot(error)
       signal.throwIfAborted()
-      if (!isThere) throw new Error(`${this.#root} is no longer there.`, { cause: error })
       return { error: error instanceof Error ? error.message : String(error) }
     }
   }
@@ -355,10 +392,12 @@ interface FileRow {
   itemId: number | null
 }
 
-function work(file: ListedFile): number {
+function work(file: PendingFile): number {
   return file.size + BYTES_PER_FILE
 }
 
-async function isDirectory(path: string): Promise<boolean> {
-  return (await stat(path).catch(() => null))?.isDirectory() ?? false
+/** Null if there is no such folder. */
+async function deviceOf(folder: string): Promise<number | null> {
+  const info = await stat(folder).catch(() => null)
+  return info?.isDirectory() ? info.dev : null
 }

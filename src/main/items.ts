@@ -21,8 +21,8 @@ export function refreshItems(db: Database.Database, ids: Iterable<number>): void
   regroup(db, changed)
 }
 
-/** Runs `deleteSource`, and deletes the items that are then in no other source. */
-export function forgetItems(db: Database.Database, sourceId: number, deleteSource: () => void): void {
+/** Runs `deleteFiles`, which deletes all files of the source, and brings the items they had in line with that. */
+export function forgetFiles(db: Database.Database, sourceId: number, deleteFiles: () => void): void {
   db.transaction(() => {
     const shared = db
       .prepare(`
@@ -30,7 +30,7 @@ export function forgetItems(db: Database.Database, sourceId: number, deleteSourc
         INTERSECT SELECT item_id FROM files WHERE source_id <> ?`)
       .pluck()
       .all(sourceId, sourceId) as (number | null)[]
-    deleteSource()
+    deleteFiles()
     refreshItems(db, shared.filter((id) => id !== null))
     deleteUnusedItems(db)
   })()
@@ -38,12 +38,14 @@ export function forgetItems(db: Database.Database, sourceId: number, deleteSourc
 
 /**
  * Deletes items without files, but only once every source was scanned to the end: until then, the file may still turn
- * up under another name, and what was decided about the item should survive that.
+ * up under another name, and what was decided about the item should survive that. For the same reason it keeps them
+ * while there are files that couldn't be read, because one of those may be the item's. Empty files can't be.
  */
 export function deleteUnusedItems(db: Database.Database): void {
   db.exec(`
     DELETE FROM items WHERE id NOT IN (SELECT item_id FROM files WHERE item_id IS NOT NULL)
-    AND NOT EXISTS (SELECT 1 FROM sources WHERE scanned_at IS NULL)`)
+    AND NOT EXISTS (SELECT 1 FROM sources WHERE scanned_at IS NULL)
+    AND NOT EXISTS (SELECT 1 FROM files WHERE error IS NOT NULL AND size > 0)`)
 }
 
 interface MediaFile {

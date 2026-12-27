@@ -26,7 +26,8 @@ const MIGRATIONS = [
   `-- When its last scan finished. NULL if that hasn't happened yet or a new scan has begun: the scan has to go on.
   ALTER TABLE sources ADD COLUMN scanned_at INTEGER;
 
-  -- One per unique content. While a scan is unfinished some may have no file: theirs changed, moved or went away.
+  -- One per unique content. Some may have no file, while a scan is unfinished or files can't be read: theirs changed,
+  -- moved or went away. See deleteUnusedItems() in items.ts.
   -- AUTOINCREMENT: what still refers to a deleted item must not find another one under its id.
   CREATE TABLE items (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
