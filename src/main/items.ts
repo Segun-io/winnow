@@ -9,18 +9,24 @@ export function countItems(db: Database.Database, ignoredSources: Iterable<numbe
   return count.pluck().get(JSON.stringify([...ignoredSources])) as number
 }
 
-/** Works out again what items get from their files, their date and group, after they gained or lost some. */
+/** Works out again what items get from their files, their date and group, after they gained, lost or changed some. */
 export function refreshItems(db: Database.Database, ids: Iterable<number>): void {
-  const changed = new Set(ids)
+  const affected = regroup(db, new Set(ids))
+  // The export knows best: dates in files can be missing or wrong, and be corrected in the app that it comes from.
   // The file's time is the last resort. A copy can only be newer, so the oldest is the closest.
-  const setDate = db.prepare(`
-    UPDATE items SET captured_at = coalesce(
+  const selectDate = db.prepare(`
+    SELECT captured_at AS known, coalesce(
+      (SELECT min(taken_at) FROM current_files WHERE item_id = items.id),
+      (SELECT min(taken_at) FROM current_files WHERE item_id = items.group_id AND items.type = 'video'),
       exif_captured_at,
       (SELECT min(modified_at) FROM current_files WHERE item_id = items.id),
       captured_at
-    ) WHERE id = ?`)
-  for (const id of changed) setDate.run(id)
-  regroup(db, changed)
+    ) AS best FROM items WHERE id = ?`)
+  const setDate = db.prepare('UPDATE items SET captured_at = ? WHERE id = ?')
+  for (const id of affected) {
+    const { known, best } = selectDate.get(id) as { known: number; best: number }
+    if (best !== known) setDate.run(best, id)
+  }
 }
 
 /**
@@ -55,19 +61,22 @@ interface MediaFile {
   sourceId: number
   path: string
   itemId: number
+  hasMetadata: number
+  takenAt: number | null
 }
+
+const MEDIA_FILE = 'source_id AS sourceId, path, item_id AS itemId, has_metadata AS hasMetadata, taken_at AS takenAt'
 
 /**
  * Groups the still and the video of Live Photos and Motion Photos: files in one folder with the same name but for the
- * extension. Items can be in several folders, so a group can come from more than one such pair.
+ * extension. Items can be in several folders, so a group can come from more than one such pair. Returns the given items
+ * and all that are or were in a group with them.
  */
-function regroup(db: Database.Database, changed: Set<number>): void {
-  const selectFiles = db.prepare(
-    'SELECT source_id AS sourceId, path, item_id AS itemId FROM current_files WHERE item_id = ?',
-  )
+function regroup(db: Database.Database, changed: Set<number>): Set<number> {
+  const selectFiles = db.prepare(`SELECT ${MEDIA_FILE} FROM current_files WHERE item_id = ?`)
   // In the order of the index, `.` comes right before `/`.
   const selectNamesakes = db.prepare(`
-    SELECT source_id AS sourceId, path, item_id AS itemId FROM current_files
+    SELECT ${MEDIA_FILE} FROM current_files
     WHERE source_id = ? AND path >= ? || '.' AND path < ? || '/' AND item_id IS NOT NULL ORDER BY path`)
   const selectGroup = db
     .prepare('SELECT id FROM items WHERE group_id = (SELECT group_id FROM items WHERE id = ?)')
@@ -97,10 +106,21 @@ function regroup(db: Database.Database, changed: Set<number>): void {
   const join = joiner(db)
   const sameName = new Set([...affected].flatMap((id) => filesOf(id).map(namesakes)))
   for (const files of sameName) {
-    const still = mainStill(files)
-    if (!still) continue
-    for (const video of files) if (mediaType(video.path) === 'video') join(still.itemId, video.itemId)
+    for (const video of files) {
+      if (mediaType(video.path) !== 'video') continue
+      const still = mainStill(files.filter((file) => canBePair(file, video)))
+      if (still) join(still.itemId, video.itemId)
+    }
   }
+  return affected
+}
+
+/**
+ * iPhones number their photos from 1 again after 9999, so an iCloud export can have a video with the name of a Live
+ * Photo from years later. Unlike the video half of a Live Photo, it has an entry of its own, with another date.
+ */
+function canBePair(still: MediaFile, video: MediaFile): boolean {
+  return !still.hasMetadata || !video.hasMetadata || still.takenAt === video.takenAt
 }
 
 /** Calls `get` once for each key. */

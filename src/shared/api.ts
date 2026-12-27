@@ -15,7 +15,7 @@ export interface Source {
   /** As of when its folder was last listed. */
   mediaFiles: number
   scan: Scan
-  /** Media files that the last scan couldn't read. The next one tries again. */
+  /** Files that the last scan couldn't read, or not all of. The next one tries again. */
   unreadable: UnreadableFile[]
   /** Its folder isn't there right now: renamed, moved, or on a drive that isn't connected. */
   missing: boolean

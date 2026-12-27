@@ -187,6 +187,246 @@ test('dates items by EXIF, and by the file where there is none', async () => {
   })
 })
 
+/** What is known of the items in a source, in the terms of `expected.json`. */
+function described(source: string): unknown[] {
+  const rows = project.db
+    .prepare(`
+      SELECT items.hash AS sha1, items.captured_at AS capturedAt, main.hash AS "group",
+        max(favorite) AS favorite, max(hidden) AS hidden, max(deleted) AS deleted,
+        (SELECT json_group_array(DISTINCT json_object('source', album_source.label, 'title', title))
+          FROM current_files AS located JOIN album_files ON file_id = located.id JOIN albums ON albums.id = album_id
+          JOIN sources AS album_source ON album_source.id = albums.source_id
+          WHERE located.item_id = items.id) AS albums
+      FROM current_files JOIN items ON items.id = item_id JOIN sources ON sources.id = source_id
+      LEFT JOIN items AS main ON main.id = items.group_id
+      WHERE sources.label = ? GROUP BY items.id`)
+    .all(source) as Record<string, string | number | null>[]
+  return rows.map(({ sha1, capturedAt, group, albums, ...flags }) => ({
+    sha1,
+    capturedAt: new Date(capturedAt as number).toISOString(),
+    group,
+    albums: (JSON.parse(albums as string) as { title: string }[]).sort((a, b) => a.title.localeCompare(b.title)),
+    flags: Object.keys(flags).filter((flag) => flags[flag]).sort(),
+  }))
+}
+
+function expectedIn(source: string): unknown[] {
+  return expected.items
+    .filter(({ locations }) => locations.some((location) => location.source === source))
+    .map(({ sha1, capturedAt, group, albums, flags }) => ({
+      sha1,
+      capturedAt,
+      group,
+      albums: [...albums].sort((a, b) => a.title.localeCompare(b.title)),
+      flags: [...flags].sort(),
+    }))
+}
+
+const bySha1 = (rows: unknown[]) => (rows as { sha1: string }[]).sort((a, b) => a.sha1.localeCompare(b.sha1))
+
+test('every item of the iCloud fixture has its date, albums, flags and group', async () => {
+  const before = snapshot(fixtures)
+  // The folder has one of the photos too.
+  for (const name of ['folder', 'icloud']) project.scan(await project.addSource(join(fixtures, name)))
+  await settled()
+  expect(bySha1(described('icloud'))).toEqual(bySha1(expectedIn('icloud')))
+  expect((await project.info()).sources.flatMap(({ unreadable }) => unreadable)).toEqual([])
+  expect(snapshot(fixtures)).toEqual(before)
+})
+
+const appleDate = (date: string) => `"${date} GMT"`
+const details = (...rows: [name: string, date: string, flags?: string][]) =>
+  [
+    'imgName,fileChecksum,favorite,hidden,deleted,originalCreationDate,viewCount,importDate',
+    ...rows.map(([name, date, flags = 'no,no,no']) => `${name},x,${flags},${appleDate(date)},1,${appleDate(date)}`),
+  ].join('\n')
+const JUNE = 'Saturday June 4,2022 12:11 PM'
+const MAY = 'Tuesday May 6,2025 1:05 AM'
+const [june, may] = [Date.UTC(2022, 5, 4, 12, 11), Date.UTC(2025, 4, 6, 1, 5)]
+
+const dateOf = (path: string) => items().find((item) => item.id === itemAt(path))?.capturedAt
+/** By path, those with something to say. */
+function metadata(): Record<string, unknown> {
+  const rows = project.db
+    .prepare(`
+      SELECT path, taken_at AS takenAt, hidden, (
+        SELECT json_group_array(title ORDER BY title) FROM album_files JOIN albums ON albums.id = album_id
+        WHERE file_id = current_files.id
+      ) AS albums FROM current_files WHERE has_metadata ORDER BY path`)
+    .all() as { path: string; albums: string }[]
+  return Object.fromEntries(rows.map(({ path, albums, ...row }) => [path, { ...row, albums: JSON.parse(albums) as unknown }]))
+}
+const albumTitles = () => project.db.prepare('SELECT title FROM albums ORDER BY title').pluck().all()
+
+test('the video of a Live Photo is dated by the entry of its still, and one with an entry of its own is not its video', async () => {
+  const id = await addAndScan(
+    folder('icloud', {
+      'Photos/IMG_1.HEIC': 'live', 'Photos/IMG_1.MOV': 'live moving',
+      // The numbers started over: the video is from years before, and has nothing to do with the photo.
+      'Photos/IMG_2.HEIC': 'photo', 'Photos/IMG_2.MOV': 'old video',
+      // In case Apple lists both halves.
+      'Photos/IMG_3.HEIC': 'listed', 'Photos/IMG_3.MOV': 'listed moving',
+      'Photos/Photo Details.csv': details(
+        ['IMG_1.HEIC', JUNE], ['IMG_2.HEIC', MAY], ['IMG_2.MOV', JUNE], ['IMG_3.HEIC', MAY], ['IMG_3.MOV', MAY],
+      ),
+    }),
+  )
+  const pairs = [['Photos/IMG_1.HEIC', 'Photos/IMG_1.MOV'], ['Photos/IMG_3.HEIC', 'Photos/IMG_3.MOV']]
+  expect(groups()).toEqual(pairs)
+  expect(dateOf('Photos/IMG_1.MOV')).toBe(june)
+  expect(dateOf('Photos/IMG_2.HEIC')).toBe(may)
+  expect(dateOf('Photos/IMG_2.MOV')).toBe(june)
+
+  // The date follows the still's.
+  const csv = join(root, 'icloud/Photos/Photo Details.csv')
+  writeFileSync(csv, details(['IMG_1.HEIC', MAY], ['IMG_2.HEIC', MAY]))
+  await rescan(id)
+  expect(hashed).toEqual([])
+  expect(dateOf('Photos/IMG_1.MOV')).toBe(may)
+  expect(groups()).toEqual([pairs[0], ['Photos/IMG_2.HEIC', 'Photos/IMG_2.MOV'], pairs[1]])
+})
+
+test('a rescan follows changes to the CSV files, without reading media', async () => {
+  const dir = folder('icloud', {
+    'Photos/a.JPG': 'a', 'Photos/b.JPG': 'b',
+    'Photos/Photo Details.csv': details(['a.JPG', JUNE, 'no,yes,no']),
+    'Albums/One.csv': 'imgName\na.JPG', 'Albums/Two.csv': 'imgName\na.JPG\nb.JPG',
+  })
+  utimesSync(join(dir, 'Photos/a.JPG'), 1000, 1000)
+  const id = await addAndScan(dir)
+  expect(metadata()).toEqual({ 'Photos/a.JPG': { takenAt: june, hidden: 1, albums: ['One', 'Two'] } })
+  expect(dateOf('Photos/a.JPG')).toBe(june)
+
+  // Nothing changed, so only the row of the source is written: at the start, after listing its files, and at the end.
+  const rowsWritten = project.db.prepare('SELECT total_changes()').pluck()
+  const before = rowsWritten.get() as number
+  await rescan(id)
+  expect((rowsWritten.get() as number) - before).toBe(3)
+
+  writeFileSync(join(dir, 'Photos/Photo Details.csv'), details(['a.JPG', MAY], ['b.JPG', JUNE]))
+  rmSync(join(dir, 'Albums/Two.csv'))
+  await rescan(id)
+  expect(hashed).toEqual([])
+  expect(metadata()).toEqual({
+    'Photos/a.JPG': { takenAt: may, hidden: 0, albums: ['One'] },
+    'Photos/b.JPG': { takenAt: june, hidden: 0, albums: [] },
+  })
+  expect(dateOf('Photos/a.JPG')).toBe(may)
+  expect(albumTitles()).toEqual(['One'])
+
+  // Without any, the file's own date counts.
+  rmSync(join(dir, 'Photos/Photo Details.csv'))
+  await rescan(id)
+  expect(metadata()).toEqual({})
+  expect(dateOf('Photos/a.JPG')).toBe(1_000_000)
+})
+
+test('metadata is that of the folder and kind the source has now, and goes with the source', async () => {
+  const before = folder('before', {
+    'Photos/a.JPG': 'a', 'Photos/Photo Details.csv': details(['a.JPG', JUNE, 'no,yes,no']), 'Albums/One.csv': 'imgName\na.JPG',
+  })
+  const after = folder('after', {
+    'Photos/a.JPG': 'A', 'Photos/Photo Details.csv': details(['a.JPG', MAY]), 'Albums/Two.csv': 'imgName\na.JPG\ngone.JPG',
+  })
+  const other = folder('other', { 'copy.JPG': 'a' })
+  utimesSync(join(other, 'copy.JPG'), 1000, 1000)
+  utimesSync(join(after, 'Photos/a.JPG'), 2000, 2000)
+  const id = await addAndScan(before)
+  await addAndScan(other)
+  // The same photo in another source has the date too.
+  expect(dateOf('copy.JPG')).toBe(june)
+
+  await project.repointSource(id, after)
+  await rescan(id)
+  const inAfter = { 'Photos/a.JPG': { takenAt: may, hidden: 0, albums: ['Two'] } }
+  expect(metadata()).toEqual(inAfter)
+  expect(albumTitles()).toEqual(['Two'])
+  expect(dateOf('Photos/a.JPG')).toBe(may)
+  expect(dateOf('copy.JPG')).toBe(1_000_000)
+  const problem = [{ path: 'Albums/Two.csv', error: '1 entry matches no file in this source.' }]
+  expect((await project.info()).sources[0]!.unreadable).toEqual(problem)
+
+  project.updateSource(id, { kind: 'folder' })
+  expect(await scanOf(id)).toEqual({ state: 'waiting' })
+  await rescan(id)
+  expect(hashed).toEqual([])
+  expect(metadata()).toEqual({})
+  expect(albumTitles()).toEqual([])
+  expect((await project.info()).sources[0]!.unreadable).toEqual([])
+  expect(dateOf('Photos/a.JPG')).toBe(2_000_000)
+
+  project.updateSource(id, { kind: 'icloud' })
+  await rescan(id)
+  expect(metadata()).toEqual(inAfter)
+  expect((await project.info()).sources[0]!.unreadable).toEqual(problem)
+  await project.removeSource(id)
+  expect(project.db.prepare('SELECT (SELECT count(*) FROM albums) + (SELECT count(*) FROM album_files)').pluck().get()).toBe(0)
+})
+
+test('metadata is there before the media is read, and after an interruption', async () => {
+  const dir = folder('icloud', {
+    'Photos/a.JPG': 'a', 'Photos/Photo Details.csv': details(['a.JPG', JUNE]), 'Albums/One.csv': 'imgName\na.JPG',
+  })
+  await reopen((_path, signal) => new Promise((_resolve, reject) => {
+    signal.addEventListener('abort', () => reject(signal.reason as Error))
+  }))
+  const id = await project.addSource(dir)
+  project.scan(id)
+  await vi.waitFor(async () => expect(await scanOf(id)).toMatchObject({ state: 'reading' }))
+  expect(metadata()).toEqual({ 'Photos/a.JPG': { takenAt: june, hidden: 0, albums: ['One'] } })
+  await reopen()
+  project.resumeScans()
+  await settled()
+  expect(metadata()).toEqual({ 'Photos/a.JPG': { takenAt: june, hidden: 0, albums: ['One'] } })
+  expect(dateOf('Photos/a.JPG')).toBe(june)
+})
+
+test('reports a CSV file that changes while it is read, and forgets nothing when the drive is disconnected then', async () => {
+  const dir = folder('icloud', { 'Photos/a.JPG': 'a', 'Photos/Photo Details.csv': details(['a.JPG', JUNE]) })
+  const id = await addAndScan(dir)
+  const before = { items: items(), metadata: metadata() }
+  // The second time that the scan looks at the CSV file is after reading it.
+  const onSecondLook = (action: (path: string) => void) => {
+    let looks = 0
+    return async (path: string) => {
+      if (path.endsWith('.csv') && ++looks === 2) action(path)
+      return stat(path)
+    }
+  }
+  await reopen(countingHash, onSecondLook(() => renameSync(dir, join(root, 'away'))))
+  await rescan(id)
+  expect(await scanOf(id)).toEqual({ state: 'failed', error: `${dir} is no longer there.` })
+  expect({ items: items(), metadata: metadata() }).toEqual(before)
+  renameSync(join(root, 'away'), dir)
+
+  await reopen(countingHash, onSecondLook((path) => writeFileSync(path, details(['a.JPG', MAY, 'yes,yes,yes']))))
+  await rescan(id)
+  expect((await project.info()).sources[0]!.unreadable).toEqual([
+    { path: 'Photos/Photo Details.csv', error: 'The file changed while it was read.' },
+  ])
+  expect(metadata()).toEqual({})
+  await rescan(id)
+  expect((await project.info()).sources[0]!.unreadable).toEqual([])
+  expect(dateOf('Photos/a.JPG')).toBe(may)
+})
+
+test('a project from before metadata was read gets it when it is opened', async () => {
+  const id = await addAndScan(join(fixtures, 'icloud'))
+  await addAndScan(join(fixtures, 'folder'))
+  const { db } = project
+  const found = metadata()
+  db.exec('DROP TABLE album_files; DROP TABLE albums')
+  for (const column of ['has_metadata', 'taken_at', 'favorite', 'hidden', 'deleted']) db.exec(`ALTER TABLE files DROP COLUMN ${column}`)
+  db.pragma('user_version = 2')
+  await reopen()
+  expect((await project.info()).sources.map(({ scan }) => scan.state)).toEqual(['waiting', 'finished'])
+  project.resumeScans()
+  await settled()
+  expect(await scanOf(id)).toMatchObject({ state: 'finished' })
+  expect(hashed).toEqual([])
+  expect(metadata()).toEqual(found)
+})
+
 test('goes on after an interruption without hashing the finished files again', async () => {
   const readBeforeClosing = 10
   const finished: string[] = []

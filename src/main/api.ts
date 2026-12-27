@@ -81,7 +81,9 @@ export class Api implements WinnowApi {
   }
 
   async updateSource(...[id, changes]: Parameters<WinnowApi['updateSource']>): Promise<void> {
-    await Promise.resolve(this.#current().updateSource(id, changes))
+    const project = this.#current()
+    await Promise.resolve(project.updateSource(id, changes))
+    if (changes.kind) project.scan(id)
   }
 
   async repointSource(id: number): Promise<void> {

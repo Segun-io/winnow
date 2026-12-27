@@ -1,9 +1,9 @@
 import { readdir, readFile, stat } from 'node:fs/promises'
 import { join } from 'node:path'
 import type { SourceKind } from '../shared/api'
+import { isPhotoDetails } from './icloud'
 import { mediaType } from './media-types'
 
-const PHOTO_DETAILS = /^Photo Details.*\.csv$/i
 /** How many JSON files to read per folder. One can be the album's own, which looks different. */
 const SIDECARS_TO_TRY = 3
 /** Google's are a few KB. */
@@ -38,7 +38,7 @@ export async function inspectSource(root: string): Promise<{ kind: SourceKind; m
   for await (const { path, fileNames } of walkFolder(root)) {
     const mediaInFolder = fileNames.filter((name) => mediaType(name)).length
     mediaFiles += mediaInFolder
-    isICloud ||= fileNames.some((name) => PHOTO_DETAILS.test(name))
+    isICloud ||= fileNames.some(isPhotoDetails)
     if (mediaInFolder > 0) isTakeout ||= await hasGoogleSidecar(path, fileNames)
   }
   return { kind: isTakeout ? 'google-takeout' : isICloud ? 'icloud' : 'folder', mediaFiles }
