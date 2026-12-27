@@ -1,6 +1,6 @@
 import { posix } from 'node:path'
 import { setImmediate as nextTurn } from 'node:timers/promises'
-import { agreement, type ExportMetadata, type FileMetadata } from './export-metadata'
+import { agreement, type ExportMetadata, type FileMetadata, type SharedMetadata } from './export-metadata'
 import type { FileRole } from './media-types'
 import { matchSidecars, type SidecarMatch } from './sidecar-names'
 
@@ -10,14 +10,14 @@ const READS_AT_ONCE = 8
 /** What is wrong with a JSON file, and what to tell the user about it. */
 const PROBLEMS = {
   damaged: 'It is damaged, and was not used.',
-  unclear: 'It was not used: its name fits several photos, and it is not clear which one is meant.',
+  unclear: 'It was not used: its name is not enough to tell which photo is meant.',
   contradicted: 'It says something else about a photo than another JSON file does. Only what they agree on was used.',
   unknownDate: 'Its date could not be understood.',
   otherAlbum: 'It was not used: this folder has the JSON files of several albums.',
 } as const
 
 export interface TakeoutMetadata extends ExportMetadata {
-  originals: Map<string, string>
+  shared: Map<string, SharedMetadata>
   /** By the path of the media file. The names in it are those of files in the same folder. */
   matches: Map<string, SidecarMatch>
   /** The paths of the JSON files that describe a photo or video, and are not damaged. */
@@ -26,7 +26,7 @@ export interface TakeoutMetadata extends ExportMetadata {
 
 /** What a JSON file in a Takeout is about. */
 type Content =
-  | { type: 'photo'; facts: FileMetadata; hasUnknownDate: boolean }
+  | { type: 'photo'; title: string | null; facts: FileMetadata; hasUnknownDate: boolean }
   | { type: 'album'; title: string }
   | { type: 'damaged' | 'other' }
 
@@ -64,7 +64,7 @@ export async function readTakeoutMetadata(
   const jsonByFolder = Map.groupBy(jsonFiles, folderOf)
   const described = new Map<string, FileMetadata>()
   const albums = new Map<string, Set<string>>()
-  const originals = new Map<string, string>()
+  const shared = new Map<string, SharedMetadata>()
   const allMatches = new Map<string, SidecarMatch>()
   for (const [folder, media] of mediaByFolder) {
     // This runs on the main thread, and a large export takes most of a second.
@@ -72,18 +72,24 @@ export async function readTakeoutMetadata(
     const ofType = (...types: Content['type'][]) =>
       (jsonByFolder.get(folder) ?? []).filter((path) => types.includes(contents.get(path)!.type))
     // Damaged ones too, by their name. A file that has one is not without a JSON, only without what it says.
-    const names = (list: string[]) => list.map((path) => posix.basename(path))
-    const { matches, unclear } = matchSidecars(names(media), names(ofType('photo', 'damaged')))
+    const sidecars = ofType('photo', 'damaged').map((path) => {
+      const content = contents.get(path)!
+      return { name: posix.basename(path), title: content.type === 'photo' ? content.title : null }
+    })
+    const { matches, unclear } = matchSidecars(media.map((path) => posix.basename(path)), sidecars)
     for (const name of unclear) problems.set(posix.join(folder, name), PROBLEMS.unclear)
     for (const [name, match] of matches) {
       const path = posix.join(folder, name)
       allMatches.set(path, match)
-      if (match.editedFrom !== null) originals.set(path, posix.join(folder, match.editedFrom))
+      if (match.sharedFrom !== null) {
+        shared.set(path, { from: posix.join(folder, match.sharedFrom), isEditedCopy: match.through === 'original' })
+      }
       const entries = match.sidecars.flatMap((sidecar) => {
         const content = contents.get(posix.join(folder, sidecar))!
         return content.type === 'photo' ? [content.facts] : []
       })
-      if (entries.length === 0) continue
+      // What a damaged one said could have contradicted the others.
+      if (entries.length < match.sidecars.length) continue
       const { facts, isDisputed } = agreement(entries)
       described.set(path, facts)
       if (isDisputed) for (const name of match.sidecars) problems.set(posix.join(folder, name), PROBLEMS.contradicted)
@@ -96,14 +102,14 @@ export async function readTakeoutMetadata(
     else for (const title of titles) albums.set(title, new Set([...(albums.get(title) ?? []), ...media]))
   }
   const sidecars = jsonFiles.filter((path) => contents.get(path)!.type === 'photo')
-  return { files: described, albums, problems, originals, matches: allMatches, sidecars }
+  return { files: described, albums, problems, shared, matches: allMatches, sidecars }
 }
 
 function folderOf(path: string): string {
   return posix.dirname(path)
 }
 
-function parseTakeoutJson(text: string): Content {
+export function parseTakeoutJson(text: string): Content {
   let json: unknown
   try {
     json = JSON.parse(text)
@@ -124,7 +130,7 @@ function parseTakeoutJson(text: string): Content {
       partnerShared: isObject(origin.fromPartnerSharing),
       description: cleanText(json.description) || null,
     }
-    return { type: 'photo', facts, hasUnknownDate: takenAt === null && !isBlank(time) }
+    return { type: 'photo', title: cleanText(json.title) || null, facts, hasUnknownDate: takenAt === null && !isBlank(time) }
   }
   // An older form has it one level down.
   const title = cleanText((isObject(json.albumData) ? json.albumData : json).title)

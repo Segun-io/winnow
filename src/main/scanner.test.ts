@@ -555,10 +555,10 @@ test('a project from before metadata was read gets it when it is opened', async 
   await addAndScan(folder('plain', { 'a.jpg': 'a' }))
   const { db } = project
   const found = metadata()
+  goBackTo(2)
   db.exec('DROP TABLE album_files; DROP TABLE albums')
   for (const column of ['has_metadata', 'taken_at', 'favorite', 'hidden', 'deleted']) db.exec(`ALTER TABLE files DROP COLUMN ${column}`)
   forgetContainerDates()
-  goBackTo(2)
   await reopen()
   expect((await project.info()).sources.map(({ scan }) => scan.state)).toEqual(['waiting', 'finished'])
   project.resumeScans()
@@ -573,10 +573,12 @@ test('a project from before metadata was read gets it when it is opened', async 
  */
 function goBackTo(version: number): number {
   const current = project.db.pragma('user_version', { simple: true }) as number
-  project.db.exec('DROP INDEX edited_files')
-  for (const column of ['archived', 'trashed', 'partner_shared', 'description', 'edited_from']) {
+  project.db.exec('DROP VIEW current_files; DROP INDEX files_by_metadata_from')
+  for (const column of ['archived', 'trashed', 'partner_shared', 'description', 'metadata_from', 'edited_copy', 'metadata_disproved']) {
     project.db.exec(`ALTER TABLE files DROP COLUMN ${column}`)
   }
+  project.db.exec(`CREATE VIEW current_files AS SELECT files.* FROM files
+    JOIN sources ON sources.id = files.source_id AND sources.folder_version = files.folder_version`)
   if (version < 6) project.db.exec('ALTER TABLE items DROP COLUMN thumbnail_error')
   project.db.pragma(`user_version = ${version}`)
   return current
@@ -632,7 +634,7 @@ test('a rescan follows changes to a Takeout, without reading media again', async
     project.db
       .prepare(`
         SELECT path, taken_at AS takenAt, trashed, favorite, partner_shared AS partnerShared, description,
-          edited_from AS editedFrom FROM current_files WHERE role = 'media' ORDER BY path DESC`)
+          iif(edited_copy, metadata_from, NULL) AS editedFrom FROM current_files WHERE role = 'media' ORDER BY path DESC`)
       .all()
   const described = { takenAt: june, trashed: 1, favorite: 1, partnerShared: 0, description: 'Tab\tand “quotes” "' }
   expect(facts()).toEqual([
@@ -686,6 +688,98 @@ test('a Takeout is dated before an iCloud export, whose dates have no seconds, a
     expect(groups()).toEqual([['b.jpg', 'b.mp4']])
     expect(dateOf('b.mp4')).toBe(may)
   })
+})
+
+/** What the files in the project say about the item at this path, and its date. */
+function factsAt(path: string): unknown {
+  const facts = project.db
+    .prepare(`
+      SELECT max(trashed) AS trashed, max(favorite) AS favorite, max(description) AS description, max(has_metadata) AS hasMetadata
+      FROM current_files WHERE item_id = ?`)
+    .get(itemAt(path)) as object
+  return { ...facts, date: dateOf(path) }
+}
+const trashedIn = (date: number) => ({ trashed: 1, favorite: 1, description: 'Gone', hasMetadata: 1, date })
+const notTrashed = (date: number) => ({ trashed: 0, favorite: 0, description: null, hasMetadata: 1, date })
+const removeSource = async (dir: string) =>
+  project.removeSource((await project.info()).sources.find(({ path }) => path === dir)!.id)
+
+test.each([
+  ['dates both', [['x.HEIC', JUNE], ['y.MOV', MAY]]],
+  ['has only the video', [['y.MOV', MAY]]],
+] as [string, [string, string][]][])('a video has nothing of a still that an iCloud export tells it apart from: %s', async (_what, rows) => {
+  const more = { trashed: true, favorited: true, description: 'Gone' }
+  const takeout = folder('takeout', {
+    'IMG_1234.HEIC': 'still', 'IMG_1234.MOV': 'other video', 'IMG_1234.HEIC.json': google(june, more),
+    'live.HEIC': 'live', 'live.MOV': 'live moving', 'live.HEIC.json': google(june, more),
+  })
+  const contents = { 'x.HEIC': 'still', 'y.MOV': 'other video' } as Record<string, string>
+  const icloud = folder('icloud', {
+    ...Object.fromEntries(rows.map(([name]) => [`Photos/${name}`, contents[name]!])), 'Photos/Photo Details.csv': details(...rows),
+  })
+  await inBothOrders([takeout, icloud], () => {
+    expect(factsAt('IMG_1234.HEIC')).toEqual(trashedIn(june))
+    expect(factsAt('IMG_1234.MOV')).toEqual(notTrashed(may))
+    expect(factsAt('live.MOV')).toEqual(trashedIn(june))
+    expect(groups()).toEqual([['live.HEIC', 'live.MOV']])
+  })
+  const videoRow = project.db.prepare("SELECT has_metadata, trashed, taken_at FROM current_files WHERE path = 'IMG_1234.MOV'").raw()
+  expect(videoRow.get()).toEqual([0, 0, null])
+  // A scan that finds nothing new leaves it so.
+  await rescan((await project.info()).sources.find(({ path }) => path === takeout)!.id)
+  expect(factsAt('IMG_1234.MOV')).toEqual(notTrashed(may))
+
+  // Without that export, nothing tells them apart.
+  await removeSource(icloud)
+  expect(factsAt('IMG_1234.MOV')).toEqual(trashedIn(june))
+  expect(groups()).toEqual([['IMG_1234.HEIC', 'IMG_1234.MOV'], ['live.HEIC', 'live.MOV']])
+})
+
+test('a copy has nothing of a photo that another export dates otherwise', async () => {
+  const stem = 'signal-2023-01-14-10-11-12-131-attachment-1'
+  const more = { trashed: true, favorited: true, description: 'Gone' }
+  const takeout = folder('takeout', {
+    'a.HEIC': 'one', 'a-sunset.HEIC': 'other', 'a-sunset.MOV': 'other moving', 'a.HEIC.json': google(june, more),
+    'b.jpg': 'two', 'b-edited.jpg': 'two edited', 'b.jpg.json': google(june, more),
+    [`${stem}.jpg`]: 'long', [`${stem}(1).jpg`]: 'other long',
+    [`${stem}.jp.json`]: google(june, { ...more, title: `${stem}.jpg` }),
+  })
+  // Of another account. The entries of the edited copy and its original agree, whatever the seconds.
+  const other = folder('other', {
+    'x.HEIC': 'other', 'x.HEIC.json': google(may), 'y.jpg': 'other long', 'y.jpg.json': google(may),
+    'z.jpg': 'two edited', 'z.jpg.json': google(june + 59_000),
+  })
+  await inBothOrders([takeout, other], () => {
+    expect(factsAt('a-sunset.HEIC')).toEqual(notTrashed(may))
+    // What it shared came by way of that still.
+    expect(factsAt('a-sunset.MOV')).toMatchObject({ trashed: 0, hasMetadata: 0, date: may })
+    expect(factsAt(`${stem}(1).jpg`)).toEqual(notTrashed(may))
+    expect(factsAt(`${stem}.jpg`)).toEqual(trashedIn(june))
+    expect(factsAt('b-edited.jpg')).toEqual(trashedIn(june))
+    expect(groups()).toEqual([['a-sunset.HEIC', 'a-sunset.MOV', 'x.HEIC'], ['b-edited.jpg', 'b.jpg', 'z.jpg']])
+  })
+  await removeSource(other)
+  for (const name of ['a-sunset.HEIC', 'a-sunset.MOV', `${stem}(1).jpg`]) expect(factsAt(name), name).toEqual(trashedIn(june))
+  expect(groups()).toEqual([['a-sunset.HEIC', 'a-sunset.MOV', 'a.HEIC'], ['b-edited.jpg', 'b.jpg']])
+})
+
+test('a JSON that can be of a missing photo, or of two, flags nothing', async () => {
+  const stem = 'signal-2023-01-14-10-11-12-131-attachment-1'
+  const trashed = (title: string) => google(june, { title, trashed: true })
+  const id = await addAndScan(
+    folder('takeout', {
+      [`x/${stem}(1).jpg`]: 'numbered', [`x/${stem}.jp.json`]: trashed(`${stem}.jpg`),
+      'x/b(1).jpg': 'b', 'x/b.jpg(1).json': trashed('b.jpg'), 'x/b-2.jpg': 'b two', 'x/b-2(1).jpg': 'b two again',
+      'x/b-2.supplemental-metadata.json': google(may),
+      'y/a(1).jpg': 'a', 'y/a.jpg(1).jpg': 'other a', 'y/a.jpg(1).json': trashed('a.jpg'),
+    }),
+  )
+  const flagged = project.db.prepare('SELECT path FROM current_files WHERE trashed').pluck().all()
+  expect(flagged).toEqual(['x/b(1).jpg'])
+  expect(groups()).toEqual([])
+  expect((await project.info()).sources.find((source) => source.id === id)!.unreadable).toEqual([
+    { path: 'y/a.jpg(1).json', error: 'It was not used: its name is not enough to tell which photo is meant.' },
+  ])
 })
 
 test('reports the JSON files of a Takeout that it cannot use, and scans the rest', async () => {

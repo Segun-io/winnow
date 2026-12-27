@@ -14,7 +14,7 @@ const FLAGS = {
 } as const
 type FlagName = keyof typeof FLAGS
 const FLAG_NAMES = Object.keys(FLAGS) as FlagName[]
-const METADATA_COLUMNS = ['has_metadata', 'taken_at', ...Object.values(FLAGS), 'description', 'edited_from']
+const METADATA_COLUMNS = ['has_metadata', 'taken_at', ...Object.values(FLAGS), 'description', 'metadata_from', 'edited_copy']
 
 /** What an export's metadata files say about one of its media files. */
 export interface FileMetadata extends Partial<Record<FlagName, boolean>> {
@@ -25,14 +25,21 @@ export interface FileMetadata extends Partial<Record<FlagName, boolean>> {
 
 /** Paths are relative to the source, with forward slashes. */
 export interface ExportMetadata {
-  /** By path. Only those that have an entry of their own. */
+  /** By path. Only those that have an entry, their own or a shared one. */
   files: Map<string, FileMetadata>
   /** The paths of the media in each album, by its title. */
   albums: Map<string, Set<string>>
   /** What is wrong with a metadata file, by its path. */
   problems: Map<string, string>
-  /** The path of the original, by that of its edited copy. */
-  originals?: Map<string, string>
+  /** By path. Those in `files` with the entry of another file, which only holds if the two belong together. */
+  shared?: Map<string, SharedMetadata>
+}
+
+export interface SharedMetadata {
+  /** The path of the file that has the entry, or that shares it in turn. */
+  from: string
+  /** The two are decided together. */
+  isEditedCopy: boolean
 }
 
 /**
@@ -76,7 +83,7 @@ interface FileRow {
 export async function saveExportMetadata(
   db: Database.Database,
   sourceId: number,
-  { files, albums, problems, originals }: ExportMetadata,
+  { files, albums, problems, shared }: ExportMetadata,
   letOthersRun: () => Promise<void>,
 ): Promise<void> {
   const addAlbum = db.prepare('INSERT INTO albums (source_id, title) VALUES (?, ?) ON CONFLICT DO NOTHING')
@@ -96,7 +103,7 @@ export async function saveExportMetadata(
       (SELECT json_group_array(album_id ORDER BY album_id) FROM album_files WHERE file_id = files.id) AS albums
     FROM files WHERE source_id = ? AND path > ? ORDER BY path LIMIT ?`)
   const setMetadata = db.prepare(`
-    UPDATE files SET ${METADATA_COLUMNS.map((column) => `${column} = ?`).join(', ')} WHERE id = ?`)
+    UPDATE files SET ${METADATA_COLUMNS.map((column) => `${column} = ?`).join(', ')}, metadata_disproved = 0 WHERE id = ?`)
   const leaveAlbums = db.prepare('DELETE FROM album_files WHERE file_id = ?')
   const joinAlbum = db.prepare('INSERT INTO album_files (album_id, file_id) VALUES (?, ?)')
   const setError = db.prepare('UPDATE files SET error = ? WHERE id = ?')
@@ -113,7 +120,8 @@ export async function saveExportMetadata(
         file?.takenAt ?? null,
         ...FLAG_NAMES.map((flag) => Number(file?.[flag] ?? false)),
         file?.description ?? null,
-        originals?.get(path) ?? null,
+        shared?.get(path)?.from ?? null,
+        Number(shared?.get(path)?.isEditedCopy ?? false),
       ]
       const known = JSON.parse(metadata) as unknown[]
       if (values.some((value, index) => value !== known[index])) {
