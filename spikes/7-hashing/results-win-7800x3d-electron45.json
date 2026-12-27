@@ -1,0 +1,18 @@
+{
+  "machine": {
+    "platform": "win32 10.0.26100",
+    "cpu": "AMD Ryzen 7 7800X3D 8-Core Processor",
+    "cores": 16,
+    "ramGb": 63,
+    "runtime": "Electron 45.8.2 with ELECTRON_RUN_AS_NODE=1 (Node 24.24.0, BoringSSL)",
+    "sha1MemoryMbPerS": 2115
+  },
+  "results": [
+    { "workers": 4, "buffer": 1048576, "mode": "stream", "only": "all", "files": 1600, "gb": 9.04,
+      "cold": { "mbPerS": 4252, "filesPerS": 753, "allMbPerS": [4240, 4258, 4252] },
+      "warm": { "mbPerS": 4848, "allMbPerS": [4797, 4848, 4865] } },
+    { "workers": 4, "buffer": 1048576, "mode": "sync", "only": "all", "files": 1600, "gb": 9.04,
+      "cold": { "mbPerS": 5313, "filesPerS": 940, "allMbPerS": [5315, 5309, 5313] },
+      "warm": { "mbPerS": 6733, "allMbPerS": [6704, 6733, 6742] } }
+  ]
+}
