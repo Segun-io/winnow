@@ -2,10 +2,11 @@ import { mkdir, readdir, realpath, stat } from 'node:fs/promises'
 import { basename, dirname, join, resolve } from 'node:path'
 import { setImmediate as nextTurn } from 'node:timers/promises'
 import type Database from 'better-sqlite3'
-import type { ProjectInfo, Source, SourceKind } from '../shared/api'
+import type { Library, Place, ProjectInfo, Review, Source, SourceKind } from '../shared/api'
 import { checkDatabaseFiles, createDatabase, openDatabase, readCopy, ROWS_AT_ONCE } from './database'
 import { countItems, deleteFiles } from './items'
 import { Pictures, type PictureOptions } from './pictures'
+import { readLibrary, readReview } from './review'
 import { isWithin } from './safe-files'
 import { Scanner, type ScanOptions } from './scanner'
 import { inspectSource } from './source-folder'
@@ -96,6 +97,14 @@ export class Project {
       ),
       items,
     }
+  }
+
+  library(): Library {
+    return readLibrary(this.db, this.#sources())
+  }
+
+  review(place: Place): Review {
+    return readReview(this.db, place, this.#removing)
   }
 
   /** Goes on with the scans that hadn't finished when the project was closed. */

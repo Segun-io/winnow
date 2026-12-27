@@ -112,6 +112,38 @@ const MIGRATIONS = [
     WHERE item_id IS NOT NULL AND (path LIKE '%.m4v' OR path LIKE '%.3gp' OR path LIKE '%.3gpp'))`,
   `-- Why there can't be a thumbnail of it. NULL if there is one, or it wasn't tried. See pictures.ts.
   ALTER TABLE items ADD COLUMN thumbnail_error TEXT`,
+  `-- What the user decided about this content. Items are kept for good, so this is too, wherever its files go.
+  -- Query item_decisions instead: a decision holds for all of a group, also for what joined the group after it was made.
+  ALTER TABLE items ADD COLUMN decision TEXT NOT NULL DEFAULT 'unreviewed'
+    CHECK (decision IN ('unreviewed', 'staged', 'discarded'));
+  ALTER TABLE items ADD COLUMN decided_at INTEGER; -- NULL if unreviewed.
+
+  -- What the user did, one row per action however many items it was about. Undoing the last one deletes it.
+  CREATE TABLE actions (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    decision TEXT NOT NULL CHECK (decision IN ('unreviewed', 'staged', 'discarded')),
+    made_at INTEGER NOT NULL
+  ) STRICT;
+  -- The items it changed, and what was decided about them before.
+  CREATE TABLE action_items (
+    action_id INTEGER NOT NULL REFERENCES actions ON DELETE CASCADE,
+    item_id INTEGER NOT NULL REFERENCES items,
+    decision_before TEXT NOT NULL,
+    decided_at_before INTEGER,
+    PRIMARY KEY (action_id, item_id)
+  ) STRICT, WITHOUT ROWID;
+
+  -- The decision that holds for each item, and the main item of its group, which is the item itself if it is alone.
+  -- Items can be decided on their own and turn out to belong together later. If the user staged one and discarded
+  -- another, neither can speak for both, so the group is to be reviewed.
+  CREATE VIEW item_decisions AS SELECT
+    id AS item_id,
+    coalesce(group_id, id) AS main_id,
+    CASE WHEN group_id IS NULL THEN decision ELSE (
+      SELECT CASE count(DISTINCT member.decision) WHEN 1 THEN max(member.decision) ELSE 'unreviewed' END
+      FROM items AS member WHERE member.group_id = items.group_id AND member.decision <> 'unreviewed'
+    ) END AS decision
+  FROM items`,
 ]
 
 export function createDatabase(file: string): Database.Database {

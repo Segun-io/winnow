@@ -12,7 +12,14 @@ export function isScanning({ scan }: Source): boolean {
   return scan.state !== 'finished' && scan.state !== 'failed'
 }
 
-export function SourcesScreen({ project, run }: { project: ProjectInfo; run: Run }) {
+interface Props {
+  project: ProjectInfo
+  run: Run
+  onReview: () => void
+  onClose: () => void
+}
+
+export function SourcesScreen({ project, run, onReview, onClose }: Props) {
   // Listing a large export takes a while, more so on an external drive.
   const [listing, setListing] = useState(false)
   const list = async (request: () => Promise<void>) => {
@@ -28,9 +35,14 @@ export function SourcesScreen({ project, run }: { project: ProjectInfo; run: Run
           <h1>{project.name}</h1>
           <p className="path">{project.path}</p>
         </div>
-        <button disabled={listing} onClick={() => void run(() => window.winnow.closeProject())}>
-          Close project
-        </button>
+        <div className="buttons">
+          <button className="primary" disabled={project.items === 0} onClick={onReview}>
+            Review
+          </button>
+          <button disabled={listing} onClick={onClose}>
+            Close project
+          </button>
+        </div>
       </header>
 
       <section aria-labelledby="sources">
