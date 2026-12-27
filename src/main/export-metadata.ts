@@ -1,6 +1,6 @@
 import type Database from 'better-sqlite3'
 import { ROWS_AT_ONCE } from './database'
-import { refreshItems } from './items'
+import { changeFiles } from './items'
 import type { FileRole } from './media-types'
 
 /** The flags that exports have, and the columns of `files` for them. An export only has some of them. */
@@ -69,7 +69,6 @@ interface FileRow {
   id: number
   path: string
   role: FileRole
-  itemId: number | null
   error: string | null
   /** Two JSON arrays, to compare with what they should be. */
   metadata: string
@@ -98,7 +97,7 @@ export async function saveExportMetadata(
   }
 
   const next = db.prepare(`
-    SELECT id, path, role, item_id AS itemId, error,
+    SELECT id, path, role, error,
       json_array(${METADATA_COLUMNS.join(', ')}) AS metadata,
       (SELECT json_group_array(album_id ORDER BY album_id) FROM album_files WHERE file_id = files.id) AS albums
     FROM files WHERE source_id = ? AND path > ? ORDER BY path LIMIT ?`)
@@ -107,35 +106,37 @@ export async function saveExportMetadata(
   const leaveAlbums = db.prepare('DELETE FROM album_files WHERE file_id = ?')
   const joinAlbum = db.prepare('INSERT INTO album_files (album_id, file_id) VALUES (?, ?)')
   const setError = db.prepare('UPDATE files SET error = ? WHERE id = ?')
-  const save = db.transaction((rows: FileRow[]) => {
-    const items = new Set<number>()
-    for (const { id, path, role, itemId, error, metadata, albums } of rows) {
-      const problem = problems.get(path) ?? null
-      // The errors of media are from reading its content.
-      if (role !== 'media' && error !== problem) setError.run(problem, id)
-
-      const file = files.get(path)
-      const values = [
-        Number(file !== undefined),
-        file?.takenAt ?? null,
-        ...FLAG_NAMES.map((flag) => Number(file?.[flag] ?? false)),
-        file?.description ?? null,
-        shared?.get(path)?.from ?? null,
-        Number(shared?.get(path)?.isEditedCopy ?? false),
-      ]
+  const metadataOf = (path: string) => {
+    const file = files.get(path)
+    return [
+      Number(file !== undefined),
+      file?.takenAt ?? null,
+      ...FLAG_NAMES.map((flag) => Number(file?.[flag] ?? false)),
+      file?.description ?? null,
+      shared?.get(path)?.from ?? null,
+      Number(shared?.get(path)?.isEditedCopy ?? false),
+    ]
+  }
+  const save = (rows: FileRow[]) => {
+    const changed = rows.filter(({ path, metadata }) => {
       const known = JSON.parse(metadata) as unknown[]
-      if (values.some((value, index) => value !== known[index])) {
-        setMetadata.run(...values, id)
-        if (itemId !== null) items.add(itemId)
+      return metadataOf(path).some((value, index) => value !== known[index])
+    })
+    changeFiles(db, sourceId, changed, () => {
+      for (const { id, path } of changed) setMetadata.run(...metadataOf(path), id)
+      for (const { id, path, role, error, albums } of rows) {
+        const problem = problems.get(path) ?? null
+        // The errors of media are from reading its content.
+        if (role !== 'media' && error !== problem) setError.run(problem, id)
+
+        const albumIds = (albumsOf.get(path) ?? []).sort((a, b) => a - b)
+        if (JSON.stringify(albumIds) !== albums) {
+          leaveAlbums.run(id)
+          for (const album of albumIds) joinAlbum.run(album, id)
+        }
       }
-      const albumIds = (albumsOf.get(path) ?? []).sort((a, b) => a - b)
-      if (JSON.stringify(albumIds) !== albums) {
-        leaveAlbums.run(id)
-        for (const album of albumIds) joinAlbum.run(album, id)
-      }
-    }
-    refreshItems(db, items)
-  })
+    })
+  }
   for (let last: string | undefined = ''; last !== undefined; ) {
     const rows = next.all(sourceId, last, ROWS_AT_ONCE) as FileRow[]
     save(rows)

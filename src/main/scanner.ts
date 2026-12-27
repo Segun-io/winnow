@@ -9,7 +9,7 @@ import { ROWS_AT_ONCE } from './database'
 import { type ExportMetadata, saveExportMetadata } from './export-metadata'
 import { hashFile } from './hash-file'
 import { explainProblems, readICloudMetadata } from './icloud'
-import { deleteFiles, detachFiles, refreshItems } from './items'
+import { changeFiles, deleteFiles, detachFiles } from './items'
 import { type MediaFacts, readMediaFacts } from './media-facts'
 import { type FileRole, fileRole, mediaType } from './media-types'
 import { walkFolder } from './source-folder'
@@ -221,11 +221,11 @@ class SourceScan {
    */
   async #leaveFolderBefore(): Promise<void> {
     const next = this.#db.prepare(`
-      SELECT id, path, item_id AS itemId FROM files
+      SELECT id, path FROM files
       WHERE source_id = ? AND path > ? AND folder_version <> ? AND item_id IS NOT NULL ORDER BY path LIMIT ?`)
     for (let last: string | undefined = ''; last !== undefined; ) {
       const files = next.all(this.sourceId, last, this.#folderVersion, ROWS_AT_ONCE) as FileRow[]
-      detachFiles(this.#db, files)
+      detachFiles(this.#db, this.sourceId, files)
       last = files.at(-1)?.path
       await this.#letOthersRun()
     }
@@ -268,10 +268,10 @@ class SourceScan {
     this.#db.prepare('UPDATE sources SET media_files = ? WHERE id = ?').run(mediaFiles, this.sourceId)
     // Only now is it certain that the others are gone.
     const next = this.#db.prepare(`
-      SELECT id, path, item_id AS itemId FROM files WHERE source_id = ? AND path > ? ORDER BY path LIMIT ?`)
+      SELECT id, path FROM files WHERE source_id = ? AND path > ? ORDER BY path LIMIT ?`)
     for (let last: string | undefined = ''; last !== undefined; ) {
       const known = next.all(this.sourceId, last, ROWS_AT_ONCE) as FileRow[]
-      deleteFiles(this.#db, known.filter(({ path }) => !found.has(path)))
+      deleteFiles(this.#db, this.sourceId, known.filter(({ path }) => !found.has(path)))
       last = known.at(-1)?.path
       await this.#letOthersRun()
     }
@@ -314,7 +314,7 @@ class SourceScan {
 
   #saveListed(files: ListedFile[]): void {
     const find = this.#db.prepare(`
-      SELECT id, size, modified_at AS modifiedAt, role, folder_version AS folderVersion, item_id AS itemId
+      SELECT id, size, modified_at AS modifiedAt, role, folder_version AS folderVersion
       FROM files WHERE source_id = ? AND path = ?`)
     const add = this.#db.prepare(`
       INSERT INTO files (source_id, path, role, size, modified_at, folder_version) VALUES (?, ?, ?, ?, ?, ?)`)
@@ -322,21 +322,17 @@ class SourceScan {
       UPDATE files SET role = ?, size = ?, modified_at = ?, folder_version = ?, item_id = NULL, error = NULL
       WHERE id = ?`)
     const version = this.#folderVersion
-    this.#db.transaction(() => {
-      const items = new Set<number>()
-      for (const { path, role, size, modifiedAt } of files) {
-        const known = find.get(this.sourceId, path) as (FileRow & ListedFile & { folderVersion: number }) | undefined
-        if (!known) {
-          add.run(this.sourceId, path, role, size, modifiedAt, version)
-          continue
-        }
-        const isSame = known.size === size && known.modifiedAt === modifiedAt && known.role === role
-        if (isSame && known.folderVersion === version) continue
-        change.run(role, size, modifiedAt, version, known.id)
-        if (known.itemId !== null) items.add(known.itemId)
+    const changed = files.flatMap((file) => {
+      const known = find.get(this.sourceId, file.path) as (FileRow & ListedFile & { folderVersion: number }) | undefined
+      const isSame = known?.size === file.size && known.modifiedAt === file.modifiedAt && known.role === file.role
+      return isSame && known.folderVersion === version ? [] : [{ ...file, id: known?.id }]
+    })
+    changeFiles(this.#db, this.sourceId, changed, () => {
+      for (const { id, path, role, size, modifiedAt } of changed) {
+        if (id === undefined) add.run(this.sourceId, path, role, size, modifiedAt, version)
+        else change.run(role, size, modifiedAt, version, id)
       }
-      refreshItems(this.#db, items)
-    })()
+    })
   }
 
   /** Before the media, which can take hours, so that an item has its date and flags from the start. */
@@ -475,8 +471,7 @@ class SourceScan {
     )
     const setItem = this.#db.prepare('UPDATE files SET item_id = ?, error = NULL WHERE id = ?')
     const setError = this.#db.prepare('UPDATE files SET error = ? WHERE id = ?')
-    this.#db.transaction(() => {
-      const items = new Set<number>()
+    changeFiles(this.#db, this.sourceId, results.map(({ file }) => file), () => {
       for (const { file, result } of results) {
         if ('error' in result) {
           setError.run(result.error, file.id)
@@ -492,10 +487,8 @@ class SourceScan {
         }
         if (containerCapturedAt !== undefined && hasContainerDate(file.path)) setContainerDate.run(containerCapturedAt, id)
         setItem.run(id, file.id)
-        items.add(id)
       }
-      refreshItems(this.#db, items)
-    })()
+    })
     if (!this.stopped) this.#onSaved()
   }
 
@@ -518,7 +511,6 @@ async function readICloud(...parameters: Parameters<typeof readICloudMetadata>):
 interface FileRow {
   id: number
   path: string
-  itemId: number | null
 }
 
 function work(file: PendingFile): number {

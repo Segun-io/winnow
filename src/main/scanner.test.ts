@@ -25,6 +25,7 @@ import { video } from '../../scripts/fixtures/media.ts'
 import { snapshot } from '../../scripts/fixtures/snapshot.ts'
 import { hashFile } from './hash-file'
 import { Project, type ProjectOptions } from './project'
+import { decide } from './review'
 
 /**
  * Scans start ffmpeg for each new video and wait for disk writes. Tests that scan fixtures or thousands of rows can
@@ -686,16 +687,19 @@ test('a rescan follows changes to a Takeout, without reading media again', async
   expect([groups(), albumTitles(), dateOf('a/1.jpg')]).toEqual([[], [], 1_000_000])
 })
 
-test('a Takeout is dated before an iCloud export, whose dates have no seconds, and tells no pairs apart', async () => {
+test('a Takeout is dated before an iCloud export, whose dates have no seconds, and tells only pairs apart that are not of one day', async () => {
   const takeout = folder('takeout', {
     'a.jpg': 'photo', 'a.jpg.json': google(june + 42_000), 'b.jpg': 'live', 'b.mp4': 'live moving',
-    'b.jpg.json': google(june), 'b.mp4.json': google(may),
+    'b.jpg.json': google(june), 'b.mp4.json': google(june + 24 * 3_600_000),
+    // In an album, which has files from any year.
+    'c.jpg': 'photo of 2022', 'c.mp4': 'video of 2025', 'c.jpg.json': google(june), 'c.mp4.json': google(may),
   })
   const icloud = folder('icloud', { 'Photos/a.JPG': 'photo', 'Photos/Photo Details.csv': details(['a.JPG', JUNE]) })
   await inBothOrders([takeout, icloud], () => {
     expect(dateOf('a.jpg')).toBe(june + 42_000)
     expect(groups()).toEqual([['b.jpg', 'b.mp4']])
-    expect(dateOf('b.mp4')).toBe(may)
+    expect(dateOf('b.mp4')).toBe(june + 24 * 3_600_000)
+    expect(dateOf('c.mp4')).toBe(may)
   })
 })
 
@@ -770,6 +774,81 @@ test('a copy has nothing of a photo that another export dates otherwise', async 
   await removeSource(other)
   for (const name of ['a-sunset.HEIC', 'a-sunset.MOV', `${stem}(1).jpg`]) expect(factsAt(name), name).toEqual(trashedIn(june))
   expect(groups()).toEqual([['a-sunset.HEIC', 'a-sunset.MOV', 'a.HEIC'], ['b-edited.jpg', 'b.jpg']])
+})
+
+/** The paths of the files whose items are discarded when the user discards the item at this path. */
+function discardedWith(path: string): string[] {
+  const item = items().find(({ id }) => id === itemAt(path))!
+  const shown = project.review({ kind: 'all' }).items.find(({ hash }) => hash === (item.group ?? item.hash))!
+  decide(project.db, [shown], 'discarded')
+  return project.db
+    .prepare("SELECT path FROM current_files JOIN items ON items.id = item_id WHERE decision = 'discarded' ORDER BY path")
+    .pluck()
+    .all() as string[]
+}
+
+test('a discard does not reach a video that another Takeout dates otherwise than the still it is named after', async () => {
+  const album = folder('takeout', {
+    'Trip/IMG_1234.HEIC': 'still', 'Trip/IMG_1234.MOV': 'other video',
+    'Trip/IMG_1234.HEIC.json': google(june, { trashed: true, favorited: true, description: 'Gone' }),
+  })
+  const other = folder('other', {
+    'Photos from 2025/IMG_1234.MOV': 'other video', 'Photos from 2025/IMG_1234.MOV.json': google(may),
+  })
+  await inBothOrders([album, other], () => {
+    expect(factsAt('Trip/IMG_1234.MOV')).toEqual(notTrashed(may))
+    expect(groups()).toEqual([])
+    expect(discardedWith('Trip/IMG_1234.HEIC')).toEqual(['Trip/IMG_1234.HEIC'])
+  })
+  // Nothing tells them apart any more. The one that was not discarded is not discarded by that.
+  await removeSource(other)
+  expect(groups()).toEqual([['Trip/IMG_1234.HEIC', 'Trip/IMG_1234.MOV']])
+  expect(discardedWith('Trip/IMG_1234.HEIC')).toEqual(['Trip/IMG_1234.HEIC', 'Trip/IMG_1234.MOV'])
+})
+
+test.each([
+  ['without a date', 'middle'],
+  ['that cannot be read', ''],
+])('a discard and a trash flag do not reach a video by way of a photo %s', async (_what, middle) => {
+  const takeout = folder('takeout', {
+    'beach.HEIC': 'original', 'beach.HEIC.json': google(june, { trashed: true, favorited: true, description: 'Gone' }),
+    'beach-sunset.HEIC': middle, 'beach-sunset.MOV': 'other video',
+  })
+  const icloud = folder('icloud', { 'Photos/x.MOV': 'other video', 'Photos/Photo Details.csv': details(['x.MOV', MAY]) })
+  await inBothOrders([takeout, icloud], () => {
+    expect(factsAt('beach.HEIC')).toEqual(trashedIn(june))
+    expect(factsAt('beach-sunset.MOV')).toEqual(notTrashed(may))
+    // There is no telling whether the photo belongs to the one or the other.
+    expect(project.db.prepare('SELECT path FROM current_files WHERE trashed').pluck().all()).toEqual(['beach.HEIC'])
+    expect(groups()).toEqual([])
+    expect(discardedWith('beach.HEIC')).toEqual(['beach.HEIC'])
+  })
+  await removeSource(icloud)
+  expect(factsAt('beach-sunset.MOV')).toEqual(trashedIn(june))
+  expect(groups()).toEqual(middle ? [['beach-sunset.HEIC', 'beach-sunset.MOV', 'beach.HEIC']] : [])
+})
+
+test('files are grouped again when the one that kept them apart is deleted', async () => {
+  const dir = folder('photos', { 'IMG_1234.jpg': 'one', 'IMG_1234.jpeg': 'other', 'IMG_1234.MOV': 'moving' })
+  const id = await addAndScan(dir)
+  expect(groups()).toEqual([])
+  rmSync(join(dir, 'IMG_1234.jpeg'))
+  await rescan(id)
+  expect(groups()).toEqual([['IMG_1234.MOV', 'IMG_1234.jpg']])
+  writeFileSync(join(dir, 'IMG_1234.jpeg'), 'other')
+  await rescan(id)
+  expect(groups()).toEqual([])
+
+  // One in the middle, by way of which a photo and its edited copy were linked to a video from another time.
+  const takeout = folder('takeout', {
+    'a.HEIC': 'a', 'a-edited.HEIC': 'a edited', 'a-sunset.HEIC': 'a sunset', 'a-sunset.MOV': 'other video', 'a.HEIC.json': google(june),
+  })
+  const second = await addAndScan(takeout)
+  await addAndScan(folder('other', { 'x.MOV': 'other video', 'x.MOV.json': google(may) }))
+  expect(groups()).toEqual([])
+  rmSync(join(takeout, 'a-sunset.HEIC'))
+  await rescan(second)
+  expect(groups()).toEqual([['a-edited.HEIC', 'a.HEIC']])
 })
 
 test('a JSON that can be of a missing photo, or of two, flags nothing', async () => {

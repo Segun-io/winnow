@@ -155,6 +155,8 @@ Chosen by the user over the alternatives:
 - **Decisions are made on items, not files.** Discarding an item drops all of its files from all sources' exports;
   staging it keeps all of them, so every source's albums survive. A group has one decision, which also holds for an item
   that joins it later. If items that were decided differently turn out to be a group, it counts as unreviewed.
+  Files are only grouped by their names, so a group holds as long as no source dates any two of its files differently.
+  If one does and it isn't clear which name is wrong, all of them are decided apart.
   A decision is about what the user saw: if a scan has changed the group of a selected item since, nothing is decided.
 - **Undo** is a per-project history of decisions, so the swipe view's undo and a future "undo bulk action" share it.
 
