@@ -81,6 +81,8 @@ test("prefers Apple's date, with its offset", async () => {
     '2023-04-09T09:20:30-0330': '2023-04-09T12:50:30Z',
     '2023-04-09T09:20:30+02:00': '2023-04-09T07:20:30Z',
     '2023-04-09T09:20:30Z': '2023-04-09T09:20:30Z',
+    '2023-04-09T09:20:30.987+0200': '2023-04-09T07:20:30.987Z',
+    '2024-02-29T10:30:00+0200': '2024-02-29T08:30:00Z',
     // Of a scanned film, for example, corrected in Photos.
     '1965-04-09T09:20:30+0200': '1965-04-09T07:20:30Z',
   }
@@ -105,6 +107,10 @@ test('ignores placeholders and dates in the future', async () => {
   }
   const unusable = [
     '1904-01-01T00:00:00+0000', '1970-01-01T00:00:00Z', '1970-01-01T00:00:00+0200', tomorrow, '', 'yesterday',
+    // More than a day after the start of the clock, but only because of the offset.
+    '1904-01-01T23:00:00-0800', '1970-01-01T23:00:00-0800', '1970-01-01T23:00:00.500-0800',
+    // Days that don't exist.
+    '2023-02-29T10:30:00+0200', '2023-02-30T10:30:00Z', '2023-04-31T10:30:00-0800',
     // Without an offset, or not a date.
     '2023-04-09T09:20:30', '2023-13-09T09:20:30Z', '2023-04-09T09:20:30+9900',
   ]

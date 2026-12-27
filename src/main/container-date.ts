@@ -128,12 +128,23 @@ function keyNumber(keys: Buffer): number | null {
   return null
 }
 
-/** Takes `2023-04-09T09:20:30+0200`. Without an offset, it isn't known which moment is meant. */
+/**
+ * Takes `2023-04-09T09:20:30+0200`, also with a fraction of a second. Without an offset, it isn't known which moment is
+ * meant.
+ */
 function parseAppleDate(text: string): number | null {
-  const parts = /^(\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d)(?:\.\d+)?(?:Z|([+-]\d\d):?(\d\d))\0*$/.exec(text)
+  const parts = /^((\d{4}-\d\d-\d\d)T\d\d:\d\d:\d\d(?:\.\d+)?)(?:Z|([+-]\d\d):?(\d\d))\0*$/.exec(text)
   if (!parts) return null
-  const [, date, hours = '+00', minutes = '00'] = parts
-  return unlessPlaceholder(Date.parse(`${date}${hours}:${minutes}`))
+  const [, time, day = '', hours = '+00', minutes = '00'] = parts
+  // Before the offset is applied, which can move the start of a clock more than a day away.
+  if (!isRealDay(day) || day === '1904-01-01' || day === '1970-01-01') return null
+  return unlessPlaceholder(Date.parse(`${time}${hours}:${minutes}`))
+}
+
+/** `Date.parse` takes February 30 for a day in March. */
+function isRealDay(day: string): boolean {
+  const date = new Date(`${day}T00:00:00Z`)
+  return !Number.isNaN(date.getTime()) && date.toISOString().startsWith(day)
 }
 
 /** Null for what devices write when they don't know the date: when their clock starts, in any time zone. */
