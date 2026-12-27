@@ -174,6 +174,19 @@ test.each(doubtful)('a video next to a still may be another one when %s', async 
   }
 })
 
+test('no album gets the wrong video wherever a CSV file is cut off, except between two rows', async () => {
+  const full = `${details(STILL, row('IMG_1.MOV', MAY))}\n`
+  const secondRow = full.lastIndexOf('IMG_1.MOV')
+  const wrong: number[] = []
+  for (let end = 0; end <= full.length; end++) {
+    const cut = inPart('Part 1', { ...livePhoto, 'Photo Details.csv': full.slice(0, end) })
+    const { albums } = await read({ ...cut, ...between, ...inPart('Part 2', video), ...trip })
+    if (albums.Trip!.length > 0) wrong.push(end)
+  }
+  // Before and after the line break. What is left looks like a whole file.
+  expect(wrong).toEqual([secondRow - 1, secondRow])
+})
+
 test('a video next to a still is that of a Live Photo if the CSV files are complete', async () => {
   for (const [part, other] of [['Part 1', 'Part 2'], ['Part 2', 'Part 1']] as const) {
     const live = inPart(part, { ...livePhoto, ...intact })

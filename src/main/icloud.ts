@@ -61,7 +61,8 @@ export async function readICloudMetadata(
   const readTable = async (csv: string, columns: readonly string[]): Promise<Table> => {
     const problem: CsvProblems = { error: null, damaged: 0, missing: 0, ambiguous: 0, unknownDates: 0 }
     problems.set(csv, problem)
-    const { rows, isDamaged } = parseCsv(await read(csv))
+    const text = await read(csv)
+    const { rows, isDamaged } = parseCsv(text)
     if (isDamaged) problem.error = 'It is damaged partway. Only the entries before that were used.'
     // Some are empty. One that couldn't be read looks the same here.
     const [header, ...lines] = rows
@@ -74,8 +75,9 @@ export async function readICloudMetadata(
       isDamaged: line.length < header.length || line.slice(header.length).some((value) => value !== ''),
     }))
     problem.damaged = table.filter((row) => row.isDamaged).length
-    // Without any rows, the header may be where it was cut off.
-    return { rows: table, problem, isIntact: problem.error === null && problem.damaged === 0 && table.length > 0 }
+    // Without any rows, the header may be where it was cut off. And the last value may only be empty because of that.
+    const mayBeCutOff = table.length === 0 || text.endsWith(',')
+    return { rows: table, problem, isIntact: problem.error === null && problem.damaged === 0 && !mayBeCutOff }
   }
 
   const media = files.filter(({ role }) => role === 'media').map(({ path }) => path)
