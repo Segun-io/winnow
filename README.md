@@ -30,6 +30,10 @@ To see how much of a real iCloud export gets a date and albums, scan an extracte
 `WINNOW_ICLOUD_SAMPLE=<folder> pnpm sample:icloud`. It only reads the folder, and prints counts only: no file names and
 no metadata.
 
+`pnpm install` also downloads ffmpeg into `vendor/`, and fails if it isn't the exact build recorded in
+[scripts/ffmpeg/install.ts](scripts/ffmpeg/install.ts). There are builds for macOS (Apple silicon), Windows (x64) and
+Linux (x64). In development and tests, `FFMPEG_BIN=<path>` makes Winnow use another ffmpeg; the packaged app ignores it.
+
 On Linux the end-to-end tests need a display (or `xvfb-run`) and Electron's system libraries (`libnss3`, `libasound2`).
 
 Pushing a `v*` tag builds the macOS (Apple silicon) and Windows (x64) installers, tests that each installed app starts,
