@@ -67,17 +67,19 @@ days or weeks.
 - **Progress persists** after every decision. Check: e2e makes decisions, restarts the app, asserts they are there.
 - **Export** per source into an output folder: staged media at their original relative paths, plus every
   non-media file of the source (Takeout JSON sidecars and metadata.json, iCloud CSVs, XMP files) unchanged.
-  Hard-links when output and source share a drive, copies otherwise, keeping each file's modification time: for a
-  file with no date inside it, that time is the date Immich shows. Never touches the source. Also writes a
+  Hard-links when output and source share a drive, copies otherwise. Copies preserve each file's modification time
+  because immich-go uses it as a fallback on upload when it finds no capture date in metadata or the filename.
+  Never touches the source. Also writes a
   decisions manifest (CSV) and a text file with the immich-go command per source. Check: export test compares the
   output tree against the expected file list; a test asserts source folders are byte-identical before and after; a
   test asserts copied files keep their modification times.
 - **The export imports correctly.** immich-go, run on each output folder, sees exactly the staged items with the
   same dates and albums it reports for the full source. Check: CI downloads a pinned immich-go release (v0.32.0)
   and runs `immich-go archive`, which needs no server, on full and curated fixtures, then compares what it wrote for
-  each file, matched by content hash. `archive` leaves out iCloud albums, and the date of a file that has no JSON or
-  CSV entry; for those, CI checks that the exported metadata files are byte-identical to the source's and that
-  exported media keep their modification times.
+  each file, matched by content hash, including any dates `archive` reports. `archive` leaves out iCloud albums and
+  can omit the full capture date for files without a source JSON or CSV entry, though it can report a date parsed
+  from the filename. To cover the gaps, CI checks that the exported metadata files are byte-identical to the
+  source's and that exported media keep their modification times.
 - **Builds for macOS (Apple silicon) and Windows (x64)**, unsigned, from CI. Check: CI produces a DMG and an NSIS
   installer as artifacts and launches each packaged app in a smoke test.
 
