@@ -1,3 +1,5 @@
+import type { SidecarRule } from './takeout-names.ts'
+
 /** `expected.json`: what is true of the generated sources, for later tests to compare against. */
 export interface Expected {
   sources: ExpectedSource[]
@@ -38,4 +40,6 @@ export interface ExpectedLocation {
   path: string
   /** Google Takeout only: the name of the JSON file in the same folder that describes this file, or null. */
   sidecar?: string | null
+  /** In `takeout-names` only: which of the ways Google names a JSON leads from this file to `sidecar`. */
+  sidecarRule?: SidecarRule
 }

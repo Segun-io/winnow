@@ -31,7 +31,8 @@ function folder(files: Record<string, string>): string {
 }
 
 test('detects the kind of every fixture source and counts its media', async () => {
-  expect(expected.sources.map(({ kind }) => kind)).toEqual(['google-takeout', 'google-takeout', 'icloud', 'folder'])
+  const kinds = ['google-takeout', 'google-takeout', 'icloud', 'folder', 'google-takeout']
+  expect(expected.sources.map(({ kind }) => kind)).toEqual(kinds)
   for (const { name, kind, mediaFiles } of expected.sources) {
     expect(await inspectSource(join(fixtures, name)), name).toEqual({ kind, mediaFiles })
   }

@@ -22,6 +22,10 @@ pnpm fixtures   # write synthetic sources of each kind into fixtures/
 get the same files from `generateFixtures()` in [scripts/fixtures/generate.ts](scripts/fixtures/generate.ts). Never
 commit real photos. `pnpm fixtures` replaces what it wrote before, and stops if `fixtures/` has any other file in it.
 
+The `takeout-names` source has files for every way Google Takeout names the JSON of a photo, listed in
+[scripts/fixtures/takeout-names.ts](scripts/fixtures/takeout-names.ts). Each of its locations in `expected.json` says
+which rule leads to its JSON (`sidecarRule`), so a matcher can be tested rule by rule.
+
 To see how much of a real iCloud export gets a date and albums, scan an extracted one (or a part of it) with
 `WINNOW_ICLOUD_SAMPLE=<folder> pnpm sample:icloud`. It only reads the folder, and prints counts only: no file names and
 no metadata.
