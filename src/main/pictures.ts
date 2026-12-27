@@ -20,8 +20,8 @@ export interface PictureOptions {
 
 export type Picture = { jpeg: Buffer } | { error: string }
 
-/** For a HEIC of 48 megapixels with no thumbnail in it, the largest that phones usually make. Measured: 410 MB. */
-const MEMORY_PER_PICTURE = 450 * 1024 * 1024
+/** For a HEIC of 48 megapixels with no thumbnail in it, the largest that phones usually make. Measured: up to 580 MB. */
+const MEMORY_PER_PICTURE = 600 * 1024 * 1024
 /** One processor core is left to the rest of the app, and three quarters of the memory to everything else. */
 const PICTURES_AT_ONCE = Math.max(
   1,
