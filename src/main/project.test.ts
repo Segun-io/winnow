@@ -1,5 +1,6 @@
 import {
   copyFileSync,
+  cpSync,
   existsSync,
   linkSync,
   mkdirSync,
@@ -75,10 +76,9 @@ test('sources and their changes are there when the project is opened again', asy
   expect(() => project.updateSource(1, { label: ' ' })).toThrow('needs a label')
   await project.removeSource(2)
   project.close()
-  const { 'winnow.db': database, thumbs } = snapshot(project.path)
+  const before = snapshot(project.path)
   project = await Project.open(project.path)
-  // SQLite has other files there while the project is open.
-  expect(snapshot(project.path)).toMatchObject({ 'winnow.db': database, thumbs })
+  expect(snapshot(project.path)).toEqual(before)
   expect(await sources()).toEqual([{ ...first, kind: 'google-takeout', label: 'Phone' }])
 
   await project.addSource(folder('c'))
@@ -194,25 +194,56 @@ test('does not open a project whose database is the same file as one elsewhere',
   expect(snapshot(root)).toEqual(before)
 })
 
-test('does not wait for the disk with every change', async () => {
+/** What SQLite reads and writes next to a database, whatever journal mode it is in. */
+const SIDE_FILES = ['-journal', '-wal', '-shm']
+
+/** Starts with zeros, as videos and HEIC photos do. SQLite takes such a journal for an old one, and writes over it. */
+function addSourceWithVideo(): Promise<number> {
+  const source = folder('export')
+  writeFileSync(join(source, 'a.mov'), Buffer.concat([Buffer.alloc(4), Buffer.alloc(65_532, 'moving')]))
+  return project.addSource(source)
+}
+
+test.each(SIDE_FILES)('does not open a project whose winnow.db%s is the same file as one in a source', async (suffix) => {
+  await addSourceWithVideo()
+  project.close()
+  linkSync(join(root, 'export/a.mov'), join(project.path, `winnow.db${suffix}`))
+  const before = snapshot(root)
+  await expect(Project.open(project.path)).rejects.toThrow(`its winnow.db${suffix} is a hard link`)
+  expect(snapshot(root)).toEqual(before)
+})
+
+// Windows allows creating links to files only to administrators.
+test.skipIf(process.platform === 'win32').each(SIDE_FILES)(
+  'does not open a project whose winnow.db%s links to a file in a source',
+  async (suffix) => {
+    await addSourceWithVideo()
+    project.close()
+    symlinkSync(join(root, 'export/a.mov'), join(project.path, `winnow.db${suffix}`))
+    const before = snapshot(root)
+    await expect(Project.open(project.path)).rejects.toThrow(`its winnow.db${suffix} is a link to another file`)
+    expect(snapshot(root)).toEqual(before)
+  },
+)
+
+test('is one file with SQLite\'s default journal, and every change is on the disk when it is made', async () => {
   for (const reopen of [false, true]) {
     if (reopen) {
       project.close()
       project = await Project.open(project.path)
     }
-    expect(project.db.pragma('journal_mode', { simple: true })).toBe('wal')
-    expect(project.db.pragma('synchronous', { simple: true })).toBe(1)
+    await project.addSource(folder(reopen ? 'second' : 'first'))
+    expect(project.db.pragma('journal_mode', { simple: true })).toBe('delete')
+    expect(project.db.pragma('synchronous', { simple: true })).toBe(2)
+    expect(readdirSync(project.path).sort()).toEqual(['thumbs', 'winnow.db'])
   }
-  // So that the database alone is the whole project when it isn't open.
-  project.close()
-  expect(readdirSync(project.path).sort()).toEqual(['thumbs', 'winnow.db'])
 })
 
 test.each([
   // As projects are.
-  ['wal', '-wal'],
-  // As they are while they are created.
   ['delete', '-journal'],
+  // As they are if another program changed that, and as this branch of Winnow made them for a while.
+  ['wal', '-wal'],
 ])('recovers a database that a crash left half-written, but not inside a source (journal mode %s)', async (mode, suffix) => {
   const source = folder('export', 'a.jpg')
   project.db.pragma(`journal_mode = ${mode}`)
@@ -240,6 +271,8 @@ test.each([
   project.close()
   project = await Project.open(crashed)
   expect(await sources()).toMatchObject([{ path: source }])
+  expect(project.db.pragma('journal_mode', { simple: true })).toBe('delete')
+  expect(readdirSync(crashed).sort()).toEqual(['thumbs', 'winnow.db'])
 })
 
 test.each(['delete', 'wal'])('leaves a winnow.db of another program alone (journal mode %s)', async (mode) => {
@@ -249,6 +282,53 @@ test.each(['delete', 'wal'])('leaves a winnow.db of another program alone (journ
   db.exec('CREATE TABLE unrelated (id INTEGER)')
   db.pragma('user_version = 1')
   db.close()
+  const before = snapshot(other)
+  await expect(Project.open(other)).rejects.toThrow('not made by Winnow')
+  expect(snapshot(other)).toEqual(before)
+})
+
+// After a crash of Winnow, when another program's database took the place of the project's.
+test.each([
+  // SQLite plays a rollback journal back into the database it is next to.
+  ['-journal', 'delete'],
+  // And reads a write-ahead log in its place, whatever mode the database is in.
+  ['-wal', 'delete'],
+  ['-wal', 'wal'],
+])("leaves a winnow.db of another program alone that has Winnow's winnow.db%s next to it (journal mode %s)", async (suffix, mode) => {
+  const other = folder('other')
+  const db = new Database(join(other, 'winnow.db'))
+  db.pragma(`journal_mode = ${mode}`)
+  db.exec('CREATE TABLE unrelated (id INTEGER); INSERT INTO unrelated VALUES (42)')
+  db.close()
+
+  // A change that writes the database's first page, which says that it is Winnow's, and that is too large for the
+  // cache. So SQLite writes to the files before the change ends, as it otherwise does when it ends.
+  const add = project.db.prepare("INSERT INTO sources (kind, path, label, media_files) VALUES ('folder', ?, 'Many', 0)")
+  const version = project.db.pragma('user_version', { simple: true }) as number
+  const change = () => {
+    project.db.pragma(`user_version = ${version}`)
+    for (let number = 0; number < 2000; number++) add.run(`/many/${number}`)
+  }
+  const leave = () => copyFileSync(join(project.path, `winnow.db${suffix}`), join(other, `winnow.db${suffix}`))
+  project.db.pragma('cache_size = 1')
+  if (suffix === '-wal') {
+    // The log has the changes that ended.
+    project.db.pragma('journal_mode = wal')
+    project.db.transaction(change)()
+    leave()
+  } else {
+    // The journal is there until the change ends.
+    project.db.exec('BEGIN')
+    change()
+    leave()
+    project.db.exec('ROLLBACK')
+  }
+  // SQLite takes the two together for Winnow's.
+  cpSync(other, join(root, 'seen by SQLite'), { recursive: true })
+  const seen = new Database(join(root, 'seen by SQLite/winnow.db'))
+  expect(seen.pragma('application_id', { simple: true })).toBe(0x574e4e57)
+  seen.close()
+
   const before = snapshot(other)
   await expect(Project.open(other)).rejects.toThrow('not made by Winnow')
   expect(snapshot(other)).toEqual(before)
@@ -266,10 +346,10 @@ test('explains why a folder cannot be opened as a project, and leaves its databa
   await expect(Project.open(folder('empty'))).rejects.toThrow('is not a Winnow project')
   expect(existsSync(join(root, 'empty/winnow.db'))).toBe(false)
 
-  await expect(Project.open(folder('blank', 'winnow.db'))).rejects.toThrow('not made by Winnow')
+  await expect(Project.open(folder('blank', 'winnow.db'))).rejects.toThrow('is not a database')
 
   writeFileSync(join(folder('damaged'), 'winnow.db'), 'not a database, but long enough to be read as one'.repeat(20))
-  await expect(Project.open(join(root, 'damaged'))).rejects.toThrow('file is not a database')
+  await expect(Project.open(join(root, 'damaged'))).rejects.toThrow('is not a database')
 
   project.close()
   copyFileSync(join(project.path, 'winnow.db'), join(folder('newer'), 'winnow.db'))

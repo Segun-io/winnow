@@ -3,7 +3,7 @@ import { basename, dirname, isAbsolute, join, relative, resolve, sep } from 'nod
 import { setImmediate as nextTurn } from 'node:timers/promises'
 import type Database from 'better-sqlite3'
 import type { ProjectInfo, Source, SourceKind } from '../shared/api'
-import { createDatabase, openDatabase, readCopy } from './database'
+import { checkDatabaseFiles, createDatabase, openDatabase, readCopy } from './database'
 import { countItems, deleteFiles } from './items'
 import { ROWS_AT_ONCE, Scanner, type ScanOptions } from './scanner'
 import { inspectSource } from './source-folder'
@@ -48,9 +48,7 @@ export class Project {
     try {
       // The real file, if it is a link: SQLite writes its journal next to the path it is given.
       const database = await realpath(join(path, DATABASE))
-      if ((await stat(database)).nlink > 1) {
-        throw new Error(`its ${DATABASE} is a hard link, so another folder has the same file. Replace it with a copy`)
-      }
+      await checkDatabaseFiles(database)
       // Nothing may be written before this: the project, or what it links to, may have been moved into a source.
       for (const source of await readCopy(database, readSources)) {
         const conflict = await writeConflict(path, source.path)

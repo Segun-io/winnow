@@ -1,11 +1,19 @@
 import { constants } from 'node:fs'
-import { copyFile, mkdtemp, rm } from 'node:fs/promises'
+import { copyFile, lstat, mkdtemp, open, rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
-import { join } from 'node:path'
+import { basename, join } from 'node:path'
 import Database from 'better-sqlite3'
 
 /** SQLite's `application_id`, "WNNW": tells a project's database from any other file called winnow.db. */
 const APPLICATION_ID = 0x574e4e57
+/** How every SQLite database starts, and where in it the `application_id` is. */
+const MAGIC = 'SQLite format 3\0'
+const APPLICATION_ID_AT = 68
+/**
+ * What SQLite reads and writes next to a database: its rollback journal, and the two files of a write-ahead log (WAL).
+ * It uses a `-wal` it finds even when the database isn't in that mode.
+ */
+const SIDE_FILES = ['-journal', '-wal', '-shm']
 
 /**
  * Each entry takes a project's database from the version before it to its own version, its position counted from 1.
@@ -71,9 +79,41 @@ export function createDatabase(file: string): Database.Database {
 }
 
 /**
- * Opens a copy of a project's database, brought up to date, and gives it to `read`. Nothing is written beside the
- * original, which even a read-only connection can do: it creates files next to a database in WAL mode. Nor can such a
- * connection read a database that a crash left half-written. The copy can, because it includes the rollback journal.
+ * Rejects unless SQLite may open the database at this path, which must not be a link. Only reads.
+ *
+ * SQLite takes the files next to a database for its own. It plays a journal back into the database, even one that a
+ * crashed Winnow left next to the database of another program, which then looks like a project. So the file itself has
+ * to say that it is Winnow's. And SQLite writes to those files, wherever else they are linked from.
+ */
+export async function checkDatabaseFiles(file: string): Promise<void> {
+  const header = Buffer.alloc(APPLICATION_ID_AT + 4)
+  const handle = await open(file, 'r')
+  try {
+    await handle.read(header, 0, header.length, 0)
+  } finally {
+    await handle.close()
+  }
+  if (header.toString('latin1', 0, MAGIC.length) !== MAGIC) throw new Error('its winnow.db is not a database')
+  if (header.readUInt32BE(APPLICATION_ID_AT) !== APPLICATION_ID) throw notWinnow()
+
+  for (const path of [file, ...SIDE_FILES.map((suffix) => file + suffix)]) {
+    const info = await lstat(path).catch((error: NodeJS.ErrnoException) => {
+      if (error.code !== 'ENOENT') throw error
+    })
+    if (!info) continue
+    const name = basename(path)
+    if (info.isSymbolicLink()) throw new Error(`its ${name} is a link to another file. Replace it with a copy`)
+    if (!info.isFile()) throw new Error(`its ${name} is not a file`)
+    if (info.nlink > 1) {
+      throw new Error(`its ${name} is a hard link, so another folder has the same file. Replace it with a copy`)
+    }
+  }
+}
+
+/**
+ * Opens a copy of a project's database, brought up to date, and gives it to `read`. Nothing is written to the original
+ * or next to it, which even reading does: it plays back the journal that a crash left, or creates the files of a WAL.
+ * The copy includes those, so it has what the original will have once it is opened.
  */
 export async function readCopy<T>(file: string, read: (db: Database.Database) => T): Promise<T> {
   const folder = await mkdtemp(join(tmpdir(), 'winnow-'))
@@ -100,9 +140,7 @@ export async function readCopy<T>(file: string, read: (db: Database.Database) =>
 export function openDatabase(file: string): Database.Database {
   const db = new Database(file, { fileMustExist: true })
   try {
-    if (db.pragma('application_id', { simple: true }) !== APPLICATION_ID) {
-      throw new Error('its winnow.db was not made by Winnow')
-    }
+    if (db.pragma('application_id', { simple: true }) !== APPLICATION_ID) throw notWinnow()
     if (version(db) > MIGRATIONS.length) throw new Error('it was made by a newer version of Winnow')
   } catch (error) {
     db.close()
@@ -122,15 +160,18 @@ function prepare(db: Database.Database): Database.Database {
         db.pragma(`user_version = ${MIGRATIONS.length}`)
       }).immediate()
     }
-    // Otherwise every transaction waits several times until the disk has written it, which blocks the app: 50 ms or more
-    // on a slow one. After a power cut, the last changes can be missing. After a crash of the app, nothing is.
-    db.pragma('journal_mode = WAL')
-    db.pragma('synchronous = NORMAL')
+    // SQLite's default, set in case another program changed it. A closed project is the one file, and a transaction that
+    // ended is on the disk. That takes a few milliseconds, and up to 50 on a slow disk, so changes are made in batches.
+    db.pragma('journal_mode = DELETE')
     return db
   } catch (error) {
     db.close()
     throw error
   }
+}
+
+function notWinnow(): Error {
+  return new Error('its winnow.db was not made by Winnow')
 }
 
 function version(db: Database.Database): number {

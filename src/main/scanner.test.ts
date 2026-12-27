@@ -1,7 +1,10 @@
 import {
+  closeSync,
   cpSync,
   mkdirSync,
   mkdtempSync,
+  openSync,
+  readSync,
   renameSync,
   rmSync,
   statSync,
@@ -766,6 +769,18 @@ test('counting rows ends when the action fails or the project is closed', async 
   await expect(closing).resolves.toBe(0)
 })
 
+/** How many transactions have changed the project's database: SQLite counts them in the file, at byte 24. */
+function transactions(): number {
+  const file = openSync(join(project.path, 'winnow.db'), 'r')
+  try {
+    const counter = Buffer.alloc(4)
+    readSync(file, counter, 0, 4, 24)
+    return counter.readUInt32BE()
+  } finally {
+    closeSync(file)
+  }
+}
+
 /** The next two have enough rows to see that they are written in batches, which takes seconds on a slow computer. */
 const LARGE = { timeout: 60_000 }
 
@@ -774,6 +789,7 @@ test('the app stays usable while a source that shares many items is re-pointed, 
   const [first, second] = await addSharing(count)
   const elsewhere = folder('elsewhere', { 'c.jpg': 'c' })
   const prepare = vi.spyOn(project.db, 'prepare')
+  const transactionsBefore = transactions()
   expect(await mostRowsAtOnce(() => project.repointSource(first!, elsewhere))).toBeLessThan(10)
   expect(await mostRowsAtOnce(() => rescan(first!))).toBeLessThan(count / 4)
   expect(await scanOf(first!)).toMatchObject({ state: 'finished' })
@@ -782,6 +798,8 @@ test('the app stays usable while a source that shares many items is re-pointed, 
   expect((await project.info()).items).toBe(1)
   // Compiling a statement takes longer than running it, so that is done once for each batch at most.
   expect(prepare.mock.calls.length).toBeLessThan(count / 10)
+  // Each transaction waits for the disk, 50 ms on a slow one. So there is one for each batch too, not for each row.
+  expect(transactions() - transactionsBefore).toBeLessThan(count / 100)
 })
 
 test('a source is out of the project while it is being removed, and back if that is interrupted', LARGE, async () => {
