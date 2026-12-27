@@ -1,5 +1,6 @@
 import { type FileHandle, open } from 'node:fs/promises'
 import { extname } from 'node:path'
+import { isRealDate } from './real-date'
 
 const DAY = 24 * 60 * 60 * 1000
 /** The dates in `mvhd` count from here. */
@@ -133,18 +134,12 @@ function keyNumber(keys: Buffer): number | null {
  * meant.
  */
 function parseAppleDate(text: string): number | null {
-  const parts = /^((\d{4}-\d\d-\d\d)T\d\d:\d\d:\d\d(?:\.\d+)?)(?:Z|([+-]\d\d):?(\d\d))\0*$/.exec(text)
+  const parts = /^((\d{4}-\d\d-\d\d)T\d\d:\d\d:\d\d)(\.\d+)?(?:Z|([+-]\d\d):?(\d\d))\0*$/.exec(text)
   if (!parts) return null
-  const [, time, day = '', hours = '+00', minutes = '00'] = parts
+  const [, time = '', day, fraction = '', hours = '+00', minutes = '00'] = parts
   // Before the offset is applied, which can move the start of a clock more than a day away.
-  if (!isRealDay(day) || day === '1904-01-01' || day === '1970-01-01') return null
-  return unlessPlaceholder(Date.parse(`${time}${hours}:${minutes}`))
-}
-
-/** `Date.parse` takes February 30 for a day in March. */
-function isRealDay(day: string): boolean {
-  const date = new Date(`${day}T00:00:00Z`)
-  return !Number.isNaN(date.getTime()) && date.toISOString().startsWith(day)
+  if (!isRealDate(time) || day === '1904-01-01' || day === '1970-01-01') return null
+  return unlessPlaceholder(Date.parse(`${time}${fraction}${hours}:${minutes}`))
 }
 
 /** Null for what devices write when they don't know the date: when their clock starts, in any time zone. */

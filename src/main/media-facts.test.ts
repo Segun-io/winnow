@@ -68,6 +68,29 @@ test('reads EXIF dates with and without an offset, and not the ones a camera wit
   }
 })
 
+test('takes no EXIF date that does not exist for another one', () => {
+  const impossible = [
+    '2023:02:30 10:00:00', '2023:13:01 10:00:00', '2023:00:01 10:00:00', '2023:04:31 10:00:00', '2023:04:00 10:00:00',
+    '2023:02:29 10:00:00', '1900:02:29 10:00:00',
+    '2023:01:01 25:00:00', '2023:01:01 24:00:00', '2023:01:01 10:60:00', '2023:01:01 10:00:60',
+  ]
+  for (const date of impossible) {
+    for (const offset of [undefined, '+02:00']) expect(parseExifDate(date, offset), date).toBeNull()
+  }
+  for (const [date, time] of [['2024:02:29', '10:00:00'], ['2000:02:29', '10:00:00'], ['2023:12:31', '23:59:59']] as const) {
+    const parsed = Date.parse(`${date.replaceAll(':', '-')}T${time}+02:00`)
+    expect(parseExifDate(`${date} ${time}`, '+02:00'), date).toBe(parsed)
+  }
+})
+
+test('goes on to the other EXIF date if the first does not exist', async () => {
+  const image = sharp({ create: { width: 3, height: 2, channels: 3, background: 'red' } }).jpeg()
+  const dates = { DateTimeOriginal: '2023:02:30 10:00:00', DateTimeDigitized: '2021:02:03 04:05:06' }
+  const exif = { IFD2: { ...dates, OffsetTimeOriginal: '+00:00', OffsetTimeDigitized: '+00:00' } }
+  const bytes = await image.withExifMerge(exif).toBuffer()
+  expect((await readMediaFacts(file('impossible.jpg', bytes))).exifCapturedAt).toBe(Date.parse('2021-02-03T04:05:06Z'))
+})
+
 test('reads what ffmpeg says about a rotated video with cover art', () => {
   // The layout of a phone's file, shortened.
   const description = `Input #0, mov,mp4,m4a,3gp,3g2,mj2, from 'clip.mov':
