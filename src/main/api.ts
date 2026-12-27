@@ -102,7 +102,7 @@ export class Api implements WinnowApi {
   }
 
   async removeSource(id: number): Promise<void> {
-    await Promise.resolve(this.#current().removeSource(id))
+    await this.#current().removeSource(id)
   }
 
   async #show(project: Project): Promise<void> {

@@ -130,7 +130,7 @@ function SourceRow({ source, run, listing, onRepoint }: RowProps) {
         <p>
           Remove <strong>{label}</strong> from this project?
         </p>
-        <p className="hint">Winnow forgets what it recorded about this source. The export itself stays on disk.</p>
+        <p className="hint">Winnow forgets this source’s files. The export itself stays on disk.</p>
         <form method="dialog" className="actions">
           <button autoFocus>Keep it</button>
           <button className="primary" onClick={() => void run(() => window.winnow.removeSource(id))}>

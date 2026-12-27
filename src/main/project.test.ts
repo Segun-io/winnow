@@ -73,7 +73,7 @@ test('sources and their changes are there when the project is opened again', asy
   project.updateSource(1, { kind: 'google-takeout' })
   project.updateSource(1, { label: ' Phone ' })
   expect(() => project.updateSource(1, { label: ' ' })).toThrow('needs a label')
-  project.removeSource(2)
+  await project.removeSource(2)
   project.close()
   const before = snapshot(project.path)
   project = await Project.open(project.path)

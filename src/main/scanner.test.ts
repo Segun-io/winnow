@@ -13,7 +13,7 @@ import {
 import { stat } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { basename, dirname, join } from 'node:path'
-import { setTimeout as delay } from 'node:timers/promises'
+import { setImmediate as nextTurn, setTimeout as delay } from 'node:timers/promises'
 import { afterAll, afterEach, beforeAll, beforeEach, expect, test, vi } from 'vitest'
 import type { Expected } from '../../scripts/fixtures/expected.ts'
 import { generateFixtures } from '../../scripts/fixtures/generate.ts'
@@ -101,12 +101,14 @@ interface ItemRow {
   group: string | null
 }
 
+/** Those in the project, so with a file. */
 function items(): ItemRow[] {
   return project.db
     .prepare(`
       SELECT items.id, items.hash, items.type, items.width, items.height, items.captured_at AS capturedAt,
         main.hash AS "group"
-      FROM items LEFT JOIN items AS main ON main.id = items.group_id`)
+      FROM items LEFT JOIN items AS main ON main.id = items.group_id
+      WHERE items.id IN (SELECT item_id FROM current_files)`)
     .all() as ItemRow[]
 }
 
@@ -266,10 +268,10 @@ test('a rescan reads only the files that were added or changed', async () => {
   expect(items().map(({ hash }) => hash)).not.toContain(added[0]!.hash)
 })
 
-test('an item survives when its file is renamed, but not when it is deleted', async () => {
+test('an item stays when its file is renamed, goes when it is deleted, and comes back with it', async () => {
   const dir = folder('export', { 'a/1.jpg': 'one', 'a/2.jpg': 'two', 'a/2.jpg.json': '{}', 'a/3.jpg': 'three' })
   const id = await addAndScan(dir)
-  const one = itemAt('a/1.jpg')
+  const [one, two] = [itemAt('a/1.jpg'), itemAt('a/2.jpg')]
   renameSync(join(dir, 'a/1.jpg'), join(dir, 'b.jpg'))
   rmSync(join(dir, 'a/2.jpg'))
   rmSync(join(dir, 'a/2.jpg.json'))
@@ -277,6 +279,11 @@ test('an item survives when its file is renamed, but not when it is deleted', as
   expect(itemAt('b.jpg')).toBe(one)
   expect(new Set(items().map((item) => item.id))).toEqual(new Set([one, itemAt('a/3.jpg')]))
   expect(project.db.prepare('SELECT path FROM files ORDER BY path').pluck().all()).toEqual(['a/3.jpg', 'b.jpg'])
+
+  // What was decided about it still holds.
+  writeFileSync(join(dir, 'c.jpg'), 'two')
+  await rescan(id)
+  expect(itemAt('c.jpg')).toBe(two)
 })
 
 test('an item whose file was renamed survives an interruption, and another source being removed meanwhile', async () => {
@@ -294,7 +301,7 @@ test('an item whose file was renamed survives an interruption, and another sourc
   stuck = true
   project.scan(id)
   await vi.waitFor(async () => expect(await scanOf(id)).toMatchObject({ state: 'reading' }))
-  project.removeSource(other)
+  await project.removeSource(other)
   expect((await project.info()).items).toBe(0)
 
   await reopen()
@@ -334,7 +341,7 @@ test('removing a source keeps the items that are in another one, without the pai
   const one = await addAndScan(folder('one', { '1.jpg': 'shared', '1.mov': 'video', '2.jpg': 'two', '2.mov': 'two moving' }))
   await addAndScan(folder('two', { 'a.jpg': 'shared', 'b.jpg': 'b' }))
   expect(groups()).toHaveLength(2)
-  project.removeSource(one)
+  await project.removeSource(one)
   expect(new Set(items().map((item) => item.id))).toEqual(new Set([itemAt('a.jpg'), itemAt('b.jpg')]))
   expect(groups()).toEqual([])
   expect((await project.info()).items).toBe(2)
@@ -362,7 +369,7 @@ test('a removed or re-pointed source stops being scanned, and the next one gets 
   const third = await project.addSource(folder('stuck again', { 'd.jpg': 'd' }))
   project.scan(third)
   await vi.waitFor(async () => expect(await scanOf(third)).toMatchObject({ state: 'reading' }))
-  project.removeSource(third)
+  await project.removeSource(third)
   await rescan(second)
   expect((await project.info()).sources.map(({ scan }) => scan.state)).toEqual(['finished', 'finished'])
 })
@@ -498,11 +505,98 @@ test('forgets nothing when a disconnected drive leaves an empty folder', async (
   const id = await addAndScan(dir)
   const before = { items: items(), files: files() }
   renameSync(dir, join(root, 'away'))
-  mkdirSync(dir)
+  // macOS writes this into any folder it shows.
+  folder('drive', { '.DS_Store': '' })
   await rescan(id)
-  expect(await scanOf(id)).toEqual({ state: 'failed', error: expect.stringContaining('is empty now') as string })
+  expect(await scanOf(id)).toEqual({ state: 'failed', error: expect.stringContaining('has no photos or videos now') as string })
   expect({ items: items(), files: files() }).toEqual(before)
   expect((await project.info()).sources[0]).toMatchObject({ mediaFiles: 2 })
+
+  rmSync(dir, { recursive: true })
+  renameSync(join(root, 'away'), dir)
+  await rescan(id)
+  expect(await scanOf(id)).toMatchObject({ state: 'finished' })
+  expect({ items: items(), files: files() }).toEqual(before)
+  expect(hashed).toEqual([])
+})
+
+test('a scan that never began does not take an empty folder for the source', async () => {
+  const dir = folder('drive', { 'a.jpg': 'a' })
+  const id = await project.addSource(dir)
+  renameSync(dir, join(root, 'away'))
+  mkdirSync(dir)
+  await reopen()
+  project.resumeScans()
+  await settled()
+  expect(await scanOf(id)).toMatchObject({ state: 'failed' })
+})
+
+test.each([
+  ['nothing', {}],
+  ['only system files', { '.DS_Store': '', 'desktop.ini': '' }],
+])('forgets nothing when a re-pointed scan goes on in a folder with %s', async (_, left) => {
+  const dir = folder('before', { 'a.jpg': 'one', 'b.jpg': 'two', 'b.mov': 'two moving' })
+  const id = await addAndScan(dir)
+  const before = { items: items(), files: files() }
+  const moved = join(root, 'after')
+  renameSync(dir, moved)
+  await project.repointSource(id, moved)
+  project.close()
+
+  renameSync(moved, join(root, 'away'))
+  mkdirSync(moved)
+  folder('after', left)
+  await reopen()
+  project.resumeScans()
+  await settled()
+  expect(await scanOf(id)).toEqual({ state: 'failed', error: expect.stringContaining('has no photos or videos now') as string })
+  // Even when that folder is picked, and the count is of what is in it.
+  await project.repointSource(id, moved)
+  await rescan(id)
+  expect(await scanOf(id)).toMatchObject({ state: 'failed' })
+
+  rmSync(moved, { recursive: true })
+  renameSync(join(root, 'away'), moved)
+  await reopen()
+  project.resumeScans()
+  await settled()
+  expect(await scanOf(id)).toMatchObject({ state: 'finished' })
+  expect(hashed).toHaveLength(3)
+  expect({ items: items(), files: files() }).toEqual(before)
+})
+
+test('items come back with their drive after a scan of another one in its place', async () => {
+  const dir = folder('drive', { 'a.jpg': 'one', 'b.jpg': 'two', 'b.mov': 'two moving' })
+  const id = await addAndScan(dir)
+  const before = { items: items(), files: files() }
+  renameSync(dir, join(root, 'away'))
+  folder('drive', { 'other.jpg': 'other' })
+  await rescan(id)
+  expect(items()).toHaveLength(1)
+
+  rmSync(dir, { recursive: true })
+  renameSync(join(root, 'away'), dir)
+  await rescan(id)
+  expect({ items: items(), files: files() }).toEqual(before)
+})
+
+test('does not keep the hash of a file that was replaced while it was read', async () => {
+  const dir = folder('drive', { 'a.jpg': 'one' })
+  utimesSync(join(dir, 'a.jpg'), 1000, 1000)
+  await reopen(async (path, signal) => {
+    // Another drive takes the place of the first after the files were listed.
+    renameSync(dir, join(root, 'away'))
+    folder('drive', { 'a.jpg': 'ONE' })
+    return hashFile(path, signal)
+  })
+  const id = await addAndScan(dir)
+  expect((await project.info()).sources[0]!.unreadable).toEqual([{ path: 'a.jpg', error: 'The file changed while it was read.' }])
+
+  rmSync(dir, { recursive: true })
+  renameSync(join(root, 'away'), dir)
+  await reopen()
+  await rescan(id)
+  expect(items().map(({ hash }) => hash)).toEqual([await hashFile(join(dir, 'a.jpg'), new AbortController().signal)])
 })
 
 // Needs a folder on another drive, which `/dev` is.
@@ -546,6 +640,105 @@ test('reads the files again after re-pointing, however much they look like the o
   expect(items()).toHaveLength(4)
 })
 
+test('reads the files again after re-pointing to the same path, also when that is interrupted', async () => {
+  const dir = folder('drive', { 'a.jpg': 'one', 'b.jpg': 'two' })
+  const setTimes = () => ['a.jpg', 'b.jpg'].forEach((name) => utimesSync(join(dir, name), 1000, 1000))
+  setTimes()
+  const id = await addAndScan(dir)
+  const [one, two] = [itemAt('a.jpg'), itemAt('b.jpg')]
+  renameSync(dir, join(root, 'away'))
+  expect((await project.info()).sources[0]).toMatchObject({ missing: true })
+  folder('drive', { 'a.jpg': 'ONE', 'b.jpg': 'two' })
+  setTimes()
+
+  await project.repointSource(id, dir)
+  // Nothing is known about the files there until they are read.
+  expect((await project.info()).items).toBe(0)
+  await reopen()
+  project.resumeScans()
+  await settled()
+  expect(hashed.sort()).toEqual([join(dir, 'a.jpg'), join(dir, 'b.jpg')])
+  expect(itemAt('a.jpg')).not.toBe(one)
+  expect(itemAt('b.jpg')).toBe(two)
+  expect(items().find((item) => item.id === itemAt('a.jpg'))!.hash).toBe(
+    await hashFile(join(dir, 'a.jpg'), new AbortController().signal),
+  )
+
+  await rescan(id)
+  expect(hashed).toEqual([])
+})
+
+/** Two sources that share as many items, half of them in pairs. Only the database knows of their files. */
+async function addSharing(count: number): Promise<number[]> {
+  const ids = [
+    await project.addSource(folder('one', { 'a.jpg': 'a' })),
+    await project.addSource(folder('two', { 'b.jpg': 'b' })),
+  ]
+  const addItem = project.db.prepare('INSERT INTO items (id, hash, type, captured_at) VALUES (?, ?, ?, 0)')
+  const addFile = project.db.prepare(`
+    INSERT INTO files (source_id, path, role, size, modified_at, item_id, folder_version)
+    VALUES (?, ?, 'media', 1, 0, ?, 1)`)
+  project.db.transaction(() => {
+    for (let item = 1; item <= count; item++) {
+      const isVideo = item % 4 === 0
+      addItem.run(item, `hash ${item}`, isVideo ? 'video' : 'photo')
+      for (const id of ids) addFile.run(id, `${isVideo ? item - 1 : item}.${isVideo ? 'mov' : 'jpg'}`, item)
+    }
+    project.db.exec('UPDATE sources SET scanned_at = 1')
+  })()
+  return ids
+}
+
+/** Runs `action` and returns the most rows that were written without letting anything else run. */
+async function mostRowsAtOnce(action: () => Promise<void>): Promise<number> {
+  const total = project.db.prepare('SELECT total_changes()').pluck()
+  let before = total.get() as number
+  let most = 0
+  const look = () => {
+    const now = total.get() as number
+    most = Math.max(most, now - before)
+    before = now
+  }
+  let isDone = false
+  const looking = (async () => {
+    while (!isDone) {
+      await nextTurn()
+      look()
+    }
+  })()
+  await action()
+  isDone = true
+  await looking
+  return most
+}
+
+test('the app stays usable while a source that shares many items is re-pointed, scanned and removed', async () => {
+  const count = 20_000
+  const [first, second] = await addSharing(count)
+  const elsewhere = folder('elsewhere', { 'c.jpg': 'c' })
+  expect(await mostRowsAtOnce(() => project.repointSource(first!, elsewhere))).toBeLessThan(10)
+  expect(await mostRowsAtOnce(() => rescan(first!))).toBeLessThan(count / 4)
+  expect(await scanOf(first!)).toMatchObject({ state: 'finished' })
+  expect((await project.info()).items).toBe(count + 1)
+  expect(await mostRowsAtOnce(() => project.removeSource(second!))).toBeLessThan(count / 4)
+  expect((await project.info()).items).toBe(1)
+})
+
+test('a source is out of the project while it is being removed, and back if that is interrupted', async () => {
+  const [first, second] = await addSharing(20_000)
+  const removing = project.removeSource(first!)
+  expect((await project.info()).sources).toMatchObject([{ id: second }])
+  expect(() => project.scan(first!)).toThrow('no longer in the project')
+  await expect(project.addSource(join(root, 'one'))).rejects.toThrow('already is the source “one”')
+  project.close()
+  await removing
+
+  await reopen()
+  expect((await project.info()).sources).toMatchObject([{ id: first, scan: { state: 'waiting' } }, { id: second }])
+  await project.removeSource(first!)
+  await project.addSource(join(root, 'one'))
+})
+
 test('items survive their folder being moved and re-pointed, an interruption, and files that cannot be read', async () => {
   const dir = folder('before', { 'a.jpg': 'one', 'b.jpg': 'two', 'b.mov': 'two moving' })
   const id = await addAndScan(dir)
@@ -559,7 +752,7 @@ test('items survive their folder being moved and re-pointed, an interruption, an
   await settled()
   expect(await scanOf(id)).toMatchObject({ state: 'finished' })
   expect((await project.info()).sources[0]!.unreadable).toMatchObject([{ path: 'a.jpg' }])
-  expect(items()).toEqual(before.items)
+  expect(items()).toHaveLength(before.items.length - 1)
 
   await reopen()
   await rescan(id)
@@ -581,7 +774,7 @@ test('a source can be removed while a large folder is listed, and the next one g
   const second = await project.addSource(folder('second', { 'c.jpg': 'c' }))
   project.resumeScans()
   await vi.waitFor(() => expect(asked).toBeGreaterThan(0))
-  project.removeSource(large)
+  await project.removeSource(large)
   const askedBefore = asked
   expect(askedBefore).toBeLessThan(names.length / 2)
   await settled()

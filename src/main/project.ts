@@ -1,10 +1,11 @@
 import { mkdir, readdir, realpath, stat } from 'node:fs/promises'
 import { basename, dirname, isAbsolute, join, relative, resolve, sep } from 'node:path'
+import { setImmediate as nextTurn } from 'node:timers/promises'
 import type Database from 'better-sqlite3'
 import type { ProjectInfo, Source, SourceKind } from '../shared/api'
 import { createDatabase, openDatabase, readCopy } from './database'
-import { countItems, forgetFiles } from './items'
-import { Scanner, type ScanOptions } from './scanner'
+import { countItems, deleteFiles } from './items'
+import { ROWS_AT_ONCE, Scanner, type ScanOptions } from './scanner'
 import { inspectSource } from './source-folder'
 
 const DATABASE = 'winnow.db'
@@ -21,6 +22,8 @@ export class Project {
   readonly path: string
   readonly db: Database.Database
   readonly #scanner: Scanner
+  /** Sources whose files are being deleted. */
+  readonly #removing = new Set<number>()
 
   private constructor(path: string, db: Database.Database, options?: ProjectOptions) {
     this.path = path
@@ -115,28 +118,42 @@ export class Project {
 
   /**
    * Keeps the source's kind and label, which the user may have set. The files are all read again: another folder can
-   * have different ones with the same name, size and time. Those that did only move get their items back.
+   * have different ones with the same name, size and time. So can the same one, when another drive took its place. Those
+   * that did only move get their items back.
    */
   async repointSource(id: number, folder: string): Promise<void> {
     const path = resolve(folder)
     await this.#checkOverlap(path, id)
     const { mediaFiles } = await inspectSource(path)
+    // It may have been removed meanwhile.
+    this.source(id)
     this.#scanner.cancel(id)
-    const update = this.db.prepare('UPDATE sources SET path = ?, media_files = ?, scanned_at = NULL WHERE id = ?')
-    if (path === this.source(id).path) {
-      update.run(path, mediaFiles, id)
-      return
-    }
-    forgetFiles(this.db, id, () => {
-      // With this scan to be done, the items without files are kept.
-      update.run(path, mediaFiles, id)
-      this.db.prepare('DELETE FROM files WHERE source_id = ?').run(id)
-    })
+    this.db
+      .prepare(`
+        UPDATE sources SET path = ?, media_files = ?, scanned_at = NULL, folder_version = folder_version + 1
+        WHERE id = ?`)
+      .run(path, mediaFiles, id)
   }
 
-  removeSource(id: number): void {
+  /** If the project is closed before this ends, the source is back when it is opened again, and scanned. */
+  async removeSource(id: number): Promise<void> {
+    if (this.#removing.has(id)) return
     this.#scanner.cancel(id)
-    forgetFiles(this.db, id, () => this.db.prepare('DELETE FROM sources WHERE id = ?').run(id))
+    this.#removing.add(id)
+    try {
+      this.db.prepare('UPDATE sources SET scanned_at = NULL WHERE id = ?').run(id)
+      const next = this.db.prepare('SELECT id, item_id AS itemId FROM files WHERE source_id = ? LIMIT ?')
+      for (;;) {
+        const files = next.all(id, ROWS_AT_ONCE) as { id: number; itemId: number | null }[]
+        deleteFiles(this.db, files)
+        if (files.length < ROWS_AT_ONCE) break
+        await nextTurn()
+        if (!this.db.open) return
+      }
+      this.db.prepare('DELETE FROM sources WHERE id = ?').run(id)
+    } finally {
+      this.#removing.delete(id)
+    }
   }
 
   source(id: number): SourceRow {
@@ -146,7 +163,7 @@ export class Project {
   }
 
   #sources(): SourceRow[] {
-    return readSources(this.db)
+    return readSources(this.db).filter(({ id }) => !this.#removing.has(id))
   }
 
   /** A source can't be where Winnow writes. Nor can sources overlap: their shared files would be exported twice. */
@@ -154,7 +171,8 @@ export class Project {
     const conflict = await writeConflict(this.path, path)
     if (conflict) throw new Error(`${path} ${conflict}, so it can't be a source.`)
     const folder = await canonical(path)
-    for (const source of this.#sources()) {
+    // Those being removed still have their path in the database, where there can't be two of one.
+    for (const source of readSources(this.db)) {
       if (source.id === ignoredId) continue
       const other = await canonical(source.path)
       if (isWithin(folder, other) || isWithin(other, folder)) {

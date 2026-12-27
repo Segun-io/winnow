@@ -4,7 +4,7 @@ import { isRaw, mediaType } from './media-types'
 
 /** How many different contents there are in all sources. */
 export function countItems(db: Database.Database): number {
-  return db.prepare('SELECT count(DISTINCT item_id) FROM files').pluck().get() as number
+  return db.prepare('SELECT count(DISTINCT item_id) FROM current_files').pluck().get() as number
 }
 
 /** Works out again what items get from their files, their date and group, after they gained or lost some. */
@@ -14,38 +14,25 @@ export function refreshItems(db: Database.Database, ids: Iterable<number>): void
   const setDate = db.prepare(`
     UPDATE items SET captured_at = coalesce(
       exif_captured_at,
-      (SELECT min(modified_at) FROM files WHERE item_id = items.id),
+      (SELECT min(modified_at) FROM current_files WHERE item_id = items.id),
       captured_at
     ) WHERE id = ?`)
   for (const id of changed) setDate.run(id)
   regroup(db, changed)
 }
 
-/** Runs `deleteFiles`, which deletes all files of the source, and brings the items they had in line with that. */
-export function forgetFiles(db: Database.Database, sourceId: number, deleteFiles: () => void): void {
-  db.transaction(() => {
-    const shared = db
-      .prepare(`
-        SELECT DISTINCT item_id FROM files WHERE source_id = ?
-        INTERSECT SELECT item_id FROM files WHERE source_id <> ?`)
-      .pluck()
-      .all(sourceId, sourceId) as (number | null)[]
-    deleteFiles()
-    refreshItems(db, shared.filter((id) => id !== null))
-    deleteUnusedItems(db)
-  })()
-}
-
 /**
- * Deletes items without files, but only once every source was scanned to the end: until then, the file may still turn
- * up under another name, and what was decided about the item should survive that. For the same reason it keeps them
- * while there are files that couldn't be read, because one of those may be the item's. Empty files can't be.
+ * Deletes rows of `files`, and brings the items they had in line with that. Too many at once would block the app.
+ *
+ * Items are never deleted, even without any file left. That their files are gone is only ever a guess: another drive may
+ * have taken the place of the source's. What was decided about a content stays true, and is there when it turns up again.
  */
-export function deleteUnusedItems(db: Database.Database): void {
-  db.exec(`
-    DELETE FROM items WHERE id NOT IN (SELECT item_id FROM files WHERE item_id IS NOT NULL)
-    AND NOT EXISTS (SELECT 1 FROM sources WHERE scanned_at IS NULL)
-    AND NOT EXISTS (SELECT 1 FROM files WHERE error IS NOT NULL AND size > 0)`)
+export function deleteFiles(db: Database.Database, files: { id: number; itemId: number | null }[]): void {
+  const remove = db.prepare('DELETE FROM files WHERE id = ?')
+  db.transaction(() => {
+    for (const { id } of files) remove.run(id)
+    refreshItems(db, files.map(({ itemId }) => itemId).filter((id) => id !== null))
+  })()
 }
 
 interface MediaFile {
@@ -59,10 +46,12 @@ interface MediaFile {
  * extension. Items can be in several folders, so a group can come from more than one such pair.
  */
 function regroup(db: Database.Database, changed: Set<number>): void {
-  const selectFiles = db.prepare('SELECT source_id AS sourceId, path, item_id AS itemId FROM files WHERE item_id = ?')
+  const selectFiles = db.prepare(
+    'SELECT source_id AS sourceId, path, item_id AS itemId FROM current_files WHERE item_id = ?',
+  )
   // In the order of the index, `.` comes right before `/`.
   const selectNamesakes = db.prepare(`
-    SELECT source_id AS sourceId, path, item_id AS itemId FROM files
+    SELECT source_id AS sourceId, path, item_id AS itemId FROM current_files
     WHERE source_id = ? AND path >= ? || '.' AND path < ? || '/' AND item_id IS NOT NULL ORDER BY path`)
   const selectGroup = db
     .prepare('SELECT id FROM items WHERE group_id = (SELECT group_id FROM items WHERE id = ?)')

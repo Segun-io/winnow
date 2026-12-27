@@ -75,11 +75,14 @@ export interface WinnowApi {
   /** Asks for an export folder, adds it with the kind it looks like, and starts scanning it in the background. */
   addSource(): Promise<void>
   updateSource(id: number, changes: { kind?: SourceKind; label?: string }): Promise<void>
-  /** Asks where the source's folder is now, and reads all files there. */
+  /** Asks where the source's folder is now, and reads all files there, even if it is the same folder. */
   repointSource(id: number): Promise<void>
   /** Starts looking for added, changed and removed files in the background. */
   rescanSource(id: number): Promise<void>
-  /** Deletes what Winnow recorded about the source, and nothing else on disk. */
+  /**
+   * Deletes what Winnow recorded about the source and its files, and nothing else on disk. What is known about their
+   * content is kept, for when it is added again.
+   */
   removeSource(id: number): Promise<void>
 }
 

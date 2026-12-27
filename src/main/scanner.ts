@@ -5,7 +5,7 @@ import { setImmediate as nextTurn } from 'node:timers/promises'
 import type Database from 'better-sqlite3'
 import type { Scan, UnreadableFile } from '../shared/api'
 import { hashFile } from './hash-file'
-import { deleteUnusedItems, refreshItems } from './items'
+import { deleteFiles, refreshItems } from './items'
 import { type MediaFacts, readMediaFacts } from './media-facts'
 import { type FileRole, fileRole, mediaType } from './media-types'
 import { walkFolder } from './source-folder'
@@ -23,7 +23,7 @@ const FILES_AT_ONCE = Math.max(1, Math.min(4, availableParallelism() - 1))
 /** A folder can have all files of an export, and what was asked of the disk can't be taken back. */
 const STATS_AT_ONCE = 100
 /** The database is written on the main thread, so not too many rows at once. */
-const ROWS_AT_ONCE = 1000
+export const ROWS_AT_ONCE = 1000
 /** What a crash can lose of the files read. */
 const SAVE_EVERY_MS = 500
 /** Before it, the time left is a wild guess. */
@@ -56,7 +56,7 @@ export class Scanner {
 
   status(id: number): { scan: Scan; unreadable: UnreadableFile[] } {
     const unreadable = this.#db
-      .prepare('SELECT path, error FROM files WHERE source_id = ? AND error IS NOT NULL ORDER BY path')
+      .prepare('SELECT path, error FROM current_files WHERE source_id = ? AND error IS NOT NULL ORDER BY path')
       .all(id) as UnreadableFile[]
     return { scan: this.#scan(id), unreadable }
   }
@@ -135,6 +135,7 @@ class SourceScan {
   readonly #db: Database.Database
   readonly #options: ScanOptions
   readonly #root: string
+  readonly #folderVersion: number
   /** The drive that the folder is on. */
   #device: number | null = null
   /** Aborts when the scan is stopped, and when it fails. */
@@ -148,7 +149,10 @@ class SourceScan {
     this.#db = db
     this.sourceId = sourceId
     this.#options = options
-    this.#root = db.prepare('SELECT path FROM sources WHERE id = ?').pluck().get(sourceId) as string
+    const source = db.prepare('SELECT path, folder_version AS folderVersion FROM sources WHERE id = ?').get(sourceId)
+    const { path, folderVersion } = source as { path: string; folderVersion: number }
+    this.#root = path
+    this.#folderVersion = folderVersion
   }
 
   progress(): Scan {
@@ -180,10 +184,7 @@ class SourceScan {
       throw error
     }
     this.#controller.signal.throwIfAborted()
-    this.#db.transaction(() => {
-      this.#db.prepare('UPDATE sources SET scanned_at = ? WHERE id = ?').run(Date.now(), this.sourceId)
-      deleteUnusedItems(this.#db)
-    })()
+    this.#db.prepare('UPDATE sources SET scanned_at = ? WHERE id = ?').run(Date.now(), this.sourceId)
   }
 
   /** Brings the `files` table in line with the folder. Media that is new or changed is left without an item. */
@@ -213,22 +214,31 @@ class SourceScan {
     }
     await this.#checkRoot()
     this.#controller.signal.throwIfAborted()
+    // On some systems, the folder that a drive appears in stays there when the drive is disconnected. It can have files
+    // of the system in it.
+    if (mediaFiles === 0 && this.#hadMedia()) {
+      throw new Error(`${this.#root} has no photos or videos now. Connect its drive and rescan, or remove the source.`)
+    }
     this.#saveListed(batch)
 
-    const known = this.#db
-      .prepare('SELECT id, path, item_id AS itemId FROM files WHERE source_id = ?')
-      .all(this.sourceId) as FileRow[]
-    // On some systems, the folder that a drive appears in stays there when the drive is disconnected.
-    if (found.size === 0 && known.length > 0) {
-      throw new Error(`${this.#root} is empty now. Connect its drive and rescan, or remove the source.`)
-    }
     this.#db.prepare('UPDATE sources SET media_files = ? WHERE id = ?').run(mediaFiles, this.sourceId)
     // Only now is it certain that the others are gone.
-    const gone = known.filter(({ path }) => !found.has(path))
-    for (let start = 0; start < gone.length; start += ROWS_AT_ONCE) {
-      this.#deleteFiles(gone.slice(start, start + ROWS_AT_ONCE))
+    const next = this.#db.prepare(`
+      SELECT id, path, item_id AS itemId FROM files WHERE source_id = ? AND path > ? ORDER BY path LIMIT ?`)
+    for (let last: string | undefined = ''; last !== undefined; ) {
+      const known = next.all(this.sourceId, last, ROWS_AT_ONCE) as FileRow[]
+      deleteFiles(this.#db, known.filter(({ path }) => !found.has(path)))
+      last = known.at(-1)?.path
       await this.#letOthersRun()
     }
+  }
+
+  /** Whether there was any when the source was added, or when its folder was listed, be it the one picked now or before. */
+  #hadMedia(): boolean {
+    const hadMedia = this.#db.prepare(`
+      SELECT media_files > 0 OR EXISTS (SELECT 1 FROM files WHERE source_id = sources.id AND role = 'media')
+      FROM sources WHERE id = ?`)
+    return hadMedia.pluck().get(this.sourceId) === 1
   }
 
   /** Null if the file was deleted since its folder was listed. */
@@ -260,29 +270,28 @@ class SourceScan {
 
   #saveListed(files: ListedFile[]): void {
     const find = this.#db.prepare(`
-      SELECT id, size, modified_at AS modifiedAt, role, item_id AS itemId FROM files WHERE source_id = ? AND path = ?`)
-    const add = this.#db.prepare('INSERT INTO files (source_id, path, role, size, modified_at) VALUES (?, ?, ?, ?, ?)')
+      SELECT id, size, modified_at AS modifiedAt, role, folder_version AS folderVersion, item_id AS itemId
+      FROM files WHERE source_id = ? AND path = ?`)
+    const add = this.#db.prepare(`
+      INSERT INTO files (source_id, path, role, size, modified_at, folder_version) VALUES (?, ?, ?, ?, ?, ?)`)
     const change = this.#db.prepare(`
-      UPDATE files SET role = ?, size = ?, modified_at = ?, item_id = NULL, error = NULL WHERE id = ?`)
+      UPDATE files SET role = ?, size = ?, modified_at = ?, folder_version = ?, item_id = NULL, error = NULL
+      WHERE id = ?`)
+    const version = this.#folderVersion
     this.#db.transaction(() => {
       const items = new Set<number>()
       for (const { path, role, size, modifiedAt } of files) {
-        const known = find.get(this.sourceId, path) as (FileRow & ListedFile) | undefined
-        if (!known) add.run(this.sourceId, path, role, size, modifiedAt)
-        else if (known.size !== size || known.modifiedAt !== modifiedAt || known.role !== role) {
-          change.run(role, size, modifiedAt, known.id)
-          if (known.itemId !== null) items.add(known.itemId)
+        const known = find.get(this.sourceId, path) as (FileRow & ListedFile & { folderVersion: number }) | undefined
+        if (!known) {
+          add.run(this.sourceId, path, role, size, modifiedAt, version)
+          continue
         }
+        const isSame = known.size === size && known.modifiedAt === modifiedAt && known.role === role
+        if (isSame && known.folderVersion === version) continue
+        change.run(role, size, modifiedAt, version, known.id)
+        if (known.itemId !== null) items.add(known.itemId)
       }
       refreshItems(this.#db, items)
-    })()
-  }
-
-  #deleteFiles(files: FileRow[]): void {
-    const remove = this.#db.prepare('DELETE FROM files WHERE id = ?')
-    this.#db.transaction(() => {
-      for (const { id } of files) remove.run(id)
-      refreshItems(this.#db, new Set(files.map(({ itemId }) => itemId).filter((id) => id !== null)))
     })()
   }
 
@@ -327,7 +336,7 @@ class SourceScan {
     this.#save()
   }
 
-  async #readFile({ path, size }: PendingFile, onRead: (bytes: number) => void): Promise<ReadFile['result']> {
+  async #readFile({ path, size, modifiedAt }: PendingFile, onRead: (bytes: number) => void): Promise<ReadFile['result']> {
     const { signal } = this.#controller
     // All empty files have the same content, and as one item they would tie together photos that have nothing in common.
     if (size === 0) return { error: 'The file is empty.' }
@@ -337,6 +346,10 @@ class SourceScan {
       signal.throwIfAborted()
       const isKnown = this.#db.prepare('SELECT 1 FROM items WHERE hash = ?').get(hash) !== undefined
       const facts = isKnown ? null : await readMediaFacts(file, this.#options.packagedResourcesPath)
+      // The hash must not end up with the size and time of other content, or later scans would take it for that. Another
+      // drive may be in the place of the one that was listed.
+      const info = await (this.#options.statFile ?? stat)(file)
+      if (info.size !== size || Math.floor(info.mtimeMs) !== modifiedAt) throw new Error('The file changed while it was read.')
       signal.throwIfAborted()
       return { hash, facts }
     } catch (error) {

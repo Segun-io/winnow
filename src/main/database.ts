@@ -25,10 +25,11 @@ const MIGRATIONS = [
   // Times are in milliseconds since 1970, UTC.
   `-- When its last scan finished. NULL if that hasn't happened yet or a new scan has begun: the scan has to go on.
   ALTER TABLE sources ADD COLUMN scanned_at INTEGER;
+  -- Goes up whenever the user picks the source's folder, even the same one: what is in it can be something else.
+  ALTER TABLE sources ADD COLUMN folder_version INTEGER NOT NULL DEFAULT 1;
 
-  -- One per unique content. Some may have no file, while a scan is unfinished or files can't be read: theirs changed,
-  -- moved or went away. See deleteUnusedItems() in items.ts.
-  -- AUTOINCREMENT: what still refers to a deleted item must not find another one under its id.
+  -- One per unique content, kept for good. Those in the project are the ones that current_files refers to. The others
+  -- had files that changed, moved, went away or couldn't be read. See deleteFiles() in items.ts.
   CREATE TABLE items (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
     hash TEXT NOT NULL UNIQUE, -- SHA-1, in hexadecimal
@@ -42,6 +43,7 @@ const MIGRATIONS = [
   CREATE INDEX items_by_group ON items (group_id);
 
   -- Every file in a source. Media with neither an item nor an error hasn't been read yet.
+  -- Query current_files instead, unless it is about the files of a folder picked earlier too.
   CREATE TABLE files (
     id INTEGER PRIMARY KEY,
     source_id INTEGER NOT NULL REFERENCES sources ON DELETE CASCADE,
@@ -49,12 +51,18 @@ const MIGRATIONS = [
     role TEXT NOT NULL CHECK (role IN ('media', 'metadata', 'other')),
     size INTEGER NOT NULL,
     modified_at INTEGER NOT NULL,
+    folder_version INTEGER NOT NULL, -- That of the source when a scan last found the file.
     item_id INTEGER REFERENCES items,
     error TEXT, -- Why it couldn't be read, in the last scan.
     UNIQUE (source_id, path)
   ) STRICT;
   CREATE INDEX files_by_item ON files (item_id);
-  CREATE INDEX unreadable_files ON files (source_id) WHERE error IS NOT NULL`,
+  CREATE INDEX unreadable_files ON files (source_id) WHERE error IS NOT NULL;
+
+  -- The files as they are in the folders of today. After the user picked a folder, the rows from before say nothing about
+  -- the files there. They stay until a scan has listed it, to tell a folder that lost its files from one that had none.
+  CREATE VIEW current_files AS SELECT files.* FROM files
+  JOIN sources ON sources.id = files.source_id AND sources.folder_version = files.folder_version`,
 ]
 
 export function createDatabase(file: string): Database.Database {
