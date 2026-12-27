@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import type { Counts, Decision, Library, Place, ProjectInfo, Review, ReviewItem, SeenItem, Undone } from '../../shared/api'
 import { FolderTree } from './FolderTree'
 import { isSelected, PhotoGrid, type Selection, selectionOf } from './PhotoGrid'
@@ -182,7 +182,7 @@ export function ReviewScreen({ project, state, onChange, onError, onShowSources 
     const result = await window.winnow.undo()
     if (result) {
       const { undone: name } = ACTIONS.find(({ decision }) => decision === result.decision)!
-      setMessage(`Undid ${name} ${numberOf(result.hashes.length)}.`)
+      setMessage(`Undid ${name} ${numberOf(result.hashes.length)}${hiddenOf(result)}.`)
     } else setMessage('There is nothing to undo.')
     return result
   }
@@ -223,7 +223,8 @@ export function ReviewScreen({ project, state, onChange, onError, onShowSources 
     )
   }
 
-  useEffect(() => {
+  // Before the next key can come: with `useEffect`, one that is pressed right away would meet the selection from before.
+  useLayoutEffect(() => {
     const onKeyDown = (event: KeyboardEvent) => {
       if (view !== 'folder' || previewed || event.altKey) return
       const key = event.key.toLowerCase()
@@ -269,7 +270,7 @@ export function ReviewScreen({ project, state, onChange, onError, onShowSources 
     <div className={`review ${view}-view`}>
       <header>
         <h1>{project.name}</h1>
-        {review && <Progress counts={review.counts} scanning={scanning} />}
+        {review && <Progress review={review} scanning={scanning} />}
         <button onClick={onShowSources}>Sources</button>
       </header>
       {library && <FolderTree library={library} place={place} onChange={(place) => show({ place })} />}
@@ -394,11 +395,20 @@ function nameOf(place: Place, { sources }: ProjectInfo): string {
   return [label, ...place.path.split('/').filter(Boolean)].join(' / ')
 }
 
-function Progress({ counts, scanning }: { counts: Counts; scanning: boolean }) {
+function Progress({ review: { counts, hidden }, scanning }: { review: Review; scanning: boolean }) {
   return (
     <p className="hint">
       Whole project: {(counts.staged + counts.discarded).toLocaleString()} of {total(counts).toLocaleString()} reviewed,{' '}
       {counts.staged.toLocaleString()} staged, {counts.discarded.toLocaleString()} discarded
+      {total(hidden) > 0 && (
+        <>
+          {' · '}
+          <span title="Their sources exclude them, so they won’t be exported. You can include them under Sources.">
+            {total(hidden).toLocaleString()} hidden by source
+            {hidden.staged > 0 && `, ${hidden.staged.toLocaleString()} of them staged`}
+          </span>
+        </>
+      )}
       {scanning && '. Still scanning…'}
     </p>
   )
@@ -428,7 +438,13 @@ function withDecision(review: Review, hashes: Set<string>, decision: Decision): 
     counts[decision] += 1
     return { ...item, decision }
   })
-  return { items, counts }
+  return { ...review, items, counts }
+}
+
+/** An undo takes back all of an action, so also what it did to items that aren't shown any more. */
+function hiddenOf({ hashes, hidden }: Undone): string {
+  if (hidden === 0) return ''
+  return `, ${hidden === hashes.length ? '' : `${hidden.toLocaleString()} of them `}hidden by source`
 }
 
 function numberOf(items: number): string {

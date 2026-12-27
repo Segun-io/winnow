@@ -31,6 +31,8 @@ async function newProject(): Promise<void> {
   mkdirSync(path)
   // Without ffmpeg, which only tells the size of the videos, and takes most of the time.
   project = await Project.create(path, { packagedResourcesPath: join(root, 'nothing') })
+  // Many are in Google's trash, and what is hidden can't be decided about.
+  project.setIncludeSourceExcluded(true)
 }
 
 function write(path: string, content: string): void {
@@ -82,13 +84,15 @@ interface FileState {
   /** By its own entry. */
   date: number | null
   from: string | null
+  still: string | null
 }
 
 function state(): FileState[] {
   return project.db
     .prepare(`
       SELECT label AS source, files.path, items.id AS item, items.hash, main.hash AS "group", items.captured_at AS capturedAt,
-        trashed, iif(metadata_from IS NULL, taken_at, NULL) AS date, metadata_from AS "from"
+        trashed, iif(metadata_from IS NULL, taken_at, NULL) AS date, metadata_from AS "from",
+        still_path AS still
       FROM current_files AS files JOIN sources ON sources.id = source_id JOIN items ON items.id = item_id
       LEFT JOIN items AS main ON main.id = items.group_id ORDER BY label, files.path`)
     .all() as FileState[]

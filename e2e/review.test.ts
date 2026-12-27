@@ -107,6 +107,28 @@ test('items are selected with the mouse and the keys, and decided about with S, 
   await expectCounts(page, { Unreviewed: total - 4, Staged: 2 })
 })
 
+test('a key pressed as soon as the next item is selected is about that one', async ({ launch, exports }, testInfo) => {
+  const app = await launch()
+  await review(app, testInfo.outputPath('project'), exports.dir, ['takeout-1'])
+  const { page } = app
+  await showOnly(page, 'Unreviewed')
+  await items(page).first().click()
+  await page.evaluate(() => {
+    const selected = () => document.querySelector('[role=option][aria-selected=true]')
+    const press = () => window.dispatchEvent(new KeyboardEvent('keydown', { key: 's', cancelable: true }))
+    const first = selected()!.id
+    // Called right after the page has changed, sooner than Playwright could press anything.
+    const observer = new MutationObserver(() => {
+      if ((selected()?.id ?? first) === first) return
+      observer.disconnect()
+      press()
+    })
+    observer.observe(document.body, { subtree: true, childList: true, attributes: true })
+    press()
+  })
+  await expectCounts(page, { Staged: 2 })
+})
+
 test('an item in two folders and an album shows its decision in each', async ({ launch, exports }, testInfo) => {
   const app = await launch()
   await review(app, testInfo.outputPath('project'), exports.dir, ['icloud', 'folder'])
@@ -244,6 +266,66 @@ test('what the user selects or opens while an undo is pending stays', async ({ l
   await expect(items(page).first()).toHaveAccessibleName(/unreviewed$/)
   await expectCounts(page, { All: await items(page).count(), Staged: 0 })
   await expect(selected(page)).toHaveCount(0)
+})
+
+test('what its source excludes is hidden and counted, until the project includes it', async ({ launch, exports }, testInfo) => {
+  const sources = ['takeout-1', 'icloud', 'takeout-names']
+  const found = exports.expected.items.filter(({ locations }) => locations.some(({ source }) => sources.includes(source)))
+  const excluded = found.filter(({ flags }) => flags.some((flag) => flag !== 'archived' && flag !== 'favorite'))
+  expect(new Set(excluded.flatMap(({ flags }) => flags))).toEqual(new Set(['trashed', 'partner-shared', 'hidden', 'deleted']))
+  const reviewed = (items: typeof found) => new Set(items.map(({ sha1, group }) => group ?? sha1)).size
+  const [all, hidden] = [reviewed(found), reviewed(excluded)]
+  const inFolder = (path: string, items: typeof found) =>
+    reviewed(items.filter(({ locations }) => locations.some((location) => location.path.startsWith(path))))
+  const year = 'Takeout/Google Photos/Photos from 2021/'
+
+  const app = await launch()
+  await review(app, testInfo.outputPath('project'), exports.dir, sources)
+  const { page } = app
+  const line = page.locator('header').getByText('hidden by source')
+  const tile = (name: string) => items(page).and(page.getByTitle(name, { exact: true }))
+  const row = (name: string) => page.getByRole('treeitem', { name })
+  const setting = page.getByRole('checkbox', { name: 'Include items excluded by their source' })
+  const expectHidden = async () => {
+    await openFolder(page, 'All items')
+    await expect(line).toHaveText(`${hidden} hidden by source`)
+    await expectCounts(page, { All: all - hidden, Unreviewed: all - hidden, Staged: 0, Discarded: 0 })
+    await expect(row(`All items, ${all - hidden}`)).toBeVisible()
+    await openFolder(page, 'Photos from 2021')
+    await expectCounts(page, { All: inFolder(year, found) - inFolder(year, excluded) })
+    await expect(items(page)).toHaveCount(inFolder(year, found) - inFolder(year, excluded))
+    for (const name of ['IMG_2030.jpg', 'IMG_2031.jpg']) await expect(tile(name)).toHaveCount(0)
+    await openFolder(page, 'Photos')
+    for (const name of ['IMG_0003.JPG', 'IMG_0004.PNG']) await expect(tile(name)).toHaveCount(0)
+  }
+  await expectHidden()
+
+  await page.getByRole('button', { name: 'Sources' }).click()
+  await expect(setting).not.toBeChecked()
+  await setting.click()
+  await expect(setting).toBeChecked()
+  await page.getByRole('button', { name: 'Review' }).click()
+  await openFolder(page, 'All items')
+  await expectCounts(page, { All: all, Unreviewed: all, Staged: 0, Discarded: 0 })
+  await expect(row(`All items, ${all}`)).toBeVisible()
+  await expect(line).toBeHidden()
+  await openFolder(page, 'Photos from 2021')
+  await expect(items(page)).toHaveCount(inFolder(year, found))
+  await expect(tile('IMG_2030.jpg')).toHaveAccessibleName(/unreviewed$/)
+  await openFolder(page, 'Photos')
+  await tile('IMG_0003.JPG').click()
+  await tile('IMG_0004.PNG').click({ modifiers: ['ControlOrMeta'] })
+  await page.keyboard.press('s')
+  await expectCounts(page, { Staged: 2 })
+
+  await page.getByRole('button', { name: 'Sources' }).click()
+  await setting.click()
+  await expect(setting).not.toBeChecked()
+  await page.getByRole('button', { name: 'Review' }).click()
+  await expect(line).toHaveText(`${hidden} hidden by source, 2 of them staged`)
+  await page.keyboard.press('ControlOrMeta+z')
+  await expect(page.getByRole('status')).toHaveText('Undid staging 2 items, hidden by source.')
+  await expectHidden()
 })
 
 test('80,000 items scroll from top to bottom without a task of over 100 ms', async ({ launch }, testInfo) => {

@@ -36,6 +36,20 @@ async function expectShown(page: Page, name: string, position: string): Promise<
   await expect(button(page, 'Stage')).toBeEnabled()
 }
 
+/** The result waits until something comes up on the screen after this call, also the same item anew. */
+async function nextVisit(page: Page): Promise<() => Promise<unknown>> {
+  // Nothing can be decided about it at first. That is too short to be sure to see it from here.
+  const wasDisabled = await button(page, 'Stage').evaluateHandle((stage) => {
+    const result = { current: false }
+    new MutationObserver(() => (result.current ||= stage.ariaDisabled === 'true')).observe(stage, { attributes: true })
+    return result
+  })
+  return async () => {
+    await expect.poll(() => wasDisabled.evaluate(({ current }) => current)).toBe(true)
+    await expect(button(page, 'Stage')).toBeEnabled()
+  }
+}
+
 async function skipTo(page: Page, name: (typeof QUEUE)[number]): Promise<void> {
   for (const before of QUEUE.slice(0, QUEUE.indexOf(name))) {
     await expect(shown(page)).toHaveAccessibleName(before)
@@ -837,4 +851,99 @@ test('undoing an action about 80,000 items does not freeze the window', async ({
   const tasks = await page.evaluate(() => (window as unknown as { tasks: number[] }).tasks)
   testInfo.annotations.push({ type: 'long tasks', description: JSON.stringify(tasks) })
   expect(Math.max(0, ...tasks)).toBeLessThan(1000)
+})
+
+test('what its source excludes is not in the queue, unless the project includes it', async ({ launch, exports }, testInfo) => {
+  const inICloud = exports.expected.items.filter(({ locations }) => locations[0]!.source === 'icloud')
+  const isExcluded = ({ flags }: (typeof inICloud)[number]) => flags.includes('hidden') || flags.includes('deleted')
+  const reviewed = (items: typeof inICloud) => new Set(items.map(({ sha1, group }) => group ?? sha1)).size
+  const [all, hidden] = [reviewed(inICloud), reviewed(inICloud.filter(isExcluded))]
+  const excludedNames = inICloud.filter(isExcluded).map(({ locations }) => locations[0]!.path.split('/').at(-1)!)
+  const project = testInfo.outputPath('project')
+  const app = await launch()
+  await review(app, project, exports.dir, ['icloud'])
+  const { page } = app
+  const name = () => shown(page).getAttribute('aria-label')
+  /** The names of all in the queue. Skips each, so they come again. */
+  const goThrough = async (count: number) => {
+    const names: string[] = []
+    for (let index = 0; index < count; index++) {
+      await expect(page.getByText(`1 / ${count}`, { exact: true })).toBeVisible()
+      names.push((await name())!)
+      await page.keyboard.press('ArrowDown')
+      if (count > 1) await expect(shown(page)).not.toHaveAccessibleName(names.at(-1)!)
+    }
+    expect(new Set(names).size).toBe(count)
+    return names
+  }
+  const include = async (isOn: boolean) => {
+    await page.getByRole('button', { name: 'Sources' }).click()
+    const setting = page.getByRole('checkbox', { name: 'Include items excluded by their source' })
+    await setting.click()
+    await expect(setting).toBeChecked({ checked: isOn })
+    await page.getByRole('button', { name: 'Review' }).click()
+  }
+
+  /** With those that get ready out of sight. */
+  const inPage = () => page.locator('article').evaluateAll((items) => items.map((item) => item.getAttribute('aria-label')!))
+  const count = (filter: string) => page.getByRole('group', { name: 'Filter' }).getByRole('button', { name: filter })
+
+  await startSwiping(page)
+  await expectShown(page, (await name())!, `1 / ${all - hidden}`)
+  expect(await inPage()).toHaveLength(Math.min(all - hidden, 6))
+  expect((await inPage()).filter((name) => excludedNames.includes(name))).toEqual([])
+  await expect(count('Unreviewed')).toHaveText(`Unreviewed ${all - hidden}`)
+  for (const name of await goThrough(all - hidden)) expect(excludedNames).not.toContain(name)
+  await include(true)
+  await expect(count('Unreviewed')).toHaveText(`Unreviewed ${all}`)
+  expect(await goThrough(all)).toEqual(expect.arrayContaining(excludedNames))
+  while (!excludedNames.includes((await name())!)) {
+    const before = (await name())!
+    await page.keyboard.press('ArrowDown')
+    await expect(shown(page)).not.toHaveAccessibleName(before)
+  }
+  const discarded = (await name())!
+  await expectShown(page, discarded, `1 / ${all}`)
+  await page.keyboard.press('ArrowLeft')
+  await expect(page.getByRole('status')).toHaveText(`${discarded} discarded.`)
+  expect(stored(project)).toEqual({ [discarded]: 'discarded' })
+
+  // An undo says that it was about something that isn't shown, and what is on the screen stays.
+  await include(false)
+  const first = (await name())!
+  await expectShown(page, first, `1 / ${all - hidden}`)
+  const isShownAnew = await nextVisit(page)
+  await page.keyboard.press('z')
+  await expect(page.getByRole('status')).toHaveText('Undid discarding 1 item, hidden by source.')
+  // It says so before it is done, and until then, a key does nothing.
+  await isShownAnew()
+  expect(stored(project)).toEqual({})
+  await expectShown(page, first, `1 / ${all - hidden}`)
+
+  // As if a scan found that the source excludes the one on the screen, and one that was skipped. The window doesn't know yet.
+  await page.keyboard.press('ArrowDown')
+  await expect(shown(page)).not.toHaveAccessibleName(first)
+  const second = (await name())!
+  await expectShown(page, second, `1 / ${all - hidden}`)
+  const db = new DatabaseSync(join(project, 'winnow.db'))
+  for (const name of [first, second]) db.prepare("UPDATE files SET hidden = 1 WHERE path LIKE '%/' || ?").run(name)
+  db.close()
+  await page.keyboard.press('ArrowRight')
+  await expect(page.getByRole('alert')).toContainText('Nothing was decided')
+  await expect(page.getByText(`1 / ${all - hidden - 2}`, { exact: true })).toBeVisible()
+  expect([first, second]).not.toContain(await name())
+  expect(stored(project)).toEqual({})
+  expect((await inPage()).filter((name) => [first, second].includes(name))).toEqual([])
+
+  // There is no way back to what was skipped, so what is on the screen stays.
+  const third = (await name())!
+  await page.keyboard.press('z')
+  await expect(page.getByRole('status')).toHaveText(`Can’t go back to ${first}, because it is no longer shown here.`)
+  await expectShown(page, third, `1 / ${all - hidden - 2}`)
+  // The next decision is about that one, and only that.
+  await page.keyboard.press('ArrowRight')
+  await expect(page.getByRole('status')).toHaveText(`${third} staged.`)
+  expect(Object.keys(stored(project))).toContain(third)
+  expect(Object.keys(stored(project))).not.toContain(first)
+  expect(Object.keys(stored(project))).not.toContain(second)
 })

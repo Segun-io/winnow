@@ -1,11 +1,9 @@
 import type Database from 'better-sqlite3'
 import { isRaw, mediaType, withoutExtension } from './media-types'
 
-/** How many different contents there are in all sources but the given ones. */
-export function countItems(db: Database.Database, ignoredSources: Iterable<number>): number {
-  const count = db.prepare(`
-    SELECT count(DISTINCT item_id) FROM current_files WHERE source_id NOT IN (SELECT value FROM json_each(?))`)
-  return count.pluck().get(JSON.stringify([...ignoredSources])) as number
+/** How many different contents there are in all sources. */
+export function countItems(db: Database.Database): number {
+  return db.prepare('SELECT count(DISTINCT item_id) FROM current_files').pluck().get() as number
 }
 
 /** Dates at least this far apart are different. Those of iCloud exports have no seconds. */
@@ -20,8 +18,8 @@ interface FilePlace {
 
 /**
  * Every change to rows of `files`, other than to their size and the like, has to be made by the callback of this. In the
- * same transaction, it brings in line what follows from them: the date and group of items, and which files share the
- * metadata of another one.
+ * same transaction, it brings in line what follows from them: the date and group of items, which files share the metadata
+ * of another one, and which videos are of a still.
  *
  * @param files All that `change` adds, changes or deletes.
  */
@@ -57,9 +55,31 @@ export function deleteFiles(db: Database.Database, sourceId: number, files: { id
   })
 }
 
+/**
+ * To be called when a source is removed or its folder is picked. At once, none of its files counts any more: the new
+ * `folder_version` takes them out of `current_files`. What they led to, such as groups, is only worked out again as their
+ * rows are deleted or detached. That is done in batches, as it can be about all items. Until `settleFolder` is called
+ * after that, or the source is deleted, the database hides whatever could turn out to be excluded (see `file_claims`).
+ */
+export function leaveFolder(db: Database.Database, sourceId: number): void {
+  db.prepare('UPDATE sources SET scanned_at = NULL, folder_version = folder_version + 1 WHERE id = ?').run(sourceId)
+}
+
+/** To be called once no file of a folder before has an item. */
+export function settleFolder(db: Database.Database, sourceId: number): void {
+  db.prepare('UPDATE sources SET settled_version = folder_version WHERE id = ? AND settled_version <> folder_version').run(sourceId)
+}
+
+/**
+ * For an UPDATE of `files` that takes the item from a file because its content may be another now. What the metadata said
+ * stays, with the content that it was about. See `saveExportMetadata`.
+ */
+export const KEEP_METADATA = `
+  metadata_of = iif(has_metadata, coalesce(metadata_of, (SELECT hash FROM items WHERE items.id = item_id), ''), NULL)`
+
 /** Like `deleteFiles`, but keeps the rows, without their items. */
 export function detachFiles(db: Database.Database, sourceId: number, files: { id: number; path: string }[]): void {
-  const detachFile = db.prepare('UPDATE files SET item_id = NULL WHERE id = ?')
+  const detachFile = db.prepare(`UPDATE files SET ${KEEP_METADATA}, item_id = NULL WHERE id = ?`)
   changeFiles(db, sourceId, files, () => {
     for (const { id } of files) detachFile.run(id)
   })
@@ -97,14 +117,16 @@ interface Linked {
   /** The files that each has, in all sources. */
   filesOf: Map<Thing, MediaFile[]>
   links: Link[]
+  /** The halves of what the names say are Live Photos, by where they are. */
+  livePhotos: { still: MediaFile; video: MediaFile }[]
   /** The files that share the metadata of another one. */
   sharing: MediaFile[]
   fileAt: (place: FilePlace) => MediaFile | undefined
 }
 
 /**
- * Works out again the date and group of items, and which files share the metadata of another one, wherever the given
- * items and places can make a difference.
+ * Works out again the date and group of items, which files share the metadata of another one, and which videos are of a
+ * still, wherever the given items and places can make a difference.
  *
  * Files are linked by their names alone: the still and the video of a Live Photo or Motion Photo, an edited copy and its
  * original, and any other file that shares the JSON of one. Names can be wrong. So this is what holds, whatever was
@@ -131,10 +153,23 @@ function refreshItems(db: Database.Database, items: Iterable<number>, places: Fi
     if (things.some((a, index) => things.slice(index + 1).some((b) => areToldApart([a, b])))) disproved.add(connection)
   }
   const holding = possible.filter(({ things: [thing] }) => !disproved.has(connected.get(thing)!))
+  const keyOf = (from: MediaFile, to: MediaFile) => JSON.stringify([thingOf(from), thingOf(to)])
+  const held = new Set(holding.map(({ things }) => JSON.stringify(things)))
+  const isHeld: IsHeld = (from, to) => held.has(keyOf(from, to))
 
-  setSharing(db, linked, holding)
+  setSharing(db, linked, isHeld)
+  setStills(db, linked, isHeld)
   setGroups(db, filesOf, holding)
   setDates(db, filesOf, holding)
+}
+
+/** For a project from before all of that was worked out. */
+export function refreshAllItems(db: Database.Database): void {
+  refreshItems(
+    db,
+    db.prepare('SELECT DISTINCT item_id FROM files WHERE item_id IS NOT NULL').pluck().all() as number[],
+    db.prepare("SELECT source_id AS sourceId, path FROM current_files WHERE role = 'media'").all() as FilePlace[],
+  )
 }
 
 /** Everything that the names of files link to the given items and places, directly or not, and all of those links. */
@@ -185,6 +220,7 @@ function findLinked(db: Database.Database, items: Iterable<number>, places: File
   }
 
   const links: Link[] = []
+  const livePhotos: Linked['livePhotos'] = []
   const files = [...filesOf.values()].flat()
   for (const group of new Set(files.map(namesakes))) {
     // Which still it is depends on the names only. If that one is disproved, the video isn't tried with the others.
@@ -192,6 +228,7 @@ function findLinked(db: Database.Database, items: Iterable<number>, places: File
     if (!still) continue
     for (const video of group.filter(({ path }) => mediaType(path) === 'video')) {
       links.push({ things: [thingOf(still), thingOf(video)], type: 'live' })
+      livePhotos.push({ still, video })
     }
   }
   const sharing = files.filter(({ metadataFrom }) => metadataFrom !== null)
@@ -199,7 +236,7 @@ function findLinked(db: Database.Database, items: Iterable<number>, places: File
     const original = originalOf(file)
     if (original) links.push({ things: [thingOf(original), thingOf(file)], type: file.isEditedCopy ? 'edited' : 'shared' })
   }
-  return { filesOf, links, sharing, fileAt }
+  return { filesOf, links, livePhotos, sharing, fileAt }
 }
 
 /**
@@ -260,16 +297,17 @@ function connect(links: Link[]): Map<Thing, Thing> {
   return connected
 }
 
+/** Whether the link from the still or original in the first file to what is in the other one holds. */
+type IsHeld = (from: MediaFile, to: MediaFile) => boolean
+
 /**
  * What is shared can come from file to file, so every link on the way has to hold. And no file on the way may have dates
  * of its own without that of the JSON: the photo that has it can be there again, with another date.
  */
-function setSharing(db: Database.Database, { filesOf, sharing, fileAt }: Linked, holding: Link[]): void {
+function setSharing(db: Database.Database, { filesOf, sharing, fileAt }: Linked, isHeld: IsHeld): void {
   const setDisproved = db.prepare(`
     UPDATE files SET metadata_disproved = @disproved
     WHERE source_id = @sourceId AND path = @path AND metadata_disproved <> @disproved`)
-  const keyOf = (things: Thing[]) => JSON.stringify(things)
-  const held = new Set(holding.map(({ things }) => keyOf(things)))
   const isShared = (file: MediaFile): boolean => {
     const through = new Set<string>()
     const dates: number[][] = []
@@ -280,13 +318,27 @@ function setSharing(db: Database.Database, { filesOf, sharing, fileAt }: Linked,
       through.add(last.path)
       dates.push(datesOf(filesOf.get(thingOf(last))!))
       const from = fileAt({ sourceId: file.sourceId, path: last.metadataFrom })
-      if (!from || !held.has(keyOf([from, last].map(thingOf)))) return false
+      if (!from || !isHeld(from, last)) return false
       last = from
     }
     return !dates.some((own) => areApart(own, datesOf([last])))
   }
   for (const file of sharing) {
     setDisproved.run({ sourceId: file.sourceId, path: file.path, disproved: Number(!isShared(file)) })
+  }
+}
+
+/** Also for a still that hasn't been read, or can't be. Its video must not pass for one of its own until it is. */
+function setStills(db: Database.Database, { filesOf, livePhotos }: Linked, isHeld: IsHeld): void {
+  const setStill = db.prepare(`
+    UPDATE files SET still_path = @still, still_disproved = @disproved
+    WHERE source_id = @sourceId AND path = @path AND (still_path IS NOT @still OR still_disproved <> @disproved)`)
+  const stills = new Map(livePhotos.map(({ still, video }) => [keyOfPlace(video), still]))
+  for (const file of [...filesOf.values()].flat()) {
+    if (mediaType(file.path) !== 'video') continue
+    const still = stills.get(keyOfPlace(file))
+    const disproved = Number(still !== undefined && !isHeld(still, file))
+    setStill.run({ sourceId: file.sourceId, path: file.path, still: still?.path ?? null, disproved })
   }
 }
 

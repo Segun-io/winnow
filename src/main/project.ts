@@ -6,7 +6,7 @@ import type { ItemDetails, Library, Place, ProjectInfo, Review, Source, SourceKi
 import { checkDatabaseFiles, createDatabase, openDatabase, readCopy, ROWS_AT_ONCE } from './database'
 import { isHevc } from './hevc'
 import { findItem, openItemFile } from './item-files'
-import { countItems, deleteFiles } from './items'
+import { countItems, deleteFiles, leaveFolder } from './items'
 import { Pictures, type PictureOptions } from './pictures'
 import { readDetails, readLibrary, readReview } from './review'
 import { isWithin } from './safe-files'
@@ -90,7 +90,8 @@ export class Project {
   async info(): Promise<ProjectInfo> {
     // All before the wait, during which the project can be closed.
     const sources = this.#sources().map((source) => ({ ...source, ...this.#scanner.status(source.id) }))
-    const items = countItems(this.db, this.#removing)
+    const items = countItems(this.db)
+    const include = this.db.prepare('SELECT include_source_excluded FROM settings').pluck().get()
     return {
       path: this.path,
       name: projectName(this.path),
@@ -98,7 +99,13 @@ export class Project {
         sources.map(async (source) => ({ ...source, missing: !(await isDirectory(source.path)) })),
       ),
       items,
+      includeSourceExcluded: include === 1,
     }
+  }
+
+  /** See `WinnowApi.setIncludeSourceExcluded`. */
+  setIncludeSourceExcluded(include: boolean): void {
+    this.db.prepare('UPDATE settings SET include_source_excluded = ?').run(Number(include))
   }
 
   library(): Library {
@@ -106,12 +113,12 @@ export class Project {
   }
 
   review(place: Place): Review {
-    return readReview(this.db, place, this.#removing)
+    return readReview(this.db, place)
   }
 
   /** Null if there is no such item. */
   async itemDetails(hash: string): Promise<ItemDetails | null> {
-    const details = readDetails(this.db, hash, this.#removing)
+    const details = readDetails(this.db, hash)
     if (!details) return null
     const parts = details.parts.map(async (part) => ({ ...part, isHevc: part.type === 'video' && (await this.#isHevc(part.hash)) }))
     return { ...details, parts: await Promise.all(parts) }
@@ -181,20 +188,19 @@ export class Project {
     // It may have been removed meanwhile.
     this.source(id)
     this.#scanner.cancel(id)
-    this.db
-      .prepare(`
-        UPDATE sources SET path = ?, media_files = ?, scanned_at = NULL, folder_version = folder_version + 1
-        WHERE id = ?`)
-      .run(path, mediaFiles, id)
+    this.db.transaction(() => {
+      leaveFolder(this.db, id)
+      this.db.prepare('UPDATE sources SET path = ?, media_files = ? WHERE id = ?').run(path, mediaFiles, id)
+    })()
   }
 
-  /** If the project is closed before this ends, the source is back when it is opened again, and scanned. */
+  /** If the project is closed before this ends, the source is back when it is opened again, and scanned from the start. */
   async removeSource(id: number): Promise<void> {
     if (this.#removing.has(id)) return
     this.#scanner.cancel(id)
     this.#removing.add(id)
     try {
-      this.db.prepare('UPDATE sources SET scanned_at = NULL WHERE id = ?').run(id)
+      leaveFolder(this.db, id)
       const next = this.db.prepare('SELECT id, path FROM files WHERE source_id = ? LIMIT ?')
       for (;;) {
         const files = next.all(id, ROWS_AT_ONCE) as { id: number; path: string }[]

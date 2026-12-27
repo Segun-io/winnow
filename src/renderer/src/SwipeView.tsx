@@ -14,9 +14,9 @@ const SEEN_AFTER_MS = 100
 /** One thing that the user did, to be taken back. */
 type Step =
   /** `wasAt` is where the item was among the skipped ones, or -1. */
-  | { kind: 'skipped'; hash: string; wasAt: number }
+  | { kind: 'skipped'; hash: string; name: string; wasAt: number }
   /** It had been decided like this before, so the project's history has nothing about it. */
-  | { kind: 'confirmed'; hash: string }
+  | { kind: 'confirmed'; hash: string; name: string }
   | { kind: 'decided' }
 
 /** What went down on a button, and does something only once it is let go. */
@@ -126,8 +126,8 @@ export function SwipeView(props: Props) {
         await showAgain(item)
         return false
       }
-      const { hash } = item
-      steps.current.push(hasChanged ? { kind: 'decided' } : { kind: 'confirmed', hash })
+      const { hash, name } = item
+      steps.current.push(hasChanged ? { kind: 'decided' } : { kind: 'confirmed', hash, name })
       setProgress((progress) => ({ ...progress, decided: new Map(progress.decided).set(hash, decision) }))
       setVisit(undefined)
       return true
@@ -137,7 +137,7 @@ export function SwipeView(props: Props) {
   const skip = () => {
     if (pending.current || !current) return
     const { hash, name } = current
-    steps.current.push({ kind: 'skipped', hash, wasAt: progress.skipped.indexOf(hash) })
+    steps.current.push({ kind: 'skipped', hash, name, wasAt: progress.skipped.indexOf(hash) })
     setProgress({ ...progress, skipped: [...progress.skipped.filter((other) => other !== hash), hash] })
     setVisit(undefined)
     onMessage(`Skipped ${name}. It comes again at the end.`)
@@ -148,7 +148,7 @@ export function SwipeView(props: Props) {
       const step = steps.current.at(-1)
       if (step?.kind === 'skipped' || step?.kind === 'confirmed') {
         steps.current.pop()
-        const { hash } = step
+        const { hash, name } = step
         setProgress((progress) => {
           if (step.kind === 'confirmed') return { ...progress, decided: without(progress.decided, [hash]) }
           const skipped = progress.skipped.filter((other) => other !== hash)
@@ -156,8 +156,9 @@ export function SwipeView(props: Props) {
           return { ...progress, skipped }
         })
         const item = items.find((item) => item.hash === hash && matches(filter, item))
-        setVisit(visitTo(item))
-        onMessage(item ? `Went back to ${item.name}.` : '')
+        // A scan can have found that its source excludes it, or that it is gone. Then what is on the screen stays.
+        setVisit((visit) => visitTo(item ?? waiting.find(({ hash }) => hash === visit?.item.hash)))
+        onMessage(item ? `Went back to ${item.name}.` : `Can’t go back to ${name}, because it is no longer shown here.`)
         return true
       }
       const undone = await onUndo()
@@ -167,12 +168,12 @@ export function SwipeView(props: Props) {
       if (!now) return true
       const decided = without(progress.decided, undone)
       setProgress((progress) => ({ ...progress, decided: without(progress.decided, undone) }))
-      const { waiting } = queueOf(now, filter, { ...progress, decided })
+      const { waiting: waitingNow } = queueOf(now, filter, { ...progress, decided })
       // An action in the folder view can have been about the whole library.
       const hashes = new Set(undone)
-      const first = waiting.find(({ hash }) => hashes.has(hash))
+      const first = waitingNow.find(({ hash }) => hashes.has(hash))
       // It can also be about another folder, or have put what is shown here back out of the filter.
-      setVisit((visit) => visitTo(first ?? waiting.find(({ hash }) => hash === visit?.item.hash)))
+      setVisit((visit) => visitTo(first ?? waitingNow.find(({ hash }) => hash === visit?.item.hash)))
       return true
     })
 

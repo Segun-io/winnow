@@ -522,7 +522,7 @@ test('metadata is there before the media is read, and after an interruption', as
   expect(dateOf('Photos/a.JPG')).toBe(june)
 })
 
-test('reports a CSV file that changes while it is read, and forgets nothing when the drive is disconnected then', async () => {
+test('reports a CSV file that changes while it is read, and forgets nothing then, nor when the drive is disconnected', async () => {
   const dir = folder('icloud', { 'Photos/a.JPG': 'a', 'Photos/Photo Details.csv': details(['a.JPG', JUNE]) })
   const id = await addAndScan(dir)
   const before = { items: items(), metadata: metadata() }
@@ -545,7 +545,7 @@ test('reports a CSV file that changes while it is read, and forgets nothing when
   expect((await project.info()).sources[0]!.unreadable).toEqual([
     { path: 'Photos/Photo Details.csv', error: 'The file changed while it was read.' },
   ])
-  expect(metadata()).toEqual({})
+  expect({ items: items(), metadata: metadata() }).toEqual(before)
   await rescan(id)
   expect((await project.info()).sources[0]!.unreadable).toEqual([])
   expect(dateOf('Photos/a.JPG')).toBe(may)
@@ -569,14 +569,58 @@ test('a project from before metadata was read gets it when it is opened', async 
   expect(metadata()).toEqual(found)
 })
 
+test('an upgrade never shows the video of a hidden Live Photo, also if its still cannot be read or its drive is gone', async () => {
+  await reopen((path, signal) => hashFile(path.endsWith('b.HEIC') ? `${path}.gone` : path, signal))
+  await addAndScan(folder('icloud', {
+    'Photos/a.HEIC': 'a', 'Photos/a.MOV': 'a moving', 'Photos/c.MOV': 'c moving',
+    'Photos/Photo Details.csv': details(['a.HEIC', JUNE, 'no,yes,no'], ['c.MOV', JUNE]),
+  }))
+  // One of its stills couldn't be read.
+  const unread = await addAndScan(folder('unread', {
+    'Photos/b.HEIC': 'b', 'Photos/b.MOV': 'b moving', 'Photos/Photo Details.csv': details(['b.HEIC', JUNE, 'no,yes,no']),
+  }))
+  const stills = () =>
+    project.db.prepare("SELECT path, still_path FROM files WHERE path LIKE '%.MOV' ORDER BY path").raw().all()
+  const all = [['Photos/a.MOV', 'Photos/a.HEIC'], ['Photos/b.MOV', 'Photos/b.HEIC'], ['Photos/c.MOV', null]]
+  expect(stills()).toEqual(all)
+  /** Whether each item is left out, by the paths that the export would go through. */
+  const leftOut = () =>
+    project.db.prepare('SELECT path, left_out FROM current_files JOIN item_decisions USING (item_id) ORDER BY path').raw().all()
+  const hidden = [['Photos/a.HEIC', 1], ['Photos/a.MOV', 1], ['Photos/b.MOV', 1], ['Photos/c.MOV', 0]]
+  const isHidden = () => {
+    expect(stills()).toEqual(all)
+    expect(leftOut()).toEqual(hidden)
+    expect(project.review({ kind: 'all' }).items.map(({ name }) => name)).toEqual(['c.MOV'])
+  }
+  isHidden()
+  project.db.exec("UPDATE items SET decision = 'staged'")
+  goBackTo(8)
+  await reopen((path, signal) => hashFile(path.endsWith('b.HEIC') ? `${path}.gone` : path, signal))
+  isHidden()
+  await rescan(unread)
+  isHidden()
+  renameSync(join(root, 'unread'), join(root, 'away'))
+  await rescan(unread)
+  expect(await scanOf(unread)).toMatchObject({ state: 'failed' })
+  isHidden()
+})
+
 /**
  * Leaves the open project as that version did, but for what the versions from 3 to 5 added. Returns the version it was.
  * What was decided is lost before version 7.
  */
 function goBackTo(version: number): number {
   const current = project.db.pragma('user_version', { simple: true }) as number
-  project.db.exec('DROP VIEW current_files; DROP INDEX files_by_metadata_from')
-  for (const column of ['archived', 'trashed', 'partner_shared', 'description', 'metadata_from', 'edited_copy', 'metadata_disproved']) {
+  // The decisions of version 7 are not needed, but a view with that name has to be there.
+  project.db.exec(`
+    DROP TABLE settings; DROP VIEW item_decisions; DROP VIEW file_exclusions; DROP VIEW file_claims; DROP VIEW project_state;
+    ALTER TABLE sources DROP COLUMN settled_version;
+    CREATE VIEW item_decisions AS SELECT 1;
+    DROP VIEW current_files`)
+  if (version < 8) project.db.exec('DROP INDEX files_by_metadata_from')
+  const columns = ['still_path', 'still_disproved', 'metadata_of']
+  if (version < 8) columns.push('archived', 'trashed', 'partner_shared', 'description', 'metadata_from', 'edited_copy', 'metadata_disproved')
+  for (const column of columns) {
     project.db.exec(`ALTER TABLE files DROP COLUMN ${column}`)
   }
   project.db.exec(`CREATE VIEW current_files AS SELECT files.* FROM files
@@ -778,6 +822,8 @@ test('a copy has nothing of a photo that another export dates otherwise', async 
 
 /** The paths of the files whose items are discarded when the user discards the item at this path. */
 function discardedWith(path: string): string[] {
+  // Some are in Google's trash, and what is hidden can't be decided about.
+  project.setIncludeSourceExcluded(true)
   const item = items().find(({ id }) => id === itemAt(path))!
   const shown = project.review({ kind: 'all' }).items.find(({ hash }) => hash === (item.group ?? item.hash))!
   decide(project.db, [shown], 'discarded')

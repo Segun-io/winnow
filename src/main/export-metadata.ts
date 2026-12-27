@@ -31,6 +31,8 @@ export interface ExportMetadata {
   albums: Map<string, Set<string>>
   /** What is wrong with a metadata file, by its path. */
   problems: Map<string, string>
+  /** The paths of media without an entry in `files`, because a metadata file that couldn't be read may have it. */
+  unknown?: Set<string>
   /** By path. Those in `files` with the entry of another file, which only holds if the two belong together. */
   shared?: Map<string, SharedMetadata>
 }
@@ -70,6 +72,8 @@ interface FileRow {
   path: string
   role: FileRole
   error: string | null
+  /** The content that the metadata is about, if it was kept. See the column. */
+  metadataOf: string | null
   /** Two JSON arrays, to compare with what they should be. */
   metadata: string
   albums: string
@@ -78,11 +82,15 @@ interface FileRow {
 /**
  * Makes the database say what the metadata does, for all files of a source, whatever it said before. Writes only the
  * differences, in batches, and calls `letOthersRun` between them. If that rejects, a later call puts right the rest.
+ *
+ * A file whose entry is unknown this time keeps the one it had. Otherwise a photo that is hidden or in the trash would
+ * look wanted until the next scan. But that is only about the content it had then: if the file turns out to have another
+ * one, `dropMetadataOfOthers` takes it away.
  */
 export async function saveExportMetadata(
   db: Database.Database,
   sourceId: number,
-  { files, albums, problems, shared }: ExportMetadata,
+  { files, albums, problems, shared, unknown }: ExportMetadata,
   letOthersRun: () => Promise<void>,
 ): Promise<void> {
   const addAlbum = db.prepare('INSERT INTO albums (source_id, title) VALUES (?, ?) ON CONFLICT DO NOTHING')
@@ -97,12 +105,13 @@ export async function saveExportMetadata(
   }
 
   const next = db.prepare(`
-    SELECT id, path, role, error,
+    SELECT id, path, role, error, metadata_of AS metadataOf,
       json_array(${METADATA_COLUMNS.join(', ')}) AS metadata,
       (SELECT json_group_array(album_id ORDER BY album_id) FROM album_files WHERE file_id = files.id) AS albums
     FROM files WHERE source_id = ? AND path > ? ORDER BY path LIMIT ?`)
   const setMetadata = db.prepare(`
-    UPDATE files SET ${METADATA_COLUMNS.map((column) => `${column} = ?`).join(', ')}, metadata_disproved = 0 WHERE id = ?`)
+    UPDATE files SET ${METADATA_COLUMNS.map((column) => `${column} = ?`).join(', ')}, metadata_disproved = 0, metadata_of = NULL
+    WHERE id = ?`)
   const leaveAlbums = db.prepare('DELETE FROM album_files WHERE file_id = ?')
   const joinAlbum = db.prepare('INSERT INTO album_files (album_id, file_id) VALUES (?, ?)')
   const setError = db.prepare('UPDATE files SET error = ? WHERE id = ?')
@@ -118,9 +127,11 @@ export async function saveExportMetadata(
     ]
   }
   const save = (rows: FileRow[]) => {
-    const changed = rows.filter(({ path, metadata }) => {
+    const changed = rows.filter(({ path, metadata, metadataOf: keptOf }) => {
       const known = JSON.parse(metadata) as unknown[]
-      return metadataOf(path).some((value, index) => value !== known[index])
+      const [hadEntry] = known
+      if (hadEntry && unknown?.has(path)) return false
+      return keptOf !== null || metadataOf(path).some((value, index) => value !== known[index])
     })
     changeFiles(db, sourceId, changed, () => {
       for (const { id, path } of changed) setMetadata.run(...metadataOf(path), id)
@@ -149,4 +160,20 @@ export async function saveExportMetadata(
     sourceId,
     JSON.stringify([...albums.keys()]),
   )
+}
+
+/**
+ * To be called when a file's content was read, with its hash. If its metadata was kept from before and is about another
+ * content, the file has none. If it is about this one, it is as good as new.
+ */
+export function dropMetadataOfOthers(db: Database.Database): (fileId: number, hash: string) => void {
+  const none: Record<string, string> = { taken_at: 'NULL', description: 'NULL', metadata_from: 'NULL' }
+  const drop = db.prepare(`
+    UPDATE files SET ${METADATA_COLUMNS.map((column) => `${column} = ${none[column] ?? '0'}`).join(', ')}
+    WHERE id = ? AND metadata_of <> ?`)
+  const confirm = db.prepare('UPDATE files SET metadata_of = NULL WHERE id = ? AND metadata_of IS NOT NULL')
+  return (fileId, hash) => {
+    drop.run(fileId, hash)
+    confirm.run(fileId)
+  }
 }

@@ -45,7 +45,7 @@ const sources = async () => (await project.info()).sources
 
 test('a new project has a database and a thumbnail folder, and needs an empty folder', async () => {
   expect(readdirSync(project.path).sort()).toEqual(['thumbs', 'winnow.db'])
-  expect(await project.info()).toEqual({ path: project.path, name: 'project', sources: [], items: 0 })
+  expect(await project.info()).toEqual({ path: project.path, name: 'project', sources: [], items: 0, includeSourceExcluded: false })
 
   await expect(Project.create(project.path)).rejects.toThrow('already is a project')
   const used = folder('used', 'photo.jpg')

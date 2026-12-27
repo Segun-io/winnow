@@ -6,14 +6,14 @@ import type Database from 'better-sqlite3'
 import type { Scan, SourceKind, UnreadableFile } from '../shared/api'
 import { hasContainerDate, readContainerDate } from './container-date'
 import { ROWS_AT_ONCE } from './database'
-import { type ExportMetadata, saveExportMetadata } from './export-metadata'
+import { dropMetadataOfOthers, type ExportMetadata, saveExportMetadata } from './export-metadata'
 import { hashFile } from './hash-file'
-import { explainProblems, readICloudMetadata } from './icloud'
-import { changeFiles, deleteFiles, detachFiles } from './items'
+import { explainProblems, mediaWithUnknownDetails, readICloudMetadata } from './icloud'
+import { changeFiles, deleteFiles, detachFiles, KEEP_METADATA, settleFolder } from './items'
 import { type MediaFacts, readMediaFacts } from './media-facts'
 import { type FileRole, fileRole, mediaType } from './media-types'
 import { walkFolder } from './source-folder'
-import { readTakeoutMetadata } from './takeout'
+import { mediaWithUnknownSidecar, readTakeoutMetadata } from './takeout'
 
 export interface ScanOptions {
   /** Tests replace it to count and interrupt. */
@@ -229,6 +229,7 @@ class SourceScan {
       last = files.at(-1)?.path
       await this.#letOthersRun()
     }
+    settleFolder(this.#db, this.sourceId)
   }
 
   /** Brings the `files` table in line with the folder. Media that is new or changed is left without an item. */
@@ -319,7 +320,8 @@ class SourceScan {
     const add = this.#db.prepare(`
       INSERT INTO files (source_id, path, role, size, modified_at, folder_version) VALUES (?, ?, ?, ?, ?, ?)`)
     const change = this.#db.prepare(`
-      UPDATE files SET role = ?, size = ?, modified_at = ?, folder_version = ?, item_id = NULL, error = NULL
+      UPDATE files SET role = ?, size = ?, modified_at = ?, folder_version = ?, ${KEEP_METADATA}, item_id = NULL,
+        error = NULL
       WHERE id = ?`)
     const version = this.#folderVersion
     const changed = files.flatMap((file) => {
@@ -356,10 +358,23 @@ class SourceScan {
       unreadable.set(path, content.error)
       return ''
     }
-    const { problems, ...metadata } =
-      this.#kind === 'icloud' ? await readICloud(files, read) : await readTakeoutMetadata(files, read)
+    const media = files.filter(({ role }) => role === 'media').map(({ path }) => path)
+    let metadata: ExportMetadata
+    let unknown: string[]
+    if (this.#kind === 'icloud') {
+      metadata = await readICloud(files, read)
+      unknown = mediaWithUnknownDetails(media, [...unreadable.keys()])
+    } else {
+      const takeout = await readTakeoutMetadata(files, read)
+      metadata = takeout
+      unknown = mediaWithUnknownSidecar(media, [...unreadable.keys()], takeout.matches)
+    }
     this.#controller.signal.throwIfAborted()
-    return { ...metadata, problems: new Map([...problems, ...unreadable]) }
+    return {
+      ...metadata,
+      problems: new Map([...metadata.problems, ...unreadable]),
+      unknown: new Set(unknown.filter((path) => !metadata.files.has(path))),
+    }
   }
 
   async #readText({ path, size, modifiedAt }: ListedFile): Promise<{ text: string } | { error: string }> {
@@ -471,6 +486,7 @@ class SourceScan {
     )
     const setItem = this.#db.prepare('UPDATE files SET item_id = ?, error = NULL WHERE id = ?')
     const setError = this.#db.prepare('UPDATE files SET error = ? WHERE id = ?')
+    const dropMetadata = dropMetadataOfOthers(this.#db)
     changeFiles(this.#db, this.sourceId, results.map(({ file }) => file), () => {
       for (const { file, result } of results) {
         if ('error' in result) {
@@ -487,6 +503,7 @@ class SourceScan {
         }
         if (containerCapturedAt !== undefined && hasContainerDate(file.path)) setContainerDate.run(containerCapturedAt, id)
         setItem.run(id, file.id)
+        dropMetadata(file.id, hash)
       }
     })
     if (!this.stopped) this.#onSaved()
