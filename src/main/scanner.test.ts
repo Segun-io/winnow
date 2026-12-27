@@ -138,7 +138,7 @@ function groups(): string[][] {
 const itemAt = (path: string) =>
   project.db.prepare('SELECT item_id FROM files WHERE path = ?').pluck().get(path) as number | null | undefined
 
-test('makes one item per unique content in the fixtures, with all its locations', async () => {
+test('makes one item per unique content in the fixtures, with all its locations', SLOW, async () => {
   const before = snapshot(fixtures)
   for (const { name } of expected.sources) project.scan(await project.addSource(join(fixtures, name)))
   await settled()
@@ -165,7 +165,7 @@ test('makes one item per unique content in the fixtures, with all its locations'
   expect(snapshot(fixtures)).toEqual(before)
 })
 
-test('groups the halves of the Live Photos and Motion Photos in the fixtures', async () => {
+test('groups the halves of the Live Photos and Motion Photos in the fixtures', SLOW, async () => {
   for (const { name } of expected.sources) project.scan(await project.addSource(join(fixtures, name)))
   await settled()
   // Edited copies take Takeout's own rules.
