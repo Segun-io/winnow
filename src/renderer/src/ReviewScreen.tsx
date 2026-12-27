@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import type { Counts, Decision, Library, Place, ProjectInfo, Review, ReviewItem, SeenItem, Undone } from '../../shared/api'
 import { FolderTree } from './FolderTree'
 import { isSelected, PhotoGrid, type Selection, selectionOf } from './PhotoGrid'
@@ -223,7 +223,8 @@ export function ReviewScreen({ project, state, onChange, onError, onShowSources 
     )
   }
 
-  useEffect(() => {
+  // Before the next key can come: with `useEffect`, one that is pressed right away would meet the selection from before.
+  useLayoutEffect(() => {
     const onKeyDown = (event: KeyboardEvent) => {
       if (view !== 'folder' || previewed || event.altKey) return
       const key = event.key.toLowerCase()

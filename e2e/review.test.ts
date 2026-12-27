@@ -107,6 +107,28 @@ test('items are selected with the mouse and the keys, and decided about with S, 
   await expectCounts(page, { Unreviewed: total - 4, Staged: 2 })
 })
 
+test('a key pressed as soon as the next item is selected is about that one', async ({ launch, exports }, testInfo) => {
+  const app = await launch()
+  await review(app, testInfo.outputPath('project'), exports.dir, ['takeout-1'])
+  const { page } = app
+  await showOnly(page, 'Unreviewed')
+  await items(page).first().click()
+  await page.evaluate(() => {
+    const selected = () => document.querySelector('[role=option][aria-selected=true]')
+    const press = () => window.dispatchEvent(new KeyboardEvent('keydown', { key: 's', cancelable: true }))
+    const first = selected()!.id
+    // Called right after the page has changed, sooner than Playwright could press anything.
+    const observer = new MutationObserver(() => {
+      if ((selected()?.id ?? first) === first) return
+      observer.disconnect()
+      press()
+    })
+    observer.observe(document.body, { subtree: true, childList: true, attributes: true })
+    press()
+  })
+  await expectCounts(page, { Staged: 2 })
+})
+
 test('an item in two folders and an album shows its decision in each', async ({ launch, exports }, testInfo) => {
   const app = await launch()
   await review(app, testInfo.outputPath('project'), exports.dir, ['icloud', 'folder'])
