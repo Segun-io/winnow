@@ -195,10 +195,10 @@ export class Project {
     this.#removing.add(id)
     try {
       this.db.prepare('UPDATE sources SET scanned_at = NULL WHERE id = ?').run(id)
-      const next = this.db.prepare('SELECT id, item_id AS itemId FROM files WHERE source_id = ? LIMIT ?')
+      const next = this.db.prepare('SELECT id, path FROM files WHERE source_id = ? LIMIT ?')
       for (;;) {
-        const files = next.all(id, ROWS_AT_ONCE) as { id: number; itemId: number | null }[]
-        deleteFiles(this.db, files)
+        const files = next.all(id, ROWS_AT_ONCE) as { id: number; path: string }[]
+        deleteFiles(this.db, id, files)
         if (files.length < ROWS_AT_ONCE) break
         await nextTurn()
         if (!this.db.open) return

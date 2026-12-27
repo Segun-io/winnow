@@ -201,6 +201,53 @@ test('a group of items that were decided differently is unreviewed, until it is 
   expect(decisions({ kind: 'folder', sourceId: id, path: '' })).toEqual({ 'a.jpg': 'staged', 'b.mov': 'discarded' })
 })
 
+test('decisions stay with their items while other sources tell a group apart, and join it again', async () => {
+  const json = (date: number) => JSON.stringify({ title: 'any', photoTakenTime: { timestamp: String(date) } })
+  const takeout = folder('takeout', {
+    'a.jpg': 'photo', 'a-edited.jpg': 'edited', 'a.jpg.json': json(1_600_000_000),
+    'b.jpg': 'still', 'b.mov': 'moving', 'b.jpg.json': json(1_600_000_000),
+  })
+  // It says that the copy and the video are of something else.
+  const other = folder('other', {
+    'Photos/x.jpg': 'edited', 'Photos/y.mov': 'moving',
+    'Photos/Photo Details.csv':
+      'imgName,fileChecksum,favorite,hidden,deleted,originalCreationDate,viewCount,importDate\n' +
+      ['x.jpg', 'y.mov'].map((name) => `${name},x,no,no,no,"Tuesday May 6,2025 1:05 AM GMT",0,"Tuesday May 6,2025 1:05 AM GMT"\n`).join(''),
+  })
+  const own = () => project.db.prepare('SELECT decision, decided_at FROM items ORDER BY hash').all()
+  const inTakeout = (id: number) =>
+    Object.fromEntries(
+      project.db
+        .prepare('SELECT path, decision FROM current_files JOIN item_decisions USING (item_id) WHERE source_id = ? ORDER BY path')
+        .raw()
+        .all(id) as [string, Decision][],
+    )
+  const id = await addAndScan(takeout)
+  decideOn(['a.jpg'], 'staged')
+  decideOn(['b.jpg'], 'discarded')
+  const together = { 'a.jpg': 'staged', 'a-edited.jpg': 'staged', 'b.jpg': 'discarded', 'b.mov': 'discarded' }
+  expect(inTakeout(id)).toEqual(together)
+  const decided = own()
+
+  const second = await addAndScan(other)
+  expect(project.review(ALL).items.map(({ members }) => members)).toHaveLength(4)
+  expect(inTakeout(id)).toEqual(together)
+  expect(own()).toEqual(decided)
+
+  // Decided apart. Then the source that told them apart goes, and neither speaks for both.
+  decideOn([project.review({ kind: 'folder', sourceId: second, path: '' }).items.find(({ type }) => type === 'photo')!.name], 'discarded')
+  const apart = own()
+  expect(inTakeout(id)).toEqual({ ...together, 'a-edited.jpg': 'discarded' })
+  await project.removeSource(second)
+  expect(inTakeout(id)).toEqual({ ...together, 'a.jpg': 'unreviewed', 'a-edited.jpg': 'unreviewed' })
+  expect(own()).toEqual(apart)
+  // Each has its own again when they part.
+  await addAndScan(other)
+  await scan(id)
+  expect(inTakeout(id)).toEqual({ ...together, 'a-edited.jpg': 'discarded' })
+  expect(own()).toEqual(apart)
+})
+
 test('folders and albums have the items with a file in them, each once', async () => {
   const icloud = folder('icloud', {
     'Photos/Photo Details.csv': 'imgName,fileChecksum,favorite,hidden,deleted,originalCreationDate,viewCount,importDate\n',

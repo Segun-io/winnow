@@ -1,6 +1,6 @@
 import { posix } from 'node:path'
 import { parseCsv } from './csv'
-import type { ExportMetadata, FileMetadata } from './export-metadata'
+import { agreement, type ExportMetadata, type FileMetadata } from './export-metadata'
 import { type FileRole, mediaType, withoutExtension } from './media-types'
 
 const COLUMNS = ['imgName', 'favorite', 'hidden', 'deleted', 'originalCreationDate'] as const
@@ -116,20 +116,12 @@ export async function readICloudMetadata(
   /** Those with the name of another photo that the export has. */
   const disputed = new Set<string>()
   for (const [path, all] of entries) {
-    // Those that differ are about different photos. What they agree on is true of this one, whichever it is. One without
-    // a date doesn't contradict the others.
-    const dates = new Set(all.map(({ facts }) => facts.takenAt).filter((date) => date !== null))
-    const isAgreed = (flag: 'favorite' | 'hidden' | 'deleted') => new Set(all.map(({ facts }) => facts[flag])).size === 1
-    if (dates.size > 1 || !isAgreed('favorite') || !isAgreed('hidden') || !isAgreed('deleted')) {
+    const { facts, isDisputed } = agreement(all.map((entry) => entry.facts))
+    if (isDisputed) {
       disputed.add(path)
       for (const { csv } of all) problems.get(csv)!.ambiguous += 1
     }
-    described.set(path, {
-      takenAt: dates.size === 1 ? [...dates][0]! : null,
-      favorite: all.every(({ facts }) => facts.favorite),
-      hidden: all.every(({ facts }) => facts.hidden),
-      deleted: all.every(({ facts }) => facts.deleted),
-    })
+    described.set(path, facts)
   }
 
   // Albums list photos and videos wherever in the export they are. The video of a Live Photo is not one of them: it has
