@@ -1,14 +1,15 @@
 import { randomUUID } from 'node:crypto'
-import { mkdir, readdir, readFile, realpath, rename, rm, writeFile } from 'node:fs/promises'
-import { availableParallelism } from 'node:os'
-import { extname, join } from 'node:path'
+import { mkdir, readdir, rename, rm, writeFile } from 'node:fs/promises'
+import { availableParallelism, totalmem } from 'node:os'
+import { dirname, extname, join } from 'node:path'
 import { setImmediate as nextTurn } from 'node:timers/promises'
 import type Database from 'better-sqlite3'
 import { ROWS_AT_ONCE } from './database'
-import { findItem, isAsScanned } from './item-files'
+import { FileGone, findItem, isAsScanned } from './item-files'
 import { isRaw, type MediaType } from './media-types'
-import { makeLargePicture, makeThumbnail } from './render'
-import { FfmpegMissing } from './video'
+import { checkPicture, makeLargePicture, makeThumbnail, TooMuch } from './render'
+import { FfmpegMissing } from './run-ffmpeg'
+import { checkNoLinks, openWithoutLinks } from './safe-files'
 
 export interface PictureOptions {
   /** Tests replace it to count and interrupt. */
@@ -19,8 +20,13 @@ export interface PictureOptions {
 
 export type Picture = { jpeg: Buffer } | { error: string }
 
-/** Each needs up to 250 MB for a photo of 48 megapixels. One processor core is left to the rest of the app. */
-const PICTURES_AT_ONCE = Math.max(1, Math.min(8, availableParallelism() - 1))
+/** For a HEIC of 48 megapixels with no thumbnail in it, the largest that phones usually make. Measured: 410 MB. */
+const MEMORY_PER_PICTURE = 450 * 1024 * 1024
+/** One processor core is left to the rest of the app, and three quarters of the memory to everything else. */
+const PICTURES_AT_ONCE = Math.max(
+  1,
+  Math.min(8, availableParallelism() - 1, Math.floor(totalmem() / 4 / MEMORY_PER_PICTURE)),
+)
 /**
  * Of those that sharp decodes. It works in the four threads that the whole app has for reading files, so this leaves
  * one of them. HEICs are decoded in threads of their own, and videos in processes.
@@ -34,6 +40,10 @@ const LARGE_PICTURES_BYTES = 64 * 1024 * 1024
 const SAVE_EVERY_MS = 500
 
 const TEMPORARY = '.tmp'
+/** The names that `#store` gives, and nothing else that someone may keep there. */
+const IS_TEMPORARY = /^[0-9a-f]{40}\.[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}\.tmp$/
+/** Uncompressed, one is a third of this. */
+const MAX_THUMBNAIL_BYTES = 1024 * 1024
 
 /** Known before a job is started, to keep to `IN_FILE_THREADS_AT_ONCE`. */
 interface Candidate {
@@ -42,7 +52,8 @@ interface Candidate {
 }
 
 interface Job extends Candidate {
-  kind: 'thumbnail' | 'large'
+  /** `check` finds out whether a photo that the browser can show is damaged. */
+  kind: 'thumbnail' | 'large' | 'check'
 }
 
 /** A picture that requests wait for. Electron doesn't tell when they no longer do. */
@@ -57,6 +68,8 @@ interface Wanted extends Candidate {
  *
  * Thumbnails are files in the project's cache, named after the item's hash. What is there is all that is known of them, so
  * the cache can be deleted at any time. For the items that can't have one, the database has the reason.
+ *
+ * The cache is used only where it was when the project was opened. If that is a link later, it can lead into a source.
  */
 export class Pictures {
   readonly #db: Database.Database
@@ -76,7 +89,11 @@ export class Pictures {
   #listing: 'not started' | 'running' | 'finished' = 'not started'
 
   /** By hash, longest waiting first. */
-  readonly #wanted: Record<Job['kind'], Map<string, Wanted>> = { thumbnail: new Map(), large: new Map() }
+  readonly #wanted: Record<Job['kind'], Map<string, Wanted>> = {
+    thumbnail: new Map(),
+    large: new Map(),
+    check: new Map(),
+  }
   #visible: Candidate[] = []
   /** Whether to make the thumbnails that nobody asked for too. */
   #filling = false
@@ -90,7 +107,10 @@ export class Pictures {
   #runningInBackground = 0
   /** Least recently used first. */
   readonly #large = new Map<string, Buffer>()
+  /** The photos that were checked, by hash: null if one is fine, else what is wrong with it. */
+  readonly #checked = new Map<string, string | null>()
 
+  /** `folder` must have no links in its path. */
   constructor(db: Database.Database, folder: string, isScanning: () => boolean, options: PictureOptions = {}) {
     this.#db = db
     this.#folder = folder
@@ -137,6 +157,7 @@ export class Pictures {
       UPDATE items SET thumbnail_error = NULL
       WHERE thumbnail_error IS NOT NULL AND id IN (SELECT item_id FROM files WHERE source_id = ?) RETURNING hash`)
     for (const hash of failed.pluck().all(sourceId) as string[]) this.#done.delete(hash)
+    for (const [hash, error] of this.#checked) if (error !== null) this.#checked.delete(hash)
   }
 
   /** The hashes of the items on the screen. Their thumbnails are made before all others, in this order. */
@@ -150,14 +171,14 @@ export class Pictures {
 
   /** Null if there is no such item. Waits for the thumbnail to be made. */
   async thumbnail(hash: string): Promise<Picture | null> {
+    const item = this.#stopped ? null : findItem(this.#db, hash)
+    if (!item) return null
     const error = this.#done.get(hash)
     if (error) return { error }
     const wasMade = this.#done.has(hash)
-    // There are none with nothing in them, unless the computer crashed.
-    const jpeg = await readFile(this.#path(hash)).catch(() => null)
-    if (jpeg?.length) return { jpeg }
-    const item = this.#stopped ? null : findItem(this.#db, hash)
-    if (!item) return null
+    const jpeg = await this.#read(hash)
+    if (jpeg) return { jpeg }
+    if (this.#stopped) return null
     // It was finished in the meantime.
     if (!wasMade && this.#done.has(hash)) return this.thumbnail(hash)
     this.#done.delete(hash)
@@ -174,6 +195,16 @@ export class Pictures {
     }
     const item = this.#stopped ? null : findItem(this.#db, hash)
     return item && this.#want({ kind: 'large', hash, inFileThreads: usesFileThreads(item) })
+  }
+
+  /** Why a photo of a format that the browser can show is damaged. Null if it isn't, or if that can't be told. */
+  async damage(hash: string): Promise<string | null> {
+    const known = this.#checked.get(hash)
+    if (known !== undefined) return known
+    const item = this.#stopped ? null : findItem(this.#db, hash)
+    if (!item) return null
+    const picture = await this.#want({ kind: 'check', hash, inFileThreads: usesFileThreads(item) })
+    return 'error' in picture ? picture.error : null
   }
 
   #want({ kind, ...candidate }: Job): Promise<Picture> {
@@ -201,12 +232,22 @@ export class Pictures {
 
   /** Finds the thumbnails that there are, and deletes what a crash left. */
   async #list(): Promise<void> {
-    for (const shard of await readdir(this.#folder).catch(() => [])) {
-      if (!/^[0-9a-f]{2}$/.test(shard)) continue
-      for (const name of await readdir(join(this.#folder, shard)).catch(() => [])) {
-        if (name.endsWith(TEMPORARY)) await rm(join(this.#folder, shard, name), { force: true }).catch(() => {})
-        const [hash] = /^[0-9a-f]{40}(?=\.jpg$)/.exec(name) ?? []
-        if (hash && !this.#done.has(hash)) this.#done.set(hash, null)
+    for (const name of await readdir(this.#folder).catch(() => [])) {
+      if (!/^[0-9a-f]{2}$/.test(name)) continue
+      const shard = join(this.#folder, name)
+      try {
+        await checkNoLinks(shard)
+        for (const entry of await readdir(shard, { withFileTypes: true })) {
+          if (!entry.isFile()) continue
+          if (IS_TEMPORARY.test(entry.name)) {
+            await checkNoLinks(shard)
+            await rm(join(shard, entry.name), { force: true })
+          }
+          const [hash] = /^[0-9a-f]{40}(?=\.jpg$)/.exec(entry.name) ?? []
+          if (hash && !this.#done.has(hash)) this.#done.set(hash, null)
+        }
+      } catch {
+        // Its thumbnails count as missing.
       }
     }
   }
@@ -233,11 +274,13 @@ export class Pictures {
   #nextWanted(): Job | null {
     const canStart = this.#roomCheck()
     // The last one asked for is the one that is looked at now.
-    const large = [...this.#wanted.large.values()].reverse().map((candidate) => ({ ...candidate, kind: 'large' as const }))
+    const latest = <Kind extends Job['kind']>(kind: Kind) =>
+      [...this.#wanted[kind].values()].reverse().map((candidate) => ({ ...candidate, kind }))
     const { thumbnail: wanted } = this.#wanted
     const visible = this.#visible.filter(({ hash }) => wanted.has(hash) || this.#isMissing(hash))
-    const thumbnails = [...visible, ...[...wanted.values()].reverse()]
-    const job = [...large, ...thumbnails.map((candidate) => ({ ...candidate, kind: 'thumbnail' as const }))].find(canStart)
+    const visibleJobs = visible.map((candidate) => ({ ...candidate, kind: 'thumbnail' as const }))
+    // Checks are quick.
+    const job = [...latest('check'), ...latest('large'), ...visibleJobs, ...latest('thumbnail')].find(canStart)
     return job ? { kind: job.kind, hash: job.hash, inFileThreads: job.inFileThreads } : null
   }
 
@@ -291,6 +334,8 @@ export class Pictures {
     if (this.#stopped) return
     if (kind === 'large') {
       if ('jpeg' in made) this.#keepLarge(hash, made.jpeg)
+    } else if (kind === 'check') {
+      if ('jpeg' in made || made.isFinal) this.#checked.set(hash, 'jpeg' in made ? null : made.error)
     } else if ('jpeg' in made) {
       if (await this.#store(hash, made.jpeg)) this.#done.set(hash, null)
       else this.#skipped.add(hash)
@@ -309,24 +354,32 @@ export class Pictures {
   /** From the first of the item's files that can be read. An error is final if it is due to what is in the file. */
   async #make(kind: Job['kind'], hash: string): Promise<{ jpeg: Buffer } | { error: string; isFinal: boolean }> {
     const { type, files } = findItem(this.#db, hash) ?? { type: 'photo' as const, files: [] }
-    let failure = { error: 'The file is not where it was when it was scanned.', isFinal: false }
+    let failure = { error: new FileGone().message, isFinal: false }
+    const nothing = { jpeg: Buffer.alloc(0) }
     for (const file of files) {
-      if (isRaw(file.path)) {
+      if (kind !== 'check' && isRaw(file.path)) {
         // The same content can have another name elsewhere.
         const format = extname(file.path).slice(1).toUpperCase()
         failure = { error: `Winnow can't show ${format} files yet.`, isFinal: true }
         continue
       }
       if (!(await isAsScanned(file))) continue
-      if (type === 'photo' && file.size > MAX_PHOTO_BYTES) return { error: 'The file is too large.', isFinal: true }
+      if (type === 'photo' && file.size > MAX_PHOTO_BYTES) {
+        return kind === 'check' ? nothing : { error: 'The file is too large.', isFinal: true }
+      }
       try {
         const { packagedResourcesPath } = this.#options
-        const jpeg = await (kind === 'large'
-          ? (this.#options.makeLargePicture ?? makeLargePicture)(file.path)
-          : (this.#options.makeThumbnail ?? makeThumbnail)(file.path, type, packagedResourcesPath))
+        const jpeg = await (kind === 'check'
+          ? checkPicture(file)
+          : kind === 'large'
+            ? (this.#options.makeLargePicture ?? makeLargePicture)(file)
+            : (this.#options.makeThumbnail ?? makeThumbnail)(file, type, packagedResourcesPath))
         // Else it can be the picture of another item.
         if (await isAsScanned(file)) return { jpeg }
       } catch (error) {
+        if (error instanceof FileGone) continue
+        // The browser may manage.
+        if (kind === 'check' && error instanceof TooMuch) return nothing
         const message = error instanceof Error ? error.message : String(error)
         if (error instanceof FfmpegMissing) return { error: message, isFinal: false }
         // Not the file's fault if its drive was disconnected.
@@ -340,27 +393,45 @@ export class Pictures {
     return join(this.#folder, hash.slice(0, 2), `${hash}.jpg`)
   }
 
+  /** The thumbnail in the cache. Null if there is none, or if it can't be one that Winnow put there. */
+  async #read(hash: string): Promise<Buffer | null> {
+    const handle = await openWithoutLinks(this.#path(hash))
+    if (!handle) return null
+    try {
+      const { size, nlink } = await handle.stat()
+      // There are none with nothing in them, unless the computer crashed. A file with a second name is someone else's.
+      if (size === 0 || size > MAX_THUMBNAIL_BYTES || nlink > 1) return null
+      return await handle.readFile()
+    } catch {
+      return null
+    } finally {
+      await handle.close()
+    }
+  }
+
   /** Whether it is there now, whole: a crash halfway leaves only a temporary file. */
   async #store(hash: string, jpeg: Buffer): Promise<boolean> {
     const shard = join(this.#folder, hash.slice(0, 2))
     const temporary = join(shard, `${hash}.${randomUUID()}${TEMPORARY}`)
+    let isWritten = false
     try {
       // Someone may have deleted the cache. Its parent is not made: that is gone only if its drive is.
       for (const folder of [this.#folder, shard]) {
+        await checkNoLinks(dirname(folder))
         await mkdir(folder).catch((error: NodeJS.ErrnoException) => {
           if (error.code !== 'EEXIST') throw error
         })
       }
-      // The project was checked not to write in a source, but not what is in its cache.
-      if ((await realpath(shard)) !== join(await realpath(this.#folder), hash.slice(0, 2))) {
-        throw new Error(`${shard} is a link to another folder`)
-      }
+      // The project was checked not to write in a source, but any of these folders can be a link to one by now.
+      await checkNoLinks(shard)
+      isWritten = true
       await writeFile(temporary, jpeg, { flag: 'wx' })
+      await checkNoLinks(shard)
       await rename(temporary, this.#path(hash))
       return true
     } catch (error) {
       console.error('A thumbnail could not be saved:', error)
-      await rm(temporary, { force: true }).catch(() => {})
+      if (isWritten) await rm(temporary, { force: true }).catch(() => {})
       return false
     }
   }

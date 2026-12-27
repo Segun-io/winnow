@@ -1,11 +1,12 @@
 import { mkdir, readdir, realpath, stat } from 'node:fs/promises'
-import { basename, dirname, isAbsolute, join, relative, resolve, sep } from 'node:path'
+import { basename, dirname, join, resolve } from 'node:path'
 import { setImmediate as nextTurn } from 'node:timers/promises'
 import type Database from 'better-sqlite3'
 import type { ProjectInfo, Source, SourceKind } from '../shared/api'
 import { checkDatabaseFiles, createDatabase, openDatabase, readCopy, ROWS_AT_ONCE } from './database'
 import { countItems, deleteFiles } from './items'
 import { Pictures, type PictureOptions } from './pictures'
+import { isWithin } from './safe-files'
 import { Scanner, type ScanOptions } from './scanner'
 import { inspectSource } from './source-folder'
 import { Previews } from './video'
@@ -26,13 +27,16 @@ export class Project {
   readonly pictures: Pictures
   readonly previews: Previews
   readonly #scanner: Scanner
+  /** Where the thumbnails really are, as of when the project was opened. They are never written elsewhere. */
+  readonly #cache: string
   /** Sources whose files are being deleted. */
   readonly #removing = new Set<number>()
 
-  private constructor(path: string, db: Database.Database, options?: ProjectOptions) {
+  private constructor(path: string, cache: string, db: Database.Database, options?: ProjectOptions) {
     this.path = path
     this.db = db
-    this.pictures = new Pictures(db, join(path, THUMBNAILS), () => this.#scanner.isScanning(), options)
+    this.#cache = cache
+    this.pictures = new Pictures(db, cache, () => this.#scanner.isScanning(), options)
     this.previews = new Previews(options?.packagedResourcesPath)
     this.#scanner = new Scanner(db, options, this.pictures)
   }
@@ -45,7 +49,7 @@ export class Project {
       throw new Error(`${path} is not empty. Pick an empty folder for the new project.`)
     }
     await mkdir(join(path, THUMBNAILS))
-    return new Project(path, createDatabase(join(path, DATABASE)), options)
+    return new Project(path, await canonical(join(path, THUMBNAILS)), createDatabase(join(path, DATABASE)), options)
   }
 
   static async open(folder: string, options?: ProjectOptions): Promise<Project> {
@@ -56,15 +60,16 @@ export class Project {
       const database = await realpath(join(path, DATABASE))
       await checkDatabaseFiles(database)
       // Nothing may be written before this: the project, or what it links to, may have been moved into a source.
+      const cache = await canonical(join(path, THUMBNAILS))
       for (const source of await readCopy(database, readSources)) {
-        const conflict = await writeConflict(path, source.path)
+        const conflict = await writeConflict(path, cache, source.path)
         if (conflict) {
           throw new Error(`its source “${source.label}” ${conflict}, and Winnow never writes in a source. Move one of them`)
         }
       }
       // The cache may have been deleted to free up space.
-      await mkdir(join(path, THUMBNAILS), { recursive: true })
-      return new Project(path, openDatabase(database), options)
+      await mkdir(cache, { recursive: true })
+      return new Project(path, cache, openDatabase(database), options)
     } catch (error) {
       const reason = error instanceof Error ? error.message : String(error)
       throw new Error(`${path} could not be opened: ${reason}.`, { cause: error })
@@ -181,7 +186,10 @@ export class Project {
 
   /** A source can't be where Winnow writes. Nor can sources overlap: their shared files would be exported twice. */
   async #checkOverlap(path: string, ignoredId?: number): Promise<void> {
-    const conflict = await writeConflict(this.path, path)
+    // Where the cache is now matters too: that is what the project will write to when it is opened again.
+    const conflict =
+      (await writeConflict(this.path, this.#cache, path)) ??
+      (await writeConflict(this.path, await canonical(join(this.path, THUMBNAILS)), path))
     if (conflict) throw new Error(`${path} ${conflict}, so it can't be a source.`)
     const folder = await canonical(path)
     // Those being removed still have their path in the database, where there can't be two of one.
@@ -220,11 +228,10 @@ function readSources(db: Database.Database): SourceRow[] {
 
 /**
  * Says how a source is in the way of what Winnow writes: the project folder, the database and the thumbnail cache,
- * the last two of which may be links to elsewhere. Null if it isn't.
+ * the last two of which may be links to elsewhere. `cache` is where that cache really is. Null if it isn't in the way.
  */
-async function writeConflict(project: string, source: string): Promise<string | null> {
+async function writeConflict(project: string, cache: string, source: string): Promise<string | null> {
   const folder = await canonical(source)
-  const cache = await canonical(join(project, THUMBNAILS))
   if (isWithin(folder, cache)) return "is in this project's thumbnail cache"
   if (isWithin(await canonical(project), folder)) return "contains this project's own folder"
   if (isWithin(await canonical(join(project, DATABASE)), folder)) return "contains this project's database"
@@ -244,9 +251,4 @@ async function canonical(path: string): Promise<string> {
     const parent = dirname(path)
     return parent === path ? path : join(await canonical(parent), basename(path))
   }
-}
-
-function isWithin(path: string, folder: string): boolean {
-  const steps = relative(folder, path)
-  return steps !== '..' && !steps.startsWith(`..${sep}`) && !isAbsolute(steps)
 }

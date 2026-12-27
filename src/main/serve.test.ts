@@ -1,5 +1,16 @@
 import { execFile } from 'node:child_process'
-import { mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import {
+  linkSync,
+  mkdirSync,
+  mkdtempSync,
+  readdirSync,
+  readFileSync,
+  renameSync,
+  rmSync,
+  symlinkSync,
+  utimesSync,
+  writeFileSync,
+} from 'node:fs'
 import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
 import { promisify } from 'node:util'
@@ -37,10 +48,12 @@ async function serving(files: Record<string, string | Buffer>) {
   }
   project.scan(await project.addSource(join(root, 'source')))
   await vi.waitFor(async () => expect((await project.info()).sources[0]!.scan.state).toBe('finished'), 30_000)
-  const hash = project.db.prepare('SELECT hash FROM items JOIN files ON item_id = items.id WHERE path = ?').pluck()
   return (kind: MediaKind, path: string, init?: RequestInit) =>
-    serve(project, new Request(mediaUrl(kind, hash.get(path) as string), init))
+    serve(project, new Request(mediaUrl(kind, hashOf(path)), init))
 }
+
+const hashOf = (path: string) =>
+  project.db.prepare('SELECT hash FROM items JOIN files ON item_id = items.id WHERE path = ?').pluck().get(path) as string
 
 const bytesOf = async (response: Response) => Buffer.from(await response.arrayBuffer())
 const reasonOf = (response: Response) => decodeURIComponent(response.headers.get(REASON_HEADER) ?? '')
@@ -114,12 +127,21 @@ test('serves what the browser can show as it is, and makes a JPEG of the rest', 
     'live.jpg': (await heic('live', takenAt)).bytes,
     'scan.tif': tiff,
     'raw.NEF': rawStandIn('raw').bytes,
+    // sharp can't read it, but the browser can.
+    'old.bmp': 'BM, and then pixels',
+    'moving.gif': await sharp({ create: colors }).resize(30).gif().toBuffer(),
+    'web.webp': await sharp({ create: colors }).resize(30).webp().toBuffer(),
+    'new.avif': await sharp({ create: colors }).resize(30).avif().toBuffer(),
   }
   const get = await serving(files)
   for (const [name, type] of [
     ['photo.jpg', 'image/jpeg'],
     ['picture.png', 'image/png'],
     ['drawing.svg', 'image/svg+xml'],
+    ['old.bmp', 'image/bmp'],
+    ['moving.gif', 'image/gif'],
+    ['web.webp', 'image/webp'],
+    ['new.avif', 'image/avif'],
   ] as const) {
     const response = await get('media', name)
     expect(response.headers.get('content-type')).toBe(type)
@@ -139,6 +161,99 @@ test('serves what the browser can show as it is, and makes a JPEG of the rest', 
     expect(reasonOf(response)).toBe("Winnow can't show NEF files yet.")
     expect((await sharp(await bytesOf(response)).metadata()).format).toBe('svg')
   }
+})
+
+test.each([
+  ['thumb', 'media'],
+  ['media', 'thumb'],
+] as const)('shows a placeholder for a damaged photo, asked for as %s and then %s', SLOW, async (...kinds) => {
+  const photo = (await jpeg('damaged', takenAt)).bytes
+  const get = await serving({ 'start.jpg': photo.subarray(0, 50), 'cut.jpg': photo.subarray(0, photo.length - 200) })
+  for (const name of ['start.jpg', 'cut.jpg']) {
+    // Twice, because the second time it is known.
+    for (const kind of [...kinds, ...kinds]) {
+      const response = await get(kind, name)
+      expect([response.status, response.headers.get('content-type')], `${kind} ${name}`).toEqual([200, 'image/svg+xml'])
+      expect(reasonOf(response), `${kind} ${name}`).toMatch(/premature end/i)
+    }
+  }
+})
+
+test('serves a thumbnail only from a file that Winnow can have put in the cache, for an item that there is', SLOW, async () => {
+  const get = await serving({ 'photo.jpg': (await jpeg('photo', takenAt)).bytes })
+  const secret = join(root, 'secret.txt')
+  writeFileSync(secret, 'not a thumbnail')
+  const entry = (hash: string) => join(project.path, 'thumbs', hash.slice(0, 2), `${hash}.jpg`)
+  const unknown = 'da39a3ee5e6b4b0d3255bfef95601890afd80709'
+  mkdirSync(dirname(entry(unknown)), { recursive: true })
+  writeFileSync(entry(unknown), 'not a thumbnail')
+  expect((await serve(project, new Request(mediaUrl('thumb', unknown)))).status).toBe(404)
+
+  const file = entry(hashOf('photo.jpg'))
+  mkdirSync(dirname(file), { recursive: true })
+  const fakes: (() => void)[] = [
+    () => linkSync(secret, file),
+    () => writeFileSync(file, Buffer.alloc(2 * 1024 * 1024)),
+    () => mkdirSync(file),
+  ]
+  // Links to files need admin rights on Windows.
+  if (process.platform !== 'win32') fakes.push(() => symlinkSync(secret, file))
+  const logged = vi.spyOn(console, 'error').mockImplementation(() => {})
+  for (const [index, makeFake] of fakes.entries()) {
+    rmSync(file, { recursive: true, force: true })
+    makeFake()
+    const response = await get('thumb', 'photo.jpg')
+    expect(response.headers.get('content-type'), `${index}`).toBe('image/jpeg')
+    expect(await sharp(await bytesOf(response)).metadata(), `${index}`).toMatchObject({ width: 48, height: 32 })
+  }
+  // The folder, which a file can't replace.
+  expect(logged).toHaveBeenCalledOnce()
+  logged.mockRestore()
+  expect(readFileSync(secret, 'utf8')).toBe('not a thumbnail')
+})
+
+test('serves nothing from outside the source, even if a folder in it became a link', SLOW, async () => {
+  const padded = (bytes: Buffer) => Buffer.concat([bytes, Buffer.alloc(10_000 - bytes.length)])
+  const scannedFiles = {
+    'album/photo.jpg': padded((await jpeg('scanned', takenAt)).bytes),
+    'album/film.mp4': padded((await video('scanned', 'mp4', takenAt)).bytes),
+    // The same photo, which is not in the album.
+    'copied.png': (await png('copied')).bytes,
+    'album/copied.png': (await png('copied')).bytes,
+  }
+  const get = await serving(scannedFiles)
+  // Outside, with the same names, sizes and times.
+  const [album, outside] = [join(root, 'source/album'), join(root, 'outside')]
+  mkdirSync(outside)
+  writeFileSync(join(outside, 'photo.jpg'), padded((await jpeg('outside', takenAt)).bytes))
+  writeFileSync(join(outside, 'film.mp4'), padded((await video('outside', 'mp4', takenAt)).bytes))
+  writeFileSync(join(outside, 'copied.png'), scannedFiles['copied.png'])
+  const rows = project.db.prepare("SELECT path, modified_at AS at FROM files WHERE path LIKE 'album/%'").all()
+  for (const { path, at } of rows as { path: string; at: number }[]) {
+    const time = new Date(at)
+    utimesSync(join(outside, path.slice('album/'.length)), time, time)
+    utimesSync(join(root, 'source', path), time, time)
+  }
+  for (const name of ['album/photo.jpg', 'album/film.mp4'] as const) {
+    expect((await bytesOf(await get('media', name))).equals(scannedFiles[name]), name).toBe(true)
+  }
+
+  renameSync(album, join(root, 'moved'))
+  symlinkSync(outside, album, 'junction')
+  const gone = 'The file is not where it was when it was scanned.'
+  for (const [kind, name] of [
+    ['media', 'album/photo.jpg'],
+    ['thumb', 'album/photo.jpg'],
+    ['media', 'album/film.mp4'],
+    ['thumb', 'album/film.mp4'],
+    ['preview', 'album/film.mp4'],
+  ] as const) {
+    const response = await get(kind, name)
+    expect(reasonOf(response), `${kind} ${name}`).toBe(gone)
+    expect(response.headers.get('content-type'), `${kind} ${name}`).toMatch(/svg|plain/)
+  }
+  // The next copy will do.
+  expect((await bytesOf(await get('media', 'album/copied.png'))).equals(scannedFiles['copied.png'])).toBe(true)
 })
 
 test('makes a large picture once while it is looked at again and again', SLOW, async () => {

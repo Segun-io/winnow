@@ -1,6 +1,8 @@
-import { mkdtempSync, rmSync, writeFileSync } from 'node:fs'
+import { execFile } from 'node:child_process'
+import { mkdtempSync, rmSync, statSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
+import { promisify } from 'node:util'
 import sharp from 'sharp'
 import { afterAll, beforeAll, expect, test } from 'vitest'
 import {
@@ -14,7 +16,11 @@ import {
   tiledHeic,
   video,
 } from '../../scripts/fixtures/media.ts'
-import { makeLargePicture, makeThumbnail } from './render'
+import { findFfmpeg } from './ffmpeg'
+import { type ItemFile, openItemFile } from './item-files'
+import { readMediaFacts } from './media-facts'
+import { checkPicture, makeLargePicture, makeThumbnail } from './render'
+import { Previews } from './video'
 
 /** Each starts a thread or ffmpeg, and Windows runners in CI are sometimes 10 times slower than usual. */
 const SLOW = { timeout: 60_000 }
@@ -26,10 +32,11 @@ beforeAll(() => {
 })
 afterAll(() => rmSync(root, { recursive: true, force: true, maxRetries: 5 }))
 
-function write(name: string, content: Buffer | string): string {
-  const file = join(root, name)
-  writeFileSync(file, content)
-  return file
+function write(name: string, content: Buffer | string): ItemFile {
+  const path = join(root, name)
+  writeFileSync(path, content)
+  const { size, mtimeMs } = statSync(path)
+  return { root, path, size, modifiedAt: Math.floor(mtimeMs) }
 }
 
 /** Checks that it is a JPEG with the six colors of the fixtures' pictures where they belong, so whole and upright. */
@@ -141,6 +148,63 @@ test('says why a damaged file has no thumbnail, and goes on with the next', SLOW
   await expect(makeThumbnail(write('cut.heic', cut(tiled)), 'photo')).rejects.toThrow(/./)
   await expect(makeThumbnail(write('start.heic', tiled.bytes.subarray(0, 300)), 'photo')).rejects.toThrow('libheif')
   await expectPicture(await makeThumbnail(write('whole.heic', tiled.bytes), 'photo'), 'tiled', { width: 192, height: 128 })
+})
+
+test('finds the damage in a photo whose own thumbnail is fine', SLOW, async () => {
+  const photo = await large('photo', 960, 640).jpeg().toBuffer()
+  const thumbnail = await large('thumbnail', 300, 200).jpeg().toBuffer()
+  const whole = await withExifThumbnail(photo, thumbnail, 1)
+  await checkPicture(write('whole.jpg', whole))
+  const cut = write('cut.jpg', whole.subarray(0, whole.length - 200))
+  await makeThumbnail(cut, 'photo')
+  await expect(checkPicture(cut)).rejects.toThrow(/premature end/i)
+})
+
+test('reads no other files than the video itself, whatever it says', SLOW, async () => {
+  const clip = write('segment.mov', (await video('segment', 'mov', takenAt)).bytes)
+  const segment = join(root, 'segment.ts')
+  await promisify(execFile)(await findFfmpeg(), ['-loglevel', 'error', '-i', clip.path, '-c', 'copy', '-f', 'mpegts', segment])
+  const playlists = {
+    'hls.mp4': '#EXTM3U\n#EXT-X-VERSION:3\n#EXT-X-TARGETDURATION:1\n#EXTINF:0.5,\nsegment.ts\n#EXT-X-ENDLIST\n',
+    'concat.mp4': 'ffconcat version 1.0\nfile segment.mov\n',
+  }
+  const previews = new Previews()
+  for (const [name, playlist] of Object.entries(playlists)) {
+    const file = write(name, playlist)
+    await expect(makeThumbnail(file, 'video'), name).rejects.toThrow('ffmpeg: ')
+    await expect(openItemFile(file).then((handle) => previews.start(handle)), name).rejects.toThrow('ffmpeg: ')
+    expect(await readMediaFacts(file.path), name).toMatchObject({ width: null, height: null })
+  }
+  await expectPicture(await makeThumbnail(clip, 'video'), 'segment', { width: 48, height: 32 })
+})
+
+test('reads videos in all formats, under any name', SLOW, async () => {
+  const clip = write('clip.mov', (await video('formats', 'mov', takenAt)).bytes)
+  const mpeg2 = ['-c:v', 'mpeg2video', '-r', '25', '-q:v', '2']
+  const formats: Record<string, string[]> = {
+    avi: ['-c:v', 'mpeg4', '-q:v', '2'],
+    flv: ['-c', 'copy'],
+    matroska: ['-c', 'copy'],
+    mpeg: mpeg2,
+    mpeg2video: mpeg2,
+    vob: mpeg2,
+    // It has no other sizes than those of television.
+    mxf: [...mpeg2, '-s', '720x576'],
+    asf: ['-c:v', 'wmv2', '-q:v', '2'],
+  }
+  // The build for Linux, where Winnow is only developed, crashes on every file of this format.
+  if (process.platform !== 'linux') formats.mpegts = ['-c', 'copy']
+  const ffmpeg = await findFfmpeg()
+  await Promise.all(
+    Object.entries(formats).map(async ([format, args]) => {
+      const path = join(root, `${format}.mp4`)
+      await promisify(execFile)(ffmpeg, ['-loglevel', 'error', '-i', clip.path, ...args, '-f', format, path])
+      const { size, mtimeMs } = statSync(path)
+      const thumbnail = await makeThumbnail({ root, path, size, modifiedAt: Math.floor(mtimeMs) }, 'video')
+      expect((await sharp(thumbnail).metadata()).format, format).toBe('jpeg')
+      expect((await readMediaFacts(path)).width, format).toBe(format === 'mxf' ? 720 : 48)
+    }),
+  )
 })
 
 test('no damage to a HEIC does more than fail', { timeout: 120_000 }, async () => {

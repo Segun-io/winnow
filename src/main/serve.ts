@@ -1,7 +1,7 @@
-import { type FileHandle, open } from 'node:fs/promises'
+import type { FileHandle } from 'node:fs/promises'
 import { extname } from 'node:path'
 import { REASON_HEADER } from '../shared/api'
-import { findItem, isSame, type ItemFile } from './item-files'
+import { FileGone, findItem, type ItemFile, openItemFile } from './item-files'
 import { FORMAT_BYTES, pictureFormat } from './picture-format'
 import type { Picture } from './pictures'
 import type { Project } from './project'
@@ -39,9 +39,20 @@ async function serveMedia(project: Project, hash: string, request: Request): Pro
     // Chromium looks into the file, whatever this says.
     return fileResponse(found, 'video/mp4', request)
   }
-  const type = found && (await browserType(found))
-  if (type) return fileResponse(found, type, request)
-  await found?.handle.close()
+  if (found) {
+    let damage: string | null = null
+    try {
+      const type = await browserType(found)
+      // Its first bytes can be fine while the rest is damaged. Winnow can't decode BMP, so only the browser can tell.
+      if (type && type !== 'image/bmp') damage = await project.pictures.damage(hash)
+      if (type && damage === null) return await fileResponse(found, type, request)
+    } catch (error) {
+      await found.handle.close()
+      throw error
+    }
+    await found.handle.close()
+    if (damage !== null) return placeholder(damage)
+  }
   return pictureResponse(await project.pictures.large(hash))
 }
 
@@ -50,26 +61,22 @@ async function servePreview(project: Project, hash: string): Promise<Response> {
   if (item?.type !== 'video') return failed(404, 'There is no such video.')
   const found = await openFirst(item.files)
   if (!found) return failed(404, NOT_THERE)
-  await found.handle.close()
-  const stream = await project.previews.start(found.file.path)
+  const stream = await project.previews.start(found.handle)
   return new Response(stream, { headers: { ...HEADERS, 'content-type': 'video/mp4', 'cache-control': 'no-store' } })
 }
 
-const NOT_THERE = 'The file is not where it was when it was scanned.'
+const NOT_THERE = new FileGone().message
 
 interface OpenFile {
   file: ItemFile
   handle: FileHandle
 }
 
-/** The first one that can be opened and still is the file that was scanned. The caller has to close it. */
+/** The first one that still is the file that was scanned. The caller has to close it. */
 async function openFirst(files: ItemFile[]): Promise<OpenFile | null> {
   for (const file of files) {
-    const handle = await open(file.path).catch(() => null)
-    if (!handle) continue
-    const info = await handle.stat().catch(() => null)
-    if (info && isSame(file, info)) return { file, handle }
-    await handle.close()
+    const handle = await openItemFile(file).catch(() => null)
+    if (handle) return { file, handle }
   }
   return null
 }

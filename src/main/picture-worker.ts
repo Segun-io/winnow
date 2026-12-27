@@ -7,7 +7,8 @@ import { decodeHeic, heifMemory, sameShape } from './heif.ts'
 import { FORMAT_BYTES, pictureFormat } from './picture-format.ts'
 
 export interface PictureJob {
-  file: string
+  /** An open file, of which nothing was read yet. All threads of a process have the same ones. */
+  file: number
   /** The JPEG is no larger than this, nor than the picture. */
   longEdge: number
   /** Whether a thumbnail inside the file will do, if it is about as large. */

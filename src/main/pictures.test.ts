@@ -1,4 +1,14 @@
-import { mkdirSync, mkdtempSync, readdirSync, renameSync, rmSync, symlinkSync, truncateSync, writeFileSync } from 'node:fs'
+import {
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readdirSync,
+  renameSync,
+  rmSync,
+  symlinkSync,
+  truncateSync,
+  writeFileSync,
+} from 'node:fs'
 import { tmpdir } from 'node:os'
 import { basename, dirname, join } from 'node:path'
 import { setTimeout as delay } from 'node:timers/promises'
@@ -41,14 +51,14 @@ afterEach(() => {
 })
 
 const counting: typeof makeThumbnail = (file, ...rest) => {
-  made.push(basename(file))
+  made.push(basename(file.path))
   return makeThumbnail(file, ...rest)
 }
 
 /** Says at once what it is of. For tests that aren't about the pictures themselves. */
 const fake: typeof makeThumbnail = (file) => {
-  made.push(basename(file))
-  return Promise.resolve(Buffer.from(`thumbnail of ${basename(file)}`))
+  made.push(basename(file.path))
+  return Promise.resolve(Buffer.from(`thumbnail of ${basename(file.path)}`))
 }
 
 async function reopen(options: ProjectOptions = { makeThumbnail: counting }): Promise<void> {
@@ -162,14 +172,17 @@ const many = (count: number) =>
 test('what is on the screen comes first, in its order, then what was asked for last', SLOW, async () => {
   await addAndScan(folder('photos', many(100)))
   await reopen({ makeThumbnail: fake })
-  const wanted = ['0050.jpg', '0051.jpg'].map((path) => project.pictures.thumbnail(hashOf(path)))
-  project.pictures.setVisible(['0090.jpg', '0080.jpg', '0085.jpg'].map(hashOf))
+  const wanted = ['0050.jpg', '0051.jpg', '0052.jpg', '0053.jpg', '0054.jpg', '0055.jpg']
+  const visible = ['0090.jpg', '0080.jpg', '0085.jpg', '0070.jpg', '0095.jpg', '0075.jpg']
+  const pictures = wanted.map((path) => project.pictures.thumbnail(hashOf(path)))
+  project.pictures.setVisible(visible.map(hashOf))
   project.pictures.fill()
-  expect(await Promise.all(wanted)).toEqual(
-    ['0050.jpg', '0051.jpg'].map((name) => ({ jpeg: Buffer.from(`thumbnail of ${name}`) })),
-  )
+  expect(await Promise.all(pictures)).toEqual(wanted.map((name) => ({ jpeg: Buffer.from(`thumbnail of ${name}`) })))
   await until(() => expect(made).toHaveLength(100))
-  expect(made.slice(0, 5)).toEqual(['0090.jpg', '0080.jpg', '0085.jpg', '0051.jpg', '0050.jpg'])
+  // Three are started at once, and any of those can be the first to get to it.
+  for (const [index, name] of [...visible, ...wanted.toReversed()].entries()) {
+    expect(Math.abs(made.indexOf(name) - index), `${name} in ${made.slice(0, 12).join()}`).toBeLessThanOrEqual(2)
+  }
   expect(new Set(made).size).toBe(100)
 })
 
@@ -186,15 +199,19 @@ test('thumbnails deleted from the cache, or cut off by a crash, are made again w
   expect(cached()).toEqual([`${first}.jpg`])
 })
 
-test('deletes what a crash left half written in the cache', SLOW, async () => {
+/** As the app calls a thumbnail that it is still writing. */
+const temporaryName = (hash: string) => `${hash}.3f1c2b1e-8a57-4c0e-9d53-0c6d3c1f7a10.tmp`
+
+test('deletes what a crash left half written in the cache, and nothing else', SLOW, async () => {
   await addAndScan(folder('photos', many(1)))
   const hash = hashOf('0000.jpg')
   const shard = join(project.path, 'thumbs', hash.slice(0, 2))
   mkdirSync(shard)
-  writeFileSync(join(shard, `${hash}.half.tmp`), 'half')
+  writeFileSync(join(shard, temporaryName(hash)), 'half')
+  writeFileSync(join(shard, 'mine.tmp'), 'not made by Winnow')
   await reopen({ makeThumbnail: fake })
   expect(await project.pictures.thumbnail(hash)).toEqual({ jpeg: Buffer.from('thumbnail of 0000.jpg') })
-  expect(cached()).toEqual([`${hash}.jpg`])
+  expect(cached()).toEqual([`${hash}.jpg`, 'mine.tmp'])
 })
 
 test('never makes a thumbnail of a file that is not the one that was scanned', SLOW, async () => {
@@ -230,18 +247,58 @@ test('a drive that is disconnected while a file is read is not the fault of the 
   expect(errors()).toEqual({})
 })
 
-test('does not write through a link in the cache', SLOW, async () => {
+test('neither writes nor deletes through a link in the cache', SLOW, async () => {
   const photos = folder('photos', { 'a.jpg': 'one' })
   await addAndScan(photos)
+  for (const name of ['unrelated.tmp', temporaryName(hashOf('a.jpg'))]) writeFileSync(join(photos, name), 'yours')
   await reopen({ makeThumbnail: fake })
   const hash = hashOf('a.jpg')
   symlinkSync(photos, join(project.path, 'thumbs', hash.slice(0, 2)), 'junction')
   const before = snapshot(photos)
   const logged = vi.spyOn(console, 'error').mockImplementation(() => {})
+  project.pictures.fill()
   expect(await project.pictures.thumbnail(hash)).toEqual({ jpeg: Buffer.from('thumbnail of a.jpg') })
   expect(logged).toHaveBeenCalledOnce()
   logged.mockRestore()
   expect(snapshot(photos)).toEqual(before)
+})
+
+test('does not use a cache that became a link after the project was opened', SLOW, async () => {
+  const photos = folder('photos', { 'a.jpg': 'one', 'b.jpg': 'two' })
+  await addAndScan(photos)
+  const [a, b] = [hashOf('a.jpg'), hashOf('b.jpg')]
+  // What a thumbnail would be written to, and what would be deleted as a leftover.
+  for (const hash of [a, b]) {
+    mkdirSync(join(photos, hash.slice(0, 2)), { recursive: true })
+    writeFileSync(join(photos, hash.slice(0, 2), temporaryName(hash)), 'yours')
+  }
+  writeFileSync(join(photos, b.slice(0, 2), `${b}.jpg`), 'yours')
+  await reopen({ makeThumbnail: fake })
+  const cache = join(project.path, 'thumbs')
+  rmSync(cache, { recursive: true })
+  symlinkSync(photos, cache, 'junction')
+  const before = snapshot(photos)
+  const logged = vi.spyOn(console, 'error').mockImplementation(() => {})
+  project.pictures.fill()
+  expect(await project.pictures.thumbnail(a)).toEqual({ jpeg: Buffer.from('thumbnail of a.jpg') })
+  expect(await project.pictures.thumbnail(b)).toEqual({ jpeg: Buffer.from('thumbnail of b.jpg') })
+  expect(logged).toHaveBeenCalled()
+  logged.mockRestore()
+  expect(snapshot(photos)).toEqual(before)
+})
+
+test('uses a cache that was a link when the project was opened', SLOW, async () => {
+  await addAndScan(folder('photos', { 'a.jpg': 'one' }))
+  const hash = hashOf('a.jpg')
+  const cache = join(project.path, 'thumbs')
+  rmSync(cache, { recursive: true })
+  symlinkSync(folder('other drive', { 'keep.txt': '' }), cache, 'junction')
+  await reopen({ makeThumbnail: fake })
+  await project.pictures.thumbnail(hash)
+  expect(existsSync(join(root, 'other drive', hash.slice(0, 2), `${hash}.jpg`))).toBe(true)
+  await reopen({ makeThumbnail: fake })
+  expect(await project.pictures.thumbnail(hash)).toEqual({ jpeg: Buffer.from('thumbnail of a.jpg') })
+  expect(made).toEqual([])
 })
 
 test('makes few at a time, and only one in the background while a scan reads the disk', SLOW, async () => {

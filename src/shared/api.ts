@@ -97,7 +97,8 @@ export interface WinnowApi {
  *   as it is.
  * - `preview`: an H.264 version of a video, for one that can't be played as it is. It can't be seeked in.
  *
- * For a photo or thumbnail that can't be made, the answer is a placeholder image, with the reason in `REASON_HEADER`.
+ * For a photo or thumbnail that can't be made, or a photo that is damaged, the answer is a placeholder image, with the
+ * reason in `REASON_HEADER`. Only a damaged BMP is sent as it is, because Winnow can't decode those.
  */
 export function mediaUrl(kind: MediaKind, hash: string): string {
   return `${MEDIA_SCHEME}://${kind}/${hash}`

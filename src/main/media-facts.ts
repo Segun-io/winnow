@@ -1,11 +1,11 @@
-import { execFile } from 'node:child_process'
-import { access, readFile } from 'node:fs/promises'
+import { open, readFile } from 'node:fs/promises'
 import exifr from 'exifr'
 import sharp from 'sharp'
 import { hasContainerDate, readContainerDate } from './container-date'
 import { findFfmpeg } from './ffmpeg'
 import { isRaw, mediaType } from './media-types'
 import { isRealDate } from './real-date'
+import { FFMPEG_INPUT, runFfmpeg } from './run-ffmpeg'
 
 /** What a media file's own content says about it. Null is what it doesn't say, or what can't be read. */
 export interface MediaFacts {
@@ -81,16 +81,16 @@ export function parseExifDate(date: unknown, offset: unknown): number | null {
 
 async function videoSize(file: string, packagedResourcesPath?: string): Promise<Size> {
   const ffmpeg = await findFfmpeg(packagedResourcesPath)
-  const description = await new Promise<string>((resolve) => {
-    // Some video formats can point to others, on the network too. This lets ffmpeg read files only.
-    const args = ['-hide_banner', '-protocol_whitelist', 'file', '-i', file]
+  const input = await open(file)
+  try {
     // It always fails, for lack of an output, after describing the input.
-    execFile(ffmpeg, args, { timeout: 30_000 }, (_error, _stdout, stderr) => resolve(stderr))
-  })
-  const size = parseVideoSize(description)
-  // ffmpeg doesn't tell a file that is gone from one that is damaged.
-  if (size.width === null) await access(file)
-  return size
+    const { stderr } = await runFfmpeg(ffmpeg, ['-hide_banner', '-nostdin', ...FFMPEG_INPUT], input, 30_000)
+    return parseVideoSize(stderr)
+  } catch {
+    return UNKNOWN_SIZE
+  } finally {
+    await input.close()
+  }
 }
 
 /** Takes what ffmpeg prints about a file. */

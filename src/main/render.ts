@@ -2,6 +2,7 @@ import { once } from 'node:events'
 import { extname } from 'node:path'
 import { setTimeout as delay } from 'node:timers/promises'
 import { Worker } from 'node:worker_threads'
+import { type ItemFile, openItemFile } from './item-files'
 import type { MediaType } from './media-types'
 import type { PictureJob, PictureReply } from './picture-worker'
 import { videoFrame } from './video'
@@ -24,19 +25,42 @@ interface IdleWorker {
 
 const idle: IdleWorker[] = []
 
-/** A JPEG for the grid. Rejects if the file is damaged, or of a format that Winnow can't read. */
-export function makeThumbnail(file: string, type: MediaType, packagedResourcesPath?: string): Promise<Buffer> {
+/** The picture is too much for us to decode, which says nothing about whether it is damaged. */
+export class TooMuch extends Error {}
+
+/**
+ * A JPEG for the grid. Rejects if the file is damaged, or of a format that Winnow can't read, and with `FileGone` if it
+ * isn't the one that was scanned.
+ */
+export function makeThumbnail(file: ItemFile, type: MediaType, packagedResourcesPath?: string): Promise<Buffer> {
   if (type === 'video') return videoFrame(file, THUMBNAIL_EDGE, packagedResourcesPath)
-  return makeJpeg({ file, longEdge: THUMBNAIL_EDGE, acceptEmbedded: true })
+  return makeJpeg(file, { longEdge: THUMBNAIL_EDGE, acceptEmbedded: true })
 }
 
 /** A JPEG for viewing a photo of a format that the browser can't show. Rejects like `makeThumbnail`. */
-export function makeLargePicture(file: string): Promise<Buffer> {
-  return makeJpeg({ file, longEdge: LARGE_EDGE, acceptEmbedded: false })
+export function makeLargePicture(file: ItemFile): Promise<Buffer> {
+  return makeJpeg(file, { longEdge: LARGE_EDGE, acceptEmbedded: false })
 }
 
-/** Runs in a worker thread, one for each call that is waiting. */
-async function makeJpeg(job: PictureJob): Promise<Buffer> {
+/**
+ * Decodes all of a photo, not a thumbnail in it, and rejects like `makeThumbnail` if it can't. Small is faster: for a
+ * JPEG, most of the work is done at that size.
+ */
+export function checkPicture(file: ItemFile): Promise<Buffer> {
+  return makeJpeg(file, { longEdge: THUMBNAIL_EDGE, acceptEmbedded: false })
+}
+
+async function makeJpeg(file: ItemFile, options: Omit<PictureJob, 'file'>): Promise<Buffer> {
+  const handle = await openItemFile(file)
+  try {
+    return await runJob({ ...options, file: handle.fd })
+  } finally {
+    await handle.close()
+  }
+}
+
+/** In a worker thread, one for each call that is waiting. */
+async function runJob(job: PictureJob): Promise<Buffer> {
   const known = idle.pop()
   clearTimeout(known?.timer)
   const worker = known?.worker ?? startWorker()
@@ -48,12 +72,13 @@ async function makeJpeg(job: PictureJob): Promise<Buffer> {
   } catch (error) {
     await end(worker)
     const tookTooLong = error instanceof Error && error.name === 'AbortError'
-    throw tookTooLong ? new Error('Reading the picture took too long.', { cause: error }) : error
+    throw tookTooLong ? new TooMuch('Reading the picture took too long.', { cause: error }) : error
   }
   if ('error' in reply) {
     // A damaged file can leave libheif in any state.
     await end(worker)
-    throw new Error(reply.error)
+    // From sharp.
+    throw /^timeout|exceeds pixel limit/.test(reply.error) ? new TooMuch(reply.error) : new Error(reply.error)
   }
   if (reply.retire) await end(worker)
   else keep(worker)

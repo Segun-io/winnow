@@ -89,11 +89,11 @@ test('marks a source missing when its folder is renamed, until it is re-pointed'
   await addSource(app, join(exports.dir, 'icloud'))
   const row = source(app.page, 'icloud')
   await expect(row.getByText('Missing')).toBeHidden()
-  // Windows doesn't let a folder be renamed while a file in it is read.
   await expect(row).toContainText('Scanned')
 
   const moved = join(exports.dir, 'moved')
-  renameSync(join(exports.dir, 'icloud'), moved)
+  // Windows doesn't let a folder be renamed while a file in it is read, which the making of thumbnails still does.
+  await expect(() => renameSync(join(exports.dir, 'icloud'), moved)).toPass({ timeout: 20_000 })
   // What the window gets when the user comes back from Finder or Explorer.
   await app.page.evaluate(() => window.dispatchEvent(new Event('focus')))
   await expect(row.getByText('Missing')).toBeVisible()

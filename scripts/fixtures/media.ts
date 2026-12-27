@@ -79,7 +79,14 @@ export async function tiledHeic(seed: string, takenAt: Date): Promise<Media> {
 }
 
 const TILE = 64
-const X265 = ['-c:v', 'libx265', '-x265-params', 'pools=none:frame-threads=1:info=0:log-level=none']
+/**
+ * Without looking ahead, as cameras do it. With that, the Windows build of ffmpeg 6.1.1 corrupts its memory in about half
+ * of the runs with more than one frame, and is ended with exit code 0xC0000374 and not a word.
+ */
+const X265 = [
+  ...['-c:v', 'libx265'],
+  ...['-x265-params', 'pools=none:frame-threads=1:bframes=0:rc-lookahead=0:info=0:log-level=none'],
+]
 
 /** sharp can't write HEIC and ffmpeg can only encode the HEVC frame inside it, so the container is built in heic.ts. */
 async function hevcPicture(image: Sharp, width: number, height: number): Promise<HevcPicture> {
@@ -160,9 +167,12 @@ async function encode(image: Sharp, format: string, args: string[]): Promise<Buf
 
 function run(command: string, args: string[], stdin: Buffer): Promise<void> {
   return new Promise((resolve, reject) => {
-    const child = execFile(command, args, { timeout: 60_000 }, (error) => {
-      if (error) reject(new Error(`ffmpeg failed: ${error.message}`))
-      else resolve()
+    const child = execFile(command, args, { timeout: 60_000 }, (error, _stdout, stderr) => {
+      if (!error) return resolve()
+      // Windows says why it ended a program in the exit code, which is easier to look up as hexadecimal.
+      const code = typeof error.code === 'number' ? `0x${(error.code >>> 0).toString(16)}` : error.code
+      const why = `exit code ${code}, signal ${error.signal}, stderr: ${stderr.trim() || 'nothing'}`
+      reject(new Error(`ffmpeg failed: ${why}\n${args.join(' ')}`))
     })
     // ffmpeg can stop reading early. If that was a failure, its exit code reports it.
     child.stdin?.on('error', () => {})
