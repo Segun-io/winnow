@@ -565,6 +565,44 @@ test.each([
   expect({ items: items(), files: files() }).toEqual(before)
 })
 
+test('items get their date and group from their other source when a re-pointed scan fails', async () => {
+  const dir = folder('pair', { 'p.jpg': 'still', 'p.mov': 'moving' })
+  for (const name of ['p.jpg', 'p.mov']) utimesSync(join(dir, name), 1000, 1000)
+  const other = folder('apart', { 'x.jpg': 'still', 'y.mov': 'moving' })
+  for (const name of ['x.jpg', 'y.mov']) utimesSync(join(other, name), 2000, 2000)
+  const id = await addAndScan(dir)
+  await addAndScan(other)
+  const before = items()
+  const [still, moving] = [itemAt('x.jpg'), itemAt('y.mov')]
+  const hash = before.find((item) => item.id === still)!.hash
+  expect(before).toMatchObject([
+    { capturedAt: 1_000_000, group: hash },
+    { capturedAt: 1_000_000, group: hash },
+  ])
+
+  const alone = [still, moving].map((item) => expect.objectContaining({ id: item, capturedAt: 2_000_000, group: null }) as ItemRow)
+  await project.repointSource(id, folder('elsewhere', { '.DS_Store': '' }))
+  await rescan(id)
+  expect(await scanOf(id)).toMatchObject({ state: 'failed' })
+  expect(items()).toHaveLength(2)
+  expect(items()).toEqual(expect.arrayContaining(alone))
+  await reopen()
+  project.resumeScans()
+  await settled()
+  expect(await scanOf(id)).toMatchObject({ state: 'failed' })
+  expect(items()).toEqual(expect.arrayContaining(alone))
+
+  // Also when the folder isn't even there.
+  await project.repointSource(id, dir)
+  await rescan(id)
+  expect(items()).toEqual(before)
+  await project.repointSource(id, dir)
+  renameSync(dir, join(root, 'away'))
+  await rescan(id)
+  expect(await scanOf(id)).toMatchObject({ state: 'failed' })
+  expect(items()).toEqual(expect.arrayContaining(alone))
+})
+
 test('items come back with their drive after a scan of another one in its place', async () => {
   const dir = folder('drive', { 'a.jpg': 'one', 'b.jpg': 'two', 'b.mov': 'two moving' })
   const id = await addAndScan(dir)
@@ -691,7 +729,8 @@ async function addSharing(count: number): Promise<number[]> {
 
 /** Runs `action` and returns the most rows that were written without letting anything else run. */
 async function mostRowsAtOnce(action: () => Promise<void>): Promise<number> {
-  const total = project.db.prepare('SELECT total_changes()').pluck()
+  const { db } = project
+  const total = db.prepare('SELECT total_changes()').pluck()
   let before = total.get() as number
   let most = 0
   const look = () => {
@@ -703,31 +742,55 @@ async function mostRowsAtOnce(action: () => Promise<void>): Promise<number> {
   const looking = (async () => {
     while (!isDone) {
       await nextTurn()
+      // A test that times out is over, and its project closed, while the action still runs.
+      if (!db.open) return
       look()
     }
   })()
-  await action()
-  isDone = true
-  await looking
+  try {
+    await action()
+  } finally {
+    isDone = true
+    await looking
+  }
   return most
 }
 
-test('the app stays usable while a source that shares many items is re-pointed, scanned and removed', async () => {
+// Otherwise it would reject on its own, which fails the whole run and hides why.
+test('counting rows ends when the action fails or the project is closed', async () => {
+  await expect(mostRowsAtOnce(() => Promise.reject(new Error('failed')))).rejects.toThrow('failed')
+  const closing = mostRowsAtOnce(async () => {
+    project.close()
+    for (let turn = 0; turn < 3; turn++) await nextTurn()
+  })
+  await expect(closing).resolves.toBe(0)
+})
+
+/** The next two have enough rows to see that they are written in batches, which takes seconds on a slow computer. */
+const LARGE = { timeout: 60_000 }
+
+test('the app stays usable while a source that shares many items is re-pointed, scanned and removed', LARGE, async () => {
   const count = 20_000
   const [first, second] = await addSharing(count)
   const elsewhere = folder('elsewhere', { 'c.jpg': 'c' })
+  const prepare = vi.spyOn(project.db, 'prepare')
   expect(await mostRowsAtOnce(() => project.repointSource(first!, elsewhere))).toBeLessThan(10)
   expect(await mostRowsAtOnce(() => rescan(first!))).toBeLessThan(count / 4)
   expect(await scanOf(first!)).toMatchObject({ state: 'finished' })
   expect((await project.info()).items).toBe(count + 1)
   expect(await mostRowsAtOnce(() => project.removeSource(second!))).toBeLessThan(count / 4)
   expect((await project.info()).items).toBe(1)
+  // Compiling a statement takes longer than running it, so that is done once for each batch at most.
+  expect(prepare.mock.calls.length).toBeLessThan(count / 10)
 })
 
-test('a source is out of the project while it is being removed, and back if that is interrupted', async () => {
+test('a source is out of the project while it is being removed, and back if that is interrupted', LARGE, async () => {
   const [first, second] = await addSharing(20_000)
+  // The others are in the first one only, and most are still there after the first batch.
+  const shared = 1000
+  project.db.prepare('DELETE FROM files WHERE source_id = ? AND item_id > ?').run(second, shared)
   const removing = project.removeSource(first!)
-  expect((await project.info()).sources).toMatchObject([{ id: second }])
+  expect(await project.info()).toMatchObject({ sources: [{ id: second }], items: shared })
   expect(() => project.scan(first!)).toThrow('no longer in the project')
   await expect(project.addSource(join(root, 'one'))).rejects.toThrow('already is the source “one”')
   project.close()

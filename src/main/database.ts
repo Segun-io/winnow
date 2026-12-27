@@ -61,6 +61,7 @@ const MIGRATIONS = [
 
   -- The files as they are in the folders of today. After the user picked a folder, the rows from before say nothing about
   -- the files there. They stay until a scan has listed it, to tell a folder that lost its files from one that had none.
+  -- They lose their items at the start of that scan, and an item gets its date and group from the files it has left.
   CREATE VIEW current_files AS SELECT files.* FROM files
   JOIN sources ON sources.id = files.source_id AND sources.folder_version = files.folder_version`,
 ]

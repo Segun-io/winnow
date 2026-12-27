@@ -76,7 +76,7 @@ export class Project {
   async info(): Promise<ProjectInfo> {
     // All before the wait, during which the project can be closed.
     const sources = this.#sources().map((source) => ({ ...source, ...this.#scanner.status(source.id) }))
-    const items = countItems(this.db)
+    const items = countItems(this.db, this.#removing)
     return {
       path: this.path,
       name: projectName(this.path),

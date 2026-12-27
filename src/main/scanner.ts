@@ -5,7 +5,7 @@ import { setImmediate as nextTurn } from 'node:timers/promises'
 import type Database from 'better-sqlite3'
 import type { Scan, UnreadableFile } from '../shared/api'
 import { hashFile } from './hash-file'
-import { deleteFiles, refreshItems } from './items'
+import { deleteFiles, detachFiles, refreshItems } from './items'
 import { type MediaFacts, readMediaFacts } from './media-facts'
 import { type FileRole, fileRole, mediaType } from './media-types'
 import { walkFolder } from './source-folder'
@@ -173,6 +173,7 @@ class SourceScan {
 
   async run(): Promise<void> {
     try {
+      await this.#leaveFolderBefore()
       await this.#list()
       await this.#read()
     } catch (error) {
@@ -185,6 +186,22 @@ class SourceScan {
     }
     this.#controller.signal.throwIfAborted()
     this.#db.prepare('UPDATE sources SET scanned_at = ? WHERE id = ?').run(Date.now(), this.sourceId)
+  }
+
+  /**
+   * After the user picked a folder, takes the items from the files of the one before. Those that are in another source
+   * too get their date and group from there. It can't wait for the new folder to be listed, because that can fail.
+   */
+  async #leaveFolderBefore(): Promise<void> {
+    const next = this.#db.prepare(`
+      SELECT id, path, item_id AS itemId FROM files
+      WHERE source_id = ? AND path > ? AND folder_version <> ? AND item_id IS NOT NULL ORDER BY path LIMIT ?`)
+    for (let last: string | undefined = ''; last !== undefined; ) {
+      const files = next.all(this.sourceId, last, this.#folderVersion, ROWS_AT_ONCE) as FileRow[]
+      detachFiles(this.#db, files)
+      last = files.at(-1)?.path
+      await this.#letOthersRun()
+    }
   }
 
   /** Brings the `files` table in line with the folder. Media that is new or changed is left without an item. */
