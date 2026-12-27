@@ -1,0 +1,415 @@
+{
+  "machine": {
+    "platform": "darwin 27.0.0",
+    "cpu": "Apple M4",
+    "cores": 10,
+    "ramGb": 32,
+    "node": "v26.13.0",
+    "loadBefore": [
+      1.52880859375,
+      1.44482421875,
+      1.41455078125
+    ],
+    "sha1MemoryMbPerS": 3395,
+    "versions": "3.5.9",
+    "loadAfter": [
+      4.5166015625,
+      3.0869140625,
+      2.1220703125
+    ]
+  },
+  "results": [
+    {
+      "workers": 1,
+      "buffer": 1048576,
+      "mode": "stream",
+      "only": "all",
+      "files": 1600,
+      "gb": 9.04,
+      "cold": {
+        "mbPerS": 1498,
+        "filesPerS": 265,
+        "seconds": 6.03,
+        "allMbPerS": [
+          1488,
+          1520,
+          1498
+        ]
+      },
+      "warm": {
+        "mbPerS": 2535,
+        "filesPerS": 449,
+        "seconds": 3.57,
+        "allMbPerS": [
+          2461,
+          2535,
+          2536
+        ]
+      }
+    },
+    {
+      "workers": 2,
+      "buffer": 1048576,
+      "mode": "stream",
+      "only": "all",
+      "files": 1600,
+      "gb": 9.04,
+      "cold": {
+        "mbPerS": 2776,
+        "filesPerS": 491,
+        "seconds": 3.26,
+        "allMbPerS": [
+          2776,
+          2699,
+          2812
+        ]
+      },
+      "warm": {
+        "mbPerS": 4289,
+        "filesPerS": 759,
+        "seconds": 2.11,
+        "allMbPerS": [
+          4289,
+          4288,
+          4489
+        ]
+      }
+    },
+    {
+      "workers": 4,
+      "buffer": 1048576,
+      "mode": "stream",
+      "only": "all",
+      "files": 1600,
+      "gb": 9.04,
+      "cold": {
+        "mbPerS": 3429,
+        "filesPerS": 607,
+        "seconds": 2.64,
+        "allMbPerS": [
+          3349,
+          3429,
+          3461
+        ]
+      },
+      "warm": {
+        "mbPerS": 8142,
+        "filesPerS": 1441,
+        "seconds": 1.11,
+        "allMbPerS": [
+          7652,
+          8181,
+          8142
+        ]
+      }
+    },
+    {
+      "workers": 6,
+      "buffer": 1048576,
+      "mode": "stream",
+      "only": "all",
+      "files": 1600,
+      "gb": 9.04,
+      "cold": {
+        "mbPerS": 3441,
+        "filesPerS": 609,
+        "seconds": 2.63,
+        "allMbPerS": [
+          3284,
+          3441,
+          3471
+        ]
+      },
+      "warm": {
+        "mbPerS": 9648,
+        "filesPerS": 1708,
+        "seconds": 0.94,
+        "allMbPerS": [
+          9648,
+          10120,
+          9511
+        ]
+      }
+    },
+    {
+      "workers": 8,
+      "buffer": 1048576,
+      "mode": "stream",
+      "only": "all",
+      "files": 1600,
+      "gb": 9.04,
+      "cold": {
+        "mbPerS": 3492,
+        "filesPerS": 618,
+        "seconds": 2.59,
+        "allMbPerS": [
+          3492,
+          3493,
+          3473
+        ]
+      },
+      "warm": {
+        "mbPerS": 11477,
+        "filesPerS": 2031,
+        "seconds": 0.79,
+        "allMbPerS": [
+          11418,
+          11477,
+          11706
+        ]
+      }
+    },
+    {
+      "workers": 9,
+      "buffer": 1048576,
+      "mode": "stream",
+      "only": "all",
+      "files": 1600,
+      "gb": 9.04,
+      "cold": {
+        "mbPerS": 3483,
+        "filesPerS": 617,
+        "seconds": 2.6,
+        "allMbPerS": [
+          3483,
+          3483,
+          3486
+        ]
+      },
+      "warm": {
+        "mbPerS": 11987,
+        "filesPerS": 2122,
+        "seconds": 0.75,
+        "allMbPerS": [
+          11979,
+          11987,
+          12002
+        ]
+      }
+    },
+    {
+      "workers": 10,
+      "buffer": 1048576,
+      "mode": "stream",
+      "only": "all",
+      "files": 1600,
+      "gb": 9.04,
+      "cold": {
+        "mbPerS": 3487,
+        "filesPerS": 617,
+        "seconds": 2.59,
+        "allMbPerS": [
+          3497,
+          3487,
+          3482
+        ]
+      },
+      "warm": {
+        "mbPerS": 12350,
+        "filesPerS": 2186,
+        "seconds": 0.73,
+        "allMbPerS": [
+          12508,
+          12282,
+          12350
+        ]
+      }
+    },
+    {
+      "workers": 4,
+      "buffer": 65536,
+      "mode": "stream",
+      "only": "all",
+      "files": 1600,
+      "gb": 9.04,
+      "cold": {
+        "mbPerS": 3146,
+        "filesPerS": 557,
+        "seconds": 2.87,
+        "allMbPerS": [
+          3147,
+          3141,
+          3146
+        ]
+      },
+      "warm": {
+        "mbPerS": 6040,
+        "filesPerS": 1069,
+        "seconds": 1.5,
+        "allMbPerS": [
+          4982,
+          6042,
+          6040
+        ]
+      }
+    },
+    {
+      "workers": 4,
+      "buffer": 262144,
+      "mode": "stream",
+      "only": "all",
+      "files": 1600,
+      "gb": 9.04,
+      "cold": {
+        "mbPerS": 3348,
+        "filesPerS": 593,
+        "seconds": 2.7,
+        "allMbPerS": [
+          3196,
+          3348,
+          3361
+        ]
+      },
+      "warm": {
+        "mbPerS": 7652,
+        "filesPerS": 1355,
+        "seconds": 1.18,
+        "allMbPerS": [
+          7621,
+          7652,
+          7655
+        ]
+      }
+    },
+    {
+      "workers": 4,
+      "buffer": 4194304,
+      "mode": "stream",
+      "only": "all",
+      "files": 1600,
+      "gb": 9.04,
+      "cold": {
+        "mbPerS": 3495,
+        "filesPerS": 619,
+        "seconds": 2.59,
+        "allMbPerS": [
+          3495,
+          3495,
+          3493
+        ]
+      },
+      "warm": {
+        "mbPerS": 7878,
+        "filesPerS": 1395,
+        "seconds": 1.15,
+        "allMbPerS": [
+          7925,
+          7136,
+          7878
+        ]
+      }
+    },
+    {
+      "workers": 4,
+      "buffer": 65536,
+      "mode": "sync",
+      "only": "all",
+      "files": 1600,
+      "gb": 9.04,
+      "cold": {
+        "mbPerS": 3334,
+        "filesPerS": 590,
+        "seconds": 2.71,
+        "allMbPerS": [
+          3334,
+          3331,
+          3338
+        ]
+      },
+      "warm": {
+        "mbPerS": 9931,
+        "filesPerS": 1758,
+        "seconds": 0.91,
+        "allMbPerS": [
+          9896,
+          9931,
+          9941
+        ]
+      }
+    },
+    {
+      "workers": 4,
+      "buffer": 1048576,
+      "mode": "sync",
+      "only": "all",
+      "files": 1600,
+      "gb": 9.04,
+      "cold": {
+        "mbPerS": 3484,
+        "filesPerS": 617,
+        "seconds": 2.59,
+        "allMbPerS": [
+          3484,
+          3485,
+          3472
+        ]
+      },
+      "warm": {
+        "mbPerS": 10137,
+        "filesPerS": 1794,
+        "seconds": 0.89,
+        "allMbPerS": [
+          10067,
+          10137,
+          10182
+        ]
+      }
+    },
+    {
+      "workers": 4,
+      "buffer": 1048576,
+      "mode": "stream",
+      "only": "photo",
+      "files": 1472,
+      "gb": 3.92,
+      "cold": {
+        "mbPerS": 3352,
+        "filesPerS": 1257,
+        "seconds": 1.17,
+        "allMbPerS": [
+          3362,
+          3337,
+          3352
+        ]
+      },
+      "warm": {
+        "mbPerS": 7472,
+        "filesPerS": 2803,
+        "seconds": 0.53,
+        "allMbPerS": [
+          7472,
+          7462,
+          7500
+        ]
+      }
+    },
+    {
+      "workers": 4,
+      "buffer": 1048576,
+      "mode": "stream",
+      "only": "video",
+      "files": 128,
+      "gb": 5.12,
+      "cold": {
+        "mbPerS": 3490,
+        "filesPerS": 87,
+        "seconds": 1.47,
+        "allMbPerS": [
+          3437,
+          3490,
+          3494
+        ]
+      },
+      "warm": {
+        "mbPerS": 8646,
+        "filesPerS": 216,
+        "seconds": 0.59,
+        "allMbPerS": [
+          8657,
+          8646,
+          8513
+        ]
+      }
+    }
+  ]
+}
