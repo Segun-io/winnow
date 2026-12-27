@@ -67,12 +67,19 @@ days or weeks.
 - **Progress persists** after every decision. Check: e2e makes decisions, restarts the app, asserts they are there.
 - **Export** per source into an output folder: staged media at their original relative paths, plus every
   non-media file of the source (Takeout JSON sidecars and metadata.json, iCloud CSVs, XMP files) unchanged.
-  Hard-links when output and source share a drive, copies otherwise. Never touches the source. Also writes a
+  Hard-links when output and source share a drive, copies otherwise. Copies preserve each file's modification time
+  because immich-go uses it as a fallback on upload when it finds no capture date in metadata or the filename.
+  Never touches the source. Also writes a
   decisions manifest (CSV) and a text file with the immich-go command per source. Check: export test compares the
-  output tree against the expected file list; a test asserts source folders are byte-identical before and after.
+  output tree against the expected file list; a test asserts source folders are byte-identical before and after; a
+  test asserts copied files keep their modification times.
 - **The export imports correctly.** immich-go, run on each output folder, sees exactly the staged items with the
-  same dates and albums it reports for the full source. Check: CI downloads a pinned immich-go release and runs it
-  in a no-server mode (archive or dry run, settled in the spike) on full and curated fixtures, then compares.
+  same dates and albums it reports for the full source. Check: CI downloads a pinned immich-go release (v0.32.0)
+  and runs `immich-go archive`, which needs no server, on full and curated fixtures, then compares what it wrote for
+  each file, matched by content hash, including any dates `archive` reports. `archive` leaves out iCloud albums and
+  can omit the full capture date for files without a source JSON or CSV entry, though it can report a date parsed
+  from the filename. To cover the gaps, CI checks that the exported metadata files are byte-identical to the
+  source's and that exported media keep their modification times.
 - **Builds for macOS (Apple silicon) and Windows (x64)**, unsigned, from CI. Check: CI produces a DMG and an NSIS
   installer as artifacts and launches each packaged app in a smoke test.
 
@@ -128,8 +135,9 @@ Chosen by the user over the alternatives:
   (source, album name).
 - **Export copies all metadata files, filters only media.** Takeout JSON sidecars, `metadata.json`, iCloud CSVs and
   XMP files are small, so every one is copied. Export correctness then never depends on Winnow's own sidecar
-  matching being perfect; Winnow's matching only feeds dates and albums for display. (Spike confirms immich-go
-  ignores metadata for files that are absent.)
+  matching being perfect; Winnow's matching only feeds dates and albums for display. The spike
+  ([#5](https://github.com/Segun-io/winnow/issues/5)) confirmed on fixtures that immich-go ignores metadata whose
+  media is absent and gives the remaining files the same dates and albums.
 - **immich-go does the import.** Winnow writes folders in each format's native layout and the immich-go commands
   (`upload from-google-photos`, `upload from-icloud`, `upload from-folder`) to run on them. It does not call Immich.
 - **Decisions are made on items, not files.** Discarding an item drops all of its files from all sources' exports;
@@ -162,7 +170,9 @@ Chosen by the user over the alternatives:
 
 1. **immich-go on curated output.** Does each `from-*` mode accept a source with media removed but all metadata files
    present, without errors, keeping dates and albums? And which no-server mode (archive to folder, dry run) lets CI
-   check it? Spike: run it on a real sample before and after deleting some media.
+   check it? Settled on generated fixtures in [#5](https://github.com/Segun-io/winnow/issues/5): yes for all three
+   modes, and `immich-go archive` is the no-server mode. Real samples are checked in
+   [#33](https://github.com/Segun-io/winnow/issues/33).
 2. **HEIC thumbnails** on macOS and Windows: embedded EXIF thumbnail coverage on real iPhone HEICs, and the speed of
    the ffmpeg route. Target: the full 80,000-item library thumbnailed in under an hour in the background.
 3. **HEVC video in Electron.** Does Electron's Chromium play iPhone HEVC `.mov` files on macOS and Windows? Fallback:
