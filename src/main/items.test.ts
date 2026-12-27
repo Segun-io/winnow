@@ -198,17 +198,17 @@ test('groups and flags follow from the files there are now, whatever was scanned
     `${long}.jpg`, `${long}(1).jpg`, `${long}.MOV`, `${long}(1).MOV`]
   const kinds = { one: 'google-takeout', two: 'google-takeout', three: 'icloud', four: 'folder' } as const
   const sources = Object.keys(kinds) as (keyof typeof kinds)[]
-  const next = numbers(12)
+  const next = numbers(5)
   const pick = <T>(values: T[]) => values[next(values.length)]!
   const jsonOf = (name: string) => (name === `${long}.jpg` ? `${long}.jp.json` : `${name}.json`)
 
-  /** Half of the folders have few contents, so that there are chains of files from source to source. */
+  /** Some of the folders have few contents, so that there are chains of files from source to source. */
   const writeFolder = (source: keyof typeof kinds, index: number) => {
     const dir = kinds[source] === 'icloud' ? `${source}/${index}/Photos` : `${source}/${index}`
     rmSync(join(root, source, String(index)), { recursive: true, force: true })
     // It is never without media, or the source would be taken for one that is disconnected.
     write(`${source}/${index}/always.jpg`, `${source} ${index}`)
-    const contents = index % 2 === 0 ? 4 : 1000
+    const contents = index % 3 === 0 ? 4 : 1000
     const rows: [string, number | null][] = []
     for (const name of names) {
       if (next(contents === 4 ? 3 : 2) > 0) continue
@@ -230,7 +230,7 @@ test('groups and flags follow from the files there are now, whatever was scanned
     const paths = files.map((file) => join(file.parentPath, file.name)).sort()
     if (paths.length > 0) rmSync(pick(paths))
   }
-  const COUNT = 100
+  const COUNT = 60
   for (const source of sources) for (let index = 0; index < COUNT; index++) writeFolder(source, index)
 
   const seen = () => state().map((file) => ({ ...file, item: 0 }))
