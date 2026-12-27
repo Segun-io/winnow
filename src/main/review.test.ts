@@ -2,7 +2,7 @@ import { mkdirSync, mkdtempSync, renameSync, rmSync, writeFileSync } from 'node:
 import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
 import { afterEach, beforeEach, expect, test, vi } from 'vitest'
-import type { Decision, Folder, Place } from '../shared/api'
+import type { Decision, Folder, Place, SeenItem } from '../shared/api'
 import { Project } from './project'
 import { decide, undo } from './review'
 
@@ -58,7 +58,8 @@ function decisions(place: Place = ALL): Record<string, Decision> {
 }
 
 const hashOf = (name: string) => project.review(ALL).items.find((item) => item.name === name)!.hash
-const decideOn = (names: string[], decision: Decision) => decide(project.db, names.map(hashOf), decision)
+const seen = (name: string): SeenItem => project.review(ALL).items.find((item) => item.name === name)!
+const decideOn = (names: string[], decision: Decision) => decide(project.db, names.map(seen), decision)
 
 test('undo takes back one action at a time, also after a restart, and only what it changed', async () => {
   await addAndScan(folder('photos', { 'a.jpg': 'a', 'b.jpg': 'b', 'c.jpg': 'c' }))
@@ -84,9 +85,9 @@ test('undo takes back one action at a time, also after a restart, and only what 
 
 test('decides about all of the items or none', async () => {
   await addAndScan(folder('photos', { 'a.jpg': 'a' }))
-  const hashes = [hashOf('a.jpg'), 'f'.repeat(40)]
-  expect(() => decide(project.db, hashes, 'staged')).toThrow('no such item')
-  expect(() => decide(project.db, [hashes[0]!], 'other' as Decision)).toThrow('CHECK')
+  const item = seen('a.jpg')
+  expect(() => decide(project.db, [item, { ...item, hash: 'f'.repeat(40) }], 'staged')).toThrow('1 of the 2 selected items')
+  expect(() => decide(project.db, [item], 'other' as Decision)).toThrow('CHECK')
   expect(decisions()).toEqual({ 'a.jpg': 'unreviewed' })
   expect(undo(project.db)).toBeNull()
 })
@@ -142,6 +143,43 @@ test('a group is decided as one, with what joins it later', async () => {
   expect(all()).toEqual(['staged', 'staged'])
   decideOn(['a.jpg'], 'unreviewed')
   expect(all()).toEqual(['unreviewed', 'unreviewed'])
+})
+
+test('nothing is decided about items that a scan has grouped otherwise since the user saw them', async () => {
+  await addAndScan(folder('photos', { 'a.jpg': 'still', 'b.mp4': 'moving', 'c.jpg': 'other' }))
+  decideOn(['b.mp4'], 'staged')
+  const each = () => project.db.prepare('SELECT decision FROM items ORDER BY id').pluck().all()
+  const before = each()
+  const shown = [seen('a.jpg'), seen('c.jpg')]
+
+  // The one that was staged is now in the group of one that was selected.
+  const pair = await addAndScan(folder('pair', { 'live.jpg': 'still', 'live.mp4': 'moving' }))
+  expect(() => decide(project.db, shown, 'discarded')).toThrow('1 of the 2 selected items')
+  expect(each()).toEqual(before)
+  // Also if the group is as large as before, and decided the same.
+  const group = seen('a.jpg')
+  expect(group).toMatchObject({ groupSize: 2, decision: 'staged' })
+  await project.removeSource(pair)
+  await addAndScan(folder('another pair', { 'live.jpg': 'still', 'live.mp4': 'other video' }))
+  decideOn(['a.jpg'], 'staged')
+  expect(seen('a.jpg')).toMatchObject({ hash: group.hash, groupSize: 2, decision: 'staged' })
+  expect(() => decide(project.db, [group], 'discarded')).toThrow('the selected item changed')
+  expect(decisions()).toEqual({ 'a.jpg': 'staged', 'b.mp4': 'staged', 'c.jpg': 'unreviewed' })
+  // Only the action before them can be undone.
+  undo(project.db)
+  undo(project.db)
+  expect(undo(project.db)).toBeNull()
+
+  decideOn(['a.jpg', 'c.jpg'], 'discarded')
+  expect(decisions()).toEqual({ 'a.jpg': 'discarded', 'b.mp4': 'unreviewed', 'c.jpg': 'discarded' })
+})
+
+test('nothing is decided about items that were decided otherwise since the user saw them', async () => {
+  await addAndScan(folder('photos', { 'a.jpg': 'a', 'b.jpg': 'b' }))
+  const shown = [seen('a.jpg'), seen('b.jpg')]
+  decideOn(['b.jpg'], 'staged')
+  expect(() => decide(project.db, shown, 'discarded')).toThrow('1 of the 2 selected items')
+  expect(decisions()).toEqual({ 'a.jpg': 'unreviewed', 'b.jpg': 'staged' })
 })
 
 test('a group of items that were decided differently is unreviewed, until it is decided or they part', async () => {

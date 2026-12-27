@@ -4,14 +4,24 @@ import { mediaUrl, type ReviewItem } from '../../shared/api'
 
 /** By hash. */
 export interface Selection {
-  hashes: ReadonlySet<string>
+  /**
+   * With the `members` that each had when it was selected. If a scan changes those, it is no longer what the user
+   * selected, so it no longer is.
+   */
+  members: ReadonlyMap<string, string>
   /** The item that the keys go on from. */
   cursor: string | null
   /** Where a range starts. */
   anchor: string | null
 }
 
-export const NOTHING_SELECTED: Selection = { hashes: new Set(), cursor: null, anchor: null }
+export function selectionOf(items: ReviewItem[], cursor: string | null = null, anchor = cursor): Selection {
+  return { members: new Map(items.map(({ hash, members }) => [hash, members])), cursor, anchor }
+}
+
+export function isSelected({ hash, members }: ReviewItem, selection: Selection): boolean {
+  return selection.members.get(hash) === members
+}
 
 /** In pixels, like all sizes here. Thumbnails have 320, enough for a sharp picture on most screens. */
 const SMALLEST_TILE = 150
@@ -63,23 +73,25 @@ export function PhotoGrid({ items, selection, onSelect, onOpen }: Props) {
   const indexOf = (hash: string | null) => (hash === null ? -1 : items.findIndex((item) => item.hash === hash))
 
   /** From the anchor to this one. */
-  const selectRange = (index: number, others: Iterable<string> = []) => {
-    const { hash } = items[index]!
-    const anchor = Math.max(0, indexOf(selection.anchor))
-    const range = items.slice(Math.min(anchor, index), Math.max(anchor, index) + 1).map((item) => item.hash)
-    onSelect({ hashes: new Set([...others, ...range]), cursor: hash, anchor: items[anchor]!.hash })
+  const selectRange = (index: number, others: ReviewItem[] = []) => {
+    const known = indexOf(selection.anchor)
+    // If the anchor is gone, a range from the start would have much that the user didn't mean.
+    const anchor = known >= 0 ? known : selection.anchor === null ? 0 : index
+    const range = items.slice(Math.min(anchor, index), Math.max(anchor, index) + 1)
+    onSelect(selectionOf([...others, ...range], items[index]!.hash, items[anchor]!.hash))
   }
 
-  const select = ({ hash }: ReviewItem, event: MouseEvent) => {
+  const select = (item: ReviewItem, event: MouseEvent) => {
+    const { hash } = item
+    const selected = () => items.filter((item) => isSelected(item, selection))
     const isToggle = event.metaKey || event.ctrlKey
     if (event.shiftKey) {
-      selectRange(indexOf(hash), isToggle ? selection.hashes : [])
+      selectRange(indexOf(hash), isToggle ? selected() : [])
     } else if (isToggle) {
-      const hashes = new Set(selection.hashes)
-      if (!hashes.delete(hash)) hashes.add(hash)
-      onSelect({ hashes, cursor: hash, anchor: hash })
+      const others = selected().filter((other) => other.hash !== hash)
+      onSelect(selectionOf(isSelected(item, selection) ? others : [...others, item], hash))
     } else {
-      onSelect({ hashes: new Set([hash]), cursor: hash, anchor: hash })
+      onSelect(selectionOf([item], hash))
     }
   }
 
@@ -106,9 +118,9 @@ export function PhotoGrid({ items, selection, onSelect, onOpen }: Props) {
     if (target === undefined) return
     event.preventDefault()
     const index = cursor < 0 && event.key !== 'End' ? 0 : Math.min(items.length - 1, Math.max(0, target))
-    const { hash } = items[index]!
+    const item = items[index]!
     if (event.shiftKey) selectRange(index)
-    else onSelect({ hashes: new Set([hash]), cursor: hash, anchor: hash })
+    else onSelect(selectionOf([item], item.hash))
     virtualizer.scrollToIndex(Math.floor(index / columns))
   }
 
@@ -133,7 +145,7 @@ export function PhotoGrid({ items, selection, onSelect, onOpen }: Props) {
                   item={item}
                   position={index * columns + column + 1}
                   total={items.length}
-                  isSelected={selection.hashes.has(item.hash)}
+                  isSelected={isSelected(item, selection)}
                   isCursor={selection.cursor === item.hash}
                   isLoading={isLoading}
                   onClick={select}

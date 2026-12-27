@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import type { Counts, Decision, Library, Place, ProjectInfo, Review, ReviewItem } from '../../shared/api'
 import { FolderTree } from './FolderTree'
-import { NOTHING_SELECTED, PhotoGrid, type Selection } from './PhotoGrid'
+import { isSelected, PhotoGrid, type Selection, selectionOf } from './PhotoGrid'
 import { Preview } from './Preview'
 import { isScanning } from './SourcesScreen'
 
@@ -42,12 +42,18 @@ export function ReviewScreen({ project, state, onChange, onError, onShowSources 
   const { place, filter } = state
   const [library, setLibrary] = useState<Library>()
   const [loaded, setLoaded] = useState<{ place: Place; review: Review }>()
-  const [selection, setSelection] = useState<Selection>(NOTHING_SELECTED)
+  const [selection, setSelection] = useState<Selection>(() => selectionOf([]))
   const [previewed, setPreviewed] = useState<ReviewItem>()
   const [message, setMessage] = useState('')
+  /** Goes up to ask again for what is shown, wherever the user is by then. */
+  const [version, setVersion] = useState(0)
   /** Goes up with every decision: an answer from before one is out of date. */
   const decisions = useRef(0)
   const lastRefresh = useRef(0)
+  /** The last decision or undo, as long as it isn't done. Resolves to whether it worked. */
+  const pending = useRef<Promise<boolean>>(null)
+  /** What an undo was about, by hash, to be selected once it is shown again. Null if the user went on since. */
+  const undone = useRef<Set<string>>(null)
 
   const refresh = useCallback(async () => {
     const id = ++lastRefresh.current
@@ -59,6 +65,11 @@ export function ReviewScreen({ project, state, onChange, onError, onShowSources 
         if (before !== decisions.current) continue
         setLibrary(library)
         setLoaded({ place, review })
+        if (undone.current?.size) {
+          const items = review.items.filter(({ hash }) => undone.current!.has(hash))
+          undone.current = null
+          setSelection(selectionOf(items, items[0]?.hash))
+        }
         return
       }
     } catch (reason) {
@@ -81,69 +92,100 @@ export function ReviewScreen({ project, state, onChange, onError, onShowSources 
       isOver = true
       clearTimeout(timer)
     }
-  }, [refresh, scanning])
+  }, [refresh, scanning, version])
 
   const review = loaded?.place === place ? loaded.review : undefined
   const items = useMemo(
     () => review?.items.filter(({ decision }) => filter === 'all' || decision === filter) ?? [],
     [review, filter],
   )
-  // Only what is shown is ever decided about.
-  const selected = useMemo(() => items.filter(({ hash }) => selection.hashes.has(hash)), [items, selection])
+  // Only what is shown is ever decided about, and only as it was when it was selected.
+  const selected = useMemo(() => items.filter((item) => isSelected(item, selection)), [items, selection])
+  // What is gone must not be selected when it comes back, for a reason that the user may not know.
+  if (review && selected.length < selection.members.size) {
+    setSelection(selectionOf(selected, selection.cursor, selection.anchor))
+  }
   const counts = useMemo(() => countItems(review?.items ?? []), [review])
 
+  const select = (selection: Selection) => {
+    undone.current = null
+    setSelection(selection)
+  }
+
   const show = (changes: Partial<ReviewState>) => {
-    setSelection(NOTHING_SELECTED)
+    select(selectionOf([]))
     setMessage('')
     onChange({ ...state, ...changes })
   }
 
+  /**
+   * Carries out a decision or an undo after those before it. With `afterFailure` false, it is dropped if the one that
+   * was pending when the user asked for this one fails.
+   */
+  const act = async (action: () => Promise<void>, { afterFailure }: { afterFailure: boolean }) => {
+    const previous = pending.current
+    const run = async () => {
+      if ((await previous) === false && !afterFailure) return false
+      decisions.current += 1
+      onError(undefined)
+      try {
+        await action()
+        return true
+      } catch (reason) {
+        onError(reason)
+        // Most likely, what is shown is out of date.
+        setVersion((version) => version + 1)
+        return false
+      }
+    }
+    const current = (pending.current = run())
+    await current
+    if (pending.current === current) pending.current = null
+  }
+
   const decide = async (decision: Decision) => {
     if (selected.length === 0) return
+    undone.current = null
+    const seen = selected.map(({ hash, members, decision }) => ({ hash, members, decision }))
     const hashes = new Set(selected.map(({ hash }) => hash))
-    decisions.current += 1
-    onError(undefined)
-    try {
-      await window.winnow.decide([...hashes], decision)
-    } catch (reason) {
-      onError(reason)
-      return
-    }
-    decisions.current += 1
-    setLoaded((current) => current && { ...current, review: withDecision(current.review, hashes, decision) })
-    const { done } = ACTIONS.find((action) => action.decision === decision)!
-    setMessage(`${numberOf(selected.length)} ${done}.`)
-    if (filter === 'all' || filter === decision) return
-    // They are no longer shown. Someone going through them one by one goes on with the next.
-    const last = items.lastIndexOf(selected.at(-1)!)
-    const isLeft = ({ hash }: ReviewItem) => !hashes.has(hash)
-    const next = items.slice(last + 1).find(isLeft) ?? items.slice(0, last).findLast(isLeft)
-    setSelection((current) => {
-      // The user has selected something else meanwhile.
-      if (current !== selection) return current
-      if (!next) return NOTHING_SELECTED
-      return { hashes: new Set(selected.length === 1 ? [next.hash] : []), cursor: next.hash, anchor: next.hash }
-    })
+    await act(
+      async () => {
+        await window.winnow.decide(seen, decision)
+        setLoaded((current) => current && { ...current, review: withDecision(current.review, hashes, decision) })
+        const { done } = ACTIONS.find((action) => action.decision === decision)!
+        setMessage(`${numberOf(selected.length)} ${done}.`)
+        if (filter === 'all' || filter === decision) return
+        // They are no longer shown. Someone going through them one by one goes on with the next.
+        const last = items.lastIndexOf(selected.at(-1)!)
+        const isLeft = ({ hash }: ReviewItem) => !hashes.has(hash)
+        const next = items.slice(last + 1).find(isLeft) ?? items.slice(0, last).findLast(isLeft)
+        setSelection((current) => {
+          // The user has selected something else meanwhile.
+          if (current !== selection) return current
+          return selectionOf(next && selected.length === 1 ? [next] : [], next?.hash)
+        })
+      },
+      { afterFailure: true },
+    )
   }
 
   const undo = async () => {
-    decisions.current += 1
-    onError(undefined)
-    try {
-      const undone = await window.winnow.undo()
-      if (undone) {
-        const { decision, hashes } = undone
-        const [first = null] = hashes
-        const { undone: name } = ACTIONS.find((action) => action.decision === decision)!
-        setMessage(`Undid ${name} ${numberOf(hashes.length)}.`)
-        setSelection({ hashes: new Set(hashes), cursor: first, anchor: first })
-      } else {
-        setMessage('There is nothing to undo.')
-      }
-    } catch (reason) {
-      onError(reason)
-    }
-    await refresh()
+    const hashes = (undone.current = new Set<string>())
+    // It is meant for the decision just made. If nothing was decided, it would take back an earlier one.
+    await act(
+      async () => {
+        const result = await window.winnow.undo()
+        if (!result) {
+          setMessage('There is nothing to undo.')
+          return
+        }
+        for (const hash of result.hashes) hashes.add(hash)
+        const { undone: name } = ACTIONS.find(({ decision }) => decision === result.decision)!
+        setMessage(`Undid ${name} ${numberOf(hashes.size)}.`)
+        setVersion((version) => version + 1)
+      },
+      { afterFailure: false },
+    )
   }
 
   useEffect(() => {
@@ -156,9 +198,9 @@ export function ReviewScreen({ project, state, onChange, onError, onShowSources 
         event.preventDefault()
         if (event.repeat) return
         if (key === 'z') void undo()
-        else setSelection(({ cursor, anchor }) => ({ hashes: new Set(items.map(({ hash }) => hash)), cursor, anchor }))
+        else select(selectionOf(items, selection.cursor, selection.anchor))
       } else if (key === 'escape') {
-        setSelection(NOTHING_SELECTED)
+        select(selectionOf([]))
       } else if (action && !event.repeat) {
         // Held down, it would go through one item after the other.
         void decide(action.decision)
@@ -207,7 +249,7 @@ export function ReviewScreen({ project, state, onChange, onError, onShowSources 
             key={JSON.stringify([place, filter])}
             items={items}
             selection={selection}
-            onSelect={setSelection}
+            onSelect={select}
             onOpen={setPreviewed}
           />
         ) : (

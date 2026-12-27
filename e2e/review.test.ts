@@ -174,7 +174,93 @@ test('a double click or Space opens a photo or video large', async ({ launch, ex
   await expect(selected(page)).not.toHaveAttribute('title', 'clip.mp4')
 })
 
-/** Puts photos into the database of a closed project, as if they had been scanned. Some have a thumbnail. */
+test('what a scan has grouped otherwise is not decided about, and no longer selected', async ({ launch }, testInfo) => {
+  const photos = testInfo.outputPath('photos')
+  mkdirSync(photos)
+  for (const name of ['a.jpg', 'b.mp4', 'c.jpg']) writeFileSync(join(photos, name), name)
+  const app = await launch()
+  const project = testInfo.outputPath('project')
+  await review(app, project, testInfo.outputDir, ['photos'])
+  const { page } = app
+  const tile = (name: string) => items(page).and(page.getByTitle(name, { exact: true }))
+  await tile('b.mp4').click()
+  await page.keyboard.press('s')
+  await expectCounts(page, { Unreviewed: 2, Staged: 1 })
+  await tile('a.jpg').click()
+  await tile('c.jpg').click({ modifiers: ['ControlOrMeta'] })
+
+  // As a scan would, if it found the two next to each other in another source. The window doesn't know yet.
+  const db = new DatabaseSync(join(project, 'winnow.db'))
+  const idOf = '(SELECT item_id FROM files WHERE path = ?)'
+  db.prepare(`UPDATE items SET group_id = ${idOf} WHERE id IN (${idOf}, ${idOf})`).run('a.jpg', 'a.jpg', 'b.mp4')
+  const decided = () =>
+    db.prepare('SELECT path, decision FROM files JOIN items ON items.id = item_id ORDER BY path').all().map((row) => ({ ...row }))
+
+  // An undo that was meant for it doesn't take back the staging instead.
+  const release = await app.hold('review:decide')
+  await page.keyboard.press('d')
+  await page.keyboard.press('ControlOrMeta+z')
+  await release()
+  await expect(page.getByRole('alert')).toContainText('Nothing was decided, because 1 of the 2 selected items changed.')
+  await expect(tile('a.jpg')).toHaveAccessibleName('a.jpg, group of 2, staged')
+  expect(await namesOf(selected(page))).toEqual(['c.jpg'])
+  expect(decided()).toEqual([
+    { path: 'a.jpg', decision: 'unreviewed' },
+    { path: 'b.mp4', decision: 'staged' },
+    { path: 'c.jpg', decision: 'unreviewed' },
+  ])
+
+  await page.keyboard.press('d')
+  await expectCounts(page, { All: 2, Staged: 1, Discarded: 1 })
+  await expect(page.getByRole('alert')).toBeHidden()
+  expect(decided()).toEqual([
+    { path: 'a.jpg', decision: 'unreviewed' },
+    { path: 'b.mp4', decision: 'staged' },
+    { path: 'c.jpg', decision: 'discarded' },
+  ])
+  db.close()
+})
+
+test('what the user selects or opens while an undo is pending stays', async ({ launch, exports }, testInfo) => {
+  const app = await launch()
+  await review(app, testInfo.outputPath('project'), exports.dir, ['icloud', 'folder'])
+  const { page } = app
+  const total = await items(page).count()
+  const all = await namesOf(items(page))
+  const status = page.getByRole('status')
+  const stageAll = async () => {
+    await page.keyboard.press('ControlOrMeta+a')
+    await page.keyboard.press('s')
+    await expectCounts(page, { Staged: total })
+  }
+
+  await stageAll()
+  await page.keyboard.press('Escape')
+  let release = await app.hold('review:undo')
+  await page.keyboard.press('ControlOrMeta+z')
+  await items(page).nth(4).click()
+  await release()
+  await expect(status).toHaveText(`Undid staging ${total} items.`)
+  await expectCounts(page, { Unreviewed: total, Staged: 0 })
+  expect(await namesOf(selected(page))).toEqual([all[4]])
+  await page.keyboard.press('d')
+  await expectCounts(page, { Unreviewed: total - 1, Discarded: 1 })
+  await page.keyboard.press('ControlOrMeta+z')
+  await expectCounts(page, { Unreviewed: total })
+
+  // Another folder is shown, with nothing selected in it.
+  await stageAll()
+  release = await app.hold('review:undo')
+  await page.keyboard.press('ControlOrMeta+z')
+  await openFolder(page, 'Weekend')
+  await release()
+  await expect(status).toHaveText(`Undid staging ${total} items.`)
+  await expect(items(page).first()).toHaveAccessibleName(/unreviewed$/)
+  await expectCounts(page, { All: await items(page).count(), Staged: 0 })
+  await expect(selected(page)).toHaveCount(0)
+})
+
+/** Puts photos into the database of a closed project, as if they had been scanned. The first 1,000 have a thumbnail, and some others. */
 async function addItems(project: string, count: number): Promise<void> {
   const db = new DatabaseSync(join(project, 'winnow.db'))
   const addItem = db.prepare("INSERT INTO items (hash, type, width, height, captured_at) VALUES (?, 'photo', 4032, 3024, ?)")
@@ -191,7 +277,7 @@ async function addItems(project: string, count: number): Promise<void> {
 
   const noise = { type: 'gaussian', mean: 128, sigma: 40 } as const
   const jpeg = await sharp({ create: { width: 320, height: 240, channels: 3, background: 'gray', noise } }).jpeg().toBuffer()
-  for (const hash of hashes.filter((_, number) => number % 20 === 0)) {
+  for (const hash of hashes.filter((_, number) => number < 1000 || number % 20 === 0)) {
     mkdirSync(join(project, 'thumbs', hash.slice(0, 2)), { recursive: true })
     writeFileSync(join(project, 'thumbs', hash.slice(0, 2), `${hash}.jpg`), jpeg)
   }
@@ -214,32 +300,45 @@ test('80,000 items scroll from top to bottom without a task of over 100 ms', asy
   const { page } = app
   await page.getByRole('button', { name: 'Review' }).click()
   await expect(page.getByRole('option', { name: 'IMG_00000.jpg' })).toBeVisible({ timeout: 30_000 })
-  const { tasks, rowsSeen } = await page.getByRole('listbox').evaluate(async (grid) => {
+  const { tasks, rowsSeen, picturesSeen } = await page.getByRole('listbox').evaluate(async (grid) => {
     const tasks: number[] = []
     const observer = new PerformanceObserver((list) => tasks.push(...list.getEntries().map(({ duration }) => duration)))
     observer.observe({ type: 'longtask' })
     const frame = () => new Promise(requestAnimationFrame)
+    const isInView = (element: Element) => {
+      const { top, bottom } = grid.getBoundingClientRect()
+      const box = element.getBoundingClientRect()
+      return box.top < bottom && box.bottom > top
+    }
+
+    // Slow enough for the thumbnails to be loaded on the way.
+    let picturesSeen = 0
+    for (let step = 1; step <= 300; step++) {
+      grid.scrollTop = step * 25
+      await frame()
+      // Those that stand in for a missing one have another size.
+      const isShown = [...grid.querySelectorAll('img')].some((image) => image.naturalWidth === 320 && isInView(image))
+      if (isShown) picturesSeen += 1
+    }
+
     let rowsSeen = 0
     const frames = 600
     for (let step = 1; step <= frames; step++) {
       grid.scrollTop = ((grid.scrollHeight - grid.clientHeight) * step) / frames
       await frame()
       // A frame that shows nothing would be quick too.
-      const { top, bottom } = grid.getBoundingClientRect()
-      const isShown = [...grid.querySelectorAll('[role=option]')].some((tile) => {
-        const box = tile.getBoundingClientRect()
-        return box.top < bottom && box.bottom > top
-      })
-      if (isShown) rowsSeen += 1
+      if ([...grid.querySelectorAll('[role=option]')].some(isInView)) rowsSeen += 1
     }
     // Long tasks are reported a little later.
     await new Promise((resolve) => setTimeout(resolve, 500))
     tasks.push(...observer.takeRecords().map(({ duration }) => duration))
     observer.disconnect()
-    return { tasks, rowsSeen }
+    return { tasks, rowsSeen, picturesSeen }
   })
   testInfo.annotations.push({ type: 'long tasks', description: JSON.stringify(tasks) })
   expect(rowsSeen).toBe(600)
+  // Not all: a slow machine shows them a little later.
+  expect(picturesSeen).toBeGreaterThan(150)
   await expect(page.getByRole('option', { name: 'IMG_79999.jpg' })).toBeVisible()
   expect(tasks.filter((duration) => duration > 100)).toEqual([])
 })

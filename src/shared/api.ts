@@ -56,7 +56,7 @@ export type Decision = 'unreviewed' | 'staged' | 'discarded'
  * Live Photo. It goes by its main item.
  */
 export interface ReviewItem {
-  /** Of the main item. For `mediaUrl`, `setVisibleItems` and `decide`. */
+  /** Of the main item. For `mediaUrl` and `setVisibleItems`. */
   hash: string
   /** The name of one of its files, from the folder or album that was asked for. */
   name: string
@@ -66,7 +66,12 @@ export interface ReviewItem {
   decision: Decision
   /** How many items are in the group. 1 if it isn't one. */
   groupSize: number
+  /** Says which items those are, itself included. A scan can change that, and then this is another string. */
+  members: string
 }
+
+/** An item as the user saw it when they decided about it. */
+export type SeenItem = Pick<ReviewItem, 'hash' | 'members' | 'decision'>
 
 /** What can be looked at. An item is in every folder and album that has one of its files. */
 export type Place =
@@ -150,8 +155,11 @@ export interface WinnowApi {
 
   getLibrary(): Promise<Library>
   getReview(place: Place): Promise<Review>
-  /** Decides about these items and all others in their groups, as one action. It is on the disk when this resolves. */
-  decide(hashes: string[], decision: Decision): Promise<void>
+  /**
+   * Decides about these items and all others in their groups, as one action. It is on the disk when this resolves.
+   * Rejects, and decides nothing, if one of them now has other members or another decision than the user saw.
+   */
+  decide(items: SeenItem[], decision: Decision): Promise<void>
   /** Takes back the last action, also one from before a restart. Null if there is none left. */
   undo(): Promise<Undone | null>
 }

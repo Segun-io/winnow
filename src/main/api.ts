@@ -1,5 +1,5 @@
 import { dirname } from 'node:path'
-import type { Decision, Diagnostic, Library, Place, Review, Undone, WinnowApi } from '../shared/api'
+import type { Decision, Diagnostic, Library, Place, Review, SeenItem, Undone, WinnowApi } from '../shared/api'
 import { Project, type ProjectOptions } from './project'
 import type { RecentProjects } from './recent-projects'
 import { decide, undo } from './review'
@@ -131,8 +131,8 @@ export class Api implements WinnowApi {
   }
 
   // eslint-disable-next-line @typescript-eslint/require-await
-  async decide(hashes: string[], decision: Decision): Promise<void> {
-    decide(this.#current().db, hashes, decision)
+  async decide(items: SeenItem[], decision: Decision): Promise<void> {
+    decide(this.#current().db, items, decision)
   }
 
   // eslint-disable-next-line @typescript-eslint/require-await

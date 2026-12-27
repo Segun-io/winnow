@@ -1,10 +1,15 @@
 import { posix } from 'node:path'
 import type Database from 'better-sqlite3'
-import type { Counts, Decision, Folder, Library, Place, Review, ReviewItem, Undone } from '../shared/api'
+import type { Counts, Decision, Folder, Library, Place, Review, ReviewItem, SeenItem, Undone } from '../shared/api'
 
 /** The files that count, given a JSON array of the sources that don't: those being removed. */
 const FILES = `
   current_files JOIN item_decisions USING (item_id) WHERE source_id NOT IN (SELECT value FROM json_each(@ignored))`
+
+/** `ReviewItem.members` of the row `main` of `items`. Items are never deleted, so an id always means the same one. */
+const MEMBERS = `
+  CASE WHEN main.group_id IS NULL THEN CAST(main.id AS TEXT)
+  ELSE (SELECT group_concat(id, ',' ORDER BY id) FROM items WHERE group_id = main.group_id) END`
 
 export function readReview(db: Database.Database, place: Place, ignoredSources: Iterable<number>): Review {
   const ignored = JSON.stringify([...ignoredSources])
@@ -16,7 +21,8 @@ export function readReview(db: Database.Database, place: Place, ignoredSources: 
         SELECT main_id, decision, coalesce(min(path) FILTER (WHERE item_id = main_id), min(path)) AS path
         FROM ${FILES} AND ${condition} GROUP BY main_id)
       SELECT hash, path AS name, type, captured_at AS capturedAt, shown.decision,
-        CASE WHEN group_id IS NULL THEN 1 ELSE (SELECT count(*) FROM items WHERE group_id = main.group_id) END AS groupSize
+        CASE WHEN group_id IS NULL THEN 1 ELSE (SELECT count(*) FROM items WHERE group_id = main.group_id) END AS groupSize,
+        ${MEMBERS} AS members
       FROM shown JOIN items AS main ON main.id = main_id ORDER BY captured_at, path, main_id`)
     .all({ ignored, ...values }) as ReviewItem[]
   for (const item of items) item.name = posix.basename(item.name)
@@ -97,14 +103,25 @@ function finished({ path, items, folders }: FolderInProgress): Folder {
 const { compare: inOrder } = new Intl.Collator(undefined, { numeric: true })
 
 /** See `WinnowApi.decide`. What already was decided like this isn't part of the action. */
-export function decide(db: Database.Database, hashes: string[], decision: Decision): void {
-  const given = JSON.stringify([...new Set(hashes)])
+export function decide(db: Database.Database, items: SeenItem[], decision: Decision): void {
+  const seen = JSON.stringify(items.map(({ hash, members, decision }) => [hash, members, decision]))
+  const given = JSON.stringify(items.map(({ hash }) => hash))
   const now = Date.now()
   db.transaction(() => {
-    const isUnknown = db
-      .prepare('SELECT EXISTS (SELECT 1 FROM json_each(?) WHERE value NOT IN (SELECT hash FROM items))')
+    // A scan can have put more in a group since the window last asked, which the user may have decided otherwise about.
+    const changed = db
+      .prepare(`
+        WITH seen AS MATERIALIZED (
+          SELECT value ->> 0 AS hash, value ->> 1 AS members, value ->> 2 AS decision FROM json_each(?))
+        SELECT count(*) FROM seen
+        LEFT JOIN items AS main USING (hash) LEFT JOIN item_decisions AS now ON now.item_id = main.id
+        WHERE (now.main_id = main.id AND now.decision = seen.decision AND ${MEMBERS} = seen.members) IS NOT TRUE`)
       .pluck()
-    if (isUnknown.get(given)) throw new Error('Nothing was decided: this project has no such item.')
+      .get(seen) as number
+    if (changed > 0) {
+      const which = items.length === 1 ? 'the selected item' : `${changed} of the ${items.length} selected items`
+      throw new Error(`Nothing was decided, because ${which} changed. Check what is selected now, and try again.`)
+    }
     const action = db.prepare('INSERT INTO actions (decision, made_at) VALUES (?, ?)').run(decision, now).lastInsertRowid
     const { changes } = db
       .prepare(`
