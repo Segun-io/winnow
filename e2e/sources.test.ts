@@ -1,0 +1,117 @@
+import { mkdirSync, readdirSync, renameSync } from 'node:fs'
+import { join } from 'node:path'
+import { expect, type Page } from '@playwright/test'
+import type { Expected } from '../scripts/fixtures/expected.ts'
+import { generateFixtures } from '../scripts/fixtures/generate.ts'
+import { test as base, type RunningApp } from './app'
+
+const KIND_NAMES = { 'google-takeout': 'Google Takeout', icloud: 'iCloud export', folder: 'Plain folder' }
+
+/** The folder with the generated sources, and what is true of them. */
+const test = base.extend<{ exports: { dir: string; expected: Expected } }>({
+  // eslint-disable-next-line no-empty-pattern -- Playwright requires the destructuring
+  exports: async ({}, use, testInfo) => {
+    const dir = testInfo.outputPath('exports')
+    await use({ dir, expected: (await generateFixtures(dir)).expected })
+  },
+})
+
+async function createProject({ page, willPick }: RunningApp, path: string): Promise<void> {
+  mkdirSync(path)
+  await willPick(path)
+  await page.getByRole('button', { name: 'New project…' }).click()
+  await expect(page.getByRole('heading', { name: 'Sources' })).toBeVisible()
+}
+
+async function addSource({ page, willPick }: RunningApp, path: string): Promise<void> {
+  const count = await page.getByRole('listitem').count()
+  await willPick(path)
+  await page.getByRole('button', { name: 'Add source…' }).click()
+  await expect(page.getByRole('listitem')).toHaveCount(count + 1)
+}
+
+const source = (page: Page, label: string) => page.getByRole('listitem', { name: label, exact: true })
+
+test('adds a source of each kind, detected, with its media count', async ({ launch, exports }, testInfo) => {
+  const app = await launch()
+  await createProject(app, testInfo.outputPath('project'))
+  for (const { name, kind, mediaFiles } of exports.expected.sources) {
+    await addSource(app, join(exports.dir, name))
+    const row = source(app.page, name)
+    await expect(row.getByLabel('Kind').locator('option:checked')).toHaveText(KIND_NAMES[kind])
+    await expect(row).toContainText(`${mediaFiles} media files`)
+  }
+
+  await app.willPick(join(exports.dir, 'icloud'))
+  await app.page.getByRole('button', { name: 'Add source…' }).click()
+  await expect(app.page.getByRole('alert')).toHaveText(/icloud already is the source “icloud”\.$/)
+  await expect(app.page.getByRole('listitem')).toHaveCount(4)
+})
+
+test('keeps removed sources, kinds and labels as they were left after a restart', async ({ launch, exports }, testInfo) => {
+  let app = await launch()
+  await createProject(app, testInfo.outputPath('project'))
+  for (const name of ['takeout-1', 'icloud', 'folder']) await addSource(app, join(exports.dir, name))
+
+  await source(app.page, 'folder').getByLabel('Label').fill('Old laptop')
+  await source(app.page, 'folder').getByLabel('Label').press('Enter')
+  await source(app.page, 'Old laptop').getByLabel('Kind').selectOption('Google Takeout')
+
+  const filesBefore = readdirSync(exports.dir, { recursive: true })
+  await source(app.page, 'icloud').getByRole('button', { name: 'Remove' }).click()
+  await app.page.getByRole('button', { name: 'Keep it' }).click()
+  await expect(app.page.getByRole('listitem')).toHaveCount(3)
+  await source(app.page, 'icloud').getByRole('button', { name: 'Remove' }).click()
+  await app.page.getByRole('button', { name: 'Remove source' }).click()
+  await expect(app.page.getByRole('listitem')).toHaveCount(2)
+  expect(readdirSync(exports.dir, { recursive: true })).toEqual(filesBefore)
+
+  await app.close()
+  app = await launch()
+  await expect(app.page.getByRole('heading', { level: 1 })).toHaveText('project')
+  await expect(app.page.getByRole('listitem')).toHaveCount(2)
+  await expect(source(app.page, 'takeout-1')).toContainText('27 media files')
+  await expect(source(app.page, 'Old laptop').getByLabel('Kind')).toHaveValue('google-takeout')
+})
+
+test('marks a source missing when its folder is renamed, until it is re-pointed', async ({ launch, exports }, testInfo) => {
+  const app = await launch()
+  await createProject(app, testInfo.outputPath('project'))
+  await addSource(app, join(exports.dir, 'icloud'))
+  const row = source(app.page, 'icloud')
+  await expect(row.getByText('Missing')).toBeHidden()
+
+  const moved = join(exports.dir, 'moved')
+  renameSync(join(exports.dir, 'icloud'), moved)
+  // What the window gets when the user comes back from Finder or Explorer.
+  await app.page.evaluate(() => window.dispatchEvent(new Event('focus')))
+  await expect(row.getByText('Missing')).toBeVisible()
+
+  await app.willPick(moved)
+  await row.getByRole('button', { name: 'Re-point…' }).click()
+  await expect(row.getByText('Missing')).toBeHidden()
+  await expect(row).toContainText(moved)
+  await expect(row).toContainText('6 media files')
+})
+
+test('opens a closed project from the recent ones, and by its folder', async ({ launch }, testInfo) => {
+  const project = testInfo.outputPath('project')
+  let app = await launch()
+  await createProject(app, project)
+  await app.page.getByRole('button', { name: 'Close project' }).click()
+
+  // Closed on purpose, so not opened by itself.
+  await app.close()
+  app = await launch()
+  await app.page.getByRole('listitem').getByRole('button', { name: 'project' }).click()
+  await expect(app.page.getByRole('heading', { level: 1 })).toHaveText('project')
+
+  await app.page.getByRole('button', { name: 'Close project' }).click()
+  await app.willPick(testInfo.outputPath('.'))
+  await app.page.getByRole('button', { name: 'Open project…' }).click()
+  await expect(app.page.getByRole('alert')).toContainText('is not a Winnow project')
+  await app.willPick(project)
+  await app.page.getByRole('button', { name: 'Open project…' }).click()
+  await expect(app.page.getByRole('heading', { name: 'Sources' })).toBeVisible()
+  await expect(app.page.getByRole('alert')).toBeHidden()
+})

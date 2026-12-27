@@ -1,8 +1,10 @@
 import { join } from 'node:path'
-import { app, BrowserWindow, ipcMain } from 'electron'
+import { app, BrowserWindow, dialog, ipcMain } from 'electron'
 import testImagePath from '../../resources/diagnostics.jpg?asset'
-import { DIAGNOSTICS_CHANNEL } from '../shared/api'
+import { API_CHANNELS, type WinnowApi } from '../shared/api'
+import { Api, type FolderPrompt } from './api'
 import { runDiagnostics } from './diagnostics'
+import { RecentProjects } from './recent-projects'
 
 const diagnose = () => runDiagnostics({
   userDataDir: app.getPath('userData'),
@@ -17,6 +19,27 @@ async function smoke(): Promise<void> {
     console.log(`${result.name}: ${result.ok ? `OK (${result.detail})` : `FAILED: ${result.error}`}`)
   }
   app.exit(results.every((result) => result.ok) ? 0 : 1)
+}
+
+async function pickFolder({ title, button, defaultPath }: FolderPrompt): Promise<string | null> {
+  const options: Electron.OpenDialogOptions = {
+    title,
+    // macOS doesn't show the title.
+    message: title,
+    buttonLabel: button,
+    defaultPath,
+    properties: ['openDirectory', 'createDirectory'],
+  }
+  const window = BrowserWindow.getAllWindows()[0]
+  const { filePaths } = await (window ? dialog.showOpenDialog(window, options) : dialog.showOpenDialog(options))
+  return filePaths[0] ?? null
+}
+
+function handleRequests(api: WinnowApi): void {
+  for (const method of Object.keys(API_CHANNELS) as (keyof WinnowApi)[]) {
+    const handler = api[method].bind(api) as (...args: unknown[]) => Promise<unknown>
+    ipcMain.handle(API_CHANNELS[method], (_event, ...args: unknown[]) => handler(...args))
+  }
 }
 
 async function openWindow(): Promise<void> {
@@ -43,7 +66,12 @@ async function openWindow(): Promise<void> {
 async function start(): Promise<void> {
   await app.whenReady()
   if (process.argv.includes('--smoke')) return smoke()
-  ipcMain.handle(DIAGNOSTICS_CHANNEL, diagnose)
+
+  const recentProjects = new RecentProjects(join(app.getPath('userData'), 'projects.json'))
+  const api = new Api({ recentProjects, runDiagnostics: diagnose, pickFolder })
+  await api.reopenLastProject()
+  handleRequests(api)
+  app.on('will-quit', () => api.dispose())
   app.on('window-all-closed', () => app.quit())
   await openWindow()
 }
