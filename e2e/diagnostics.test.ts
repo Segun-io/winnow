@@ -1,25 +1,12 @@
 import { spawnSync } from 'node:child_process'
 import { join } from 'node:path'
-import { _electron, expect, test as base } from '@playwright/test'
+import { expect } from '@playwright/test'
 import electronPath from 'electron'
+import { API_CHANNELS } from '../src/shared/api'
+import { appDir, test } from './app'
 
-const appDir = join(import.meta.dirname, '..')
 // ffmpeg-static takes its binary's path from this variable, which makes for an easy broken piece.
 const brokenFfmpeg = { FFMPEG_BIN: join(appDir, 'no-such-ffmpeg') }
-
-const test = base.extend<{ appEnv: Record<string, string>; userDataDir: string }>({
-  appEnv: [{}, { option: true }],
-  // eslint-disable-next-line no-empty-pattern -- Playwright requires the destructuring
-  userDataDir: async ({}, use, testInfo) => use(testInfo.outputPath('user-data')),
-  page: async ({ appEnv, userDataDir }, use) => {
-    const app = await _electron.launch({
-      args: [appDir, `--user-data-dir=${userDataDir}`],
-      env: { ...(process.env as Record<string, string>), ...appEnv },
-    })
-    await use(await app.firstWindow())
-    await app.close()
-  },
-})
 
 function smoke(userDataDir: string, env: Record<string, string> = {}) {
   const childEnv = { ...process.env, ...env }
@@ -32,6 +19,7 @@ function smoke(userDataDir: string, env: Record<string, string> = {}) {
 }
 
 test('the diagnostics screen reports SQLite, sharp and ffmpeg OK', async ({ page }) => {
+  await page.getByRole('button', { name: 'Diagnostics' }).click()
   const rows = page.getByRole('listitem')
   await expect(rows).toHaveCount(3)
   await expect(rows.nth(0)).toHaveText(/^SQLite\s*OK/)
@@ -44,13 +32,14 @@ test('the renderer sees only the preload API, not Node', async ({ page }) => {
     api: Object.keys(window.winnow),
     node: ['require', 'process', 'module', 'Buffer'].filter((name) => name in window),
   }))
-  expect(seen).toEqual({ api: ['runDiagnostics'], node: [] })
+  expect(seen).toEqual({ api: Object.keys(API_CHANNELS), node: [] })
 })
 
 test.describe('with a broken ffmpeg', () => {
   test.use({ appEnv: brokenFfmpeg })
 
   test('the diagnostics screen shows its error', async ({ page }) => {
+    await page.getByRole('button', { name: 'Diagnostics' }).click()
     const rows = page.getByRole('listitem')
     await expect(rows.nth(1)).toHaveText(/^sharp\s*OK/)
     await expect(rows.nth(2)).toHaveText(/^ffmpeg\s*Failed.*ENOENT/)

@@ -1,0 +1,110 @@
+import { dirname } from 'node:path'
+import type { Diagnostic, WinnowApi } from '../shared/api'
+import { Project } from './project'
+import type { RecentProjects } from './recent-projects'
+
+export interface FolderPrompt {
+  title: string
+  button: string
+  defaultPath?: string
+}
+
+export interface ApiOptions {
+  recentProjects: RecentProjects
+  runDiagnostics: () => Promise<Diagnostic[]>
+  /** Returns null if the user cancels. */
+  pickFolder: (prompt: FolderPrompt) => Promise<string | null>
+}
+
+/** Carries out the renderer's requests on the one project that can be open at a time. */
+export class Api implements WinnowApi {
+  readonly #options: ApiOptions
+  #project: Project | null = null
+
+  constructor(options: ApiOptions) {
+    this.#options = options
+  }
+
+  /** Opens the project that was open when the app quit. */
+  async reopenLastProject(): Promise<void> {
+    const path = await this.#options.recentProjects.lastOpen()
+    if (path === null) return
+    try {
+      this.#project = await Project.open(path)
+    } catch (error) {
+      // The start screen lists it, and choosing it there shows what is wrong.
+      console.error(error)
+    }
+  }
+
+  /** Leaves the project to be opened again at the next start, unlike `closeProject`. */
+  dispose(): void {
+    this.#project?.close()
+    this.#project = null
+  }
+
+  runDiagnostics(): Promise<Diagnostic[]> {
+    return this.#options.runDiagnostics()
+  }
+
+  async getProject() {
+    return (await this.#project?.info()) ?? null
+  }
+
+  getRecentProjects() {
+    return this.#options.recentProjects.list()
+  }
+
+  async createProject(): Promise<void> {
+    const prompt = { title: 'Pick an empty folder for the new project', button: 'Create project' }
+    const folder = await this.#options.pickFolder(prompt)
+    if (folder !== null) await this.#show(await Project.create(folder))
+  }
+
+  async openProject(path?: string): Promise<void> {
+    const prompt = { title: 'Pick a project folder', button: 'Open project' }
+    const folder = path ?? (await this.#options.pickFolder(prompt))
+    if (folder !== null) await this.#show(await Project.open(folder))
+  }
+
+  async closeProject(): Promise<void> {
+    this.dispose()
+    await this.#options.recentProjects.closed()
+  }
+
+  async addSource(): Promise<void> {
+    const project = this.#current()
+    const folder = await this.#options.pickFolder({ title: 'Pick an extracted export folder', button: 'Add source' })
+    if (folder !== null) await project.addSource(folder)
+  }
+
+  async updateSource(...[id, changes]: Parameters<WinnowApi['updateSource']>): Promise<void> {
+    await Promise.resolve(this.#current().updateSource(id, changes))
+  }
+
+  async repointSource(id: number): Promise<void> {
+    const project = this.#current()
+    const { label, path } = project.source(id)
+    const folder = await this.#options.pickFolder({
+      title: `Pick the folder that “${label}” is in now`,
+      button: 'Use this folder',
+      defaultPath: dirname(path),
+    })
+    if (folder !== null) await project.repointSource(id, folder)
+  }
+
+  async removeSource(id: number): Promise<void> {
+    await Promise.resolve(this.#current().removeSource(id))
+  }
+
+  async #show(project: Project): Promise<void> {
+    this.dispose()
+    this.#project = project
+    await this.#options.recentProjects.opened(project.path)
+  }
+
+  #current(): Project {
+    if (!this.#project) throw new Error('No project is open.')
+    return this.#project
+  }
+}

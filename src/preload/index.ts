@@ -1,8 +1,11 @@
 import { contextBridge, ipcRenderer } from 'electron'
-import { DIAGNOSTICS_CHANNEL, type Diagnostic, type WinnowApi } from '../shared/api'
+import { API_CHANNELS } from '../shared/api'
 
-const api: WinnowApi = {
-  runDiagnostics: () => ipcRenderer.invoke(DIAGNOSTICS_CHANNEL) as Promise<Diagnostic[]>,
-}
+const api = Object.fromEntries(
+  Object.entries(API_CHANNELS).map(([method, channel]) => [
+    method,
+    (...args: unknown[]) => ipcRenderer.invoke(channel, ...args),
+  ]),
+)
 
 contextBridge.exposeInMainWorld('winnow', api)
