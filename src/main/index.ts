@@ -6,11 +6,8 @@ import { Api, type FolderPrompt } from './api'
 import { runDiagnostics } from './diagnostics'
 import { RecentProjects } from './recent-projects'
 
-const diagnose = () => runDiagnostics({
-  userDataDir: app.getPath('userData'),
-  testImagePath,
-  packagedResourcesPath: app.isPackaged ? process.resourcesPath : undefined,
-})
+const packagedResourcesPath = app.isPackaged ? process.resourcesPath : undefined
+const diagnose = () => runDiagnostics({ userDataDir: app.getPath('userData'), testImagePath, packagedResourcesPath })
 
 /** `--smoke`: run the diagnostics without a window, and exit 0 only if all of them pass. */
 async function smoke(): Promise<void> {
@@ -68,7 +65,7 @@ async function start(): Promise<void> {
   if (process.argv.includes('--smoke')) return smoke()
 
   const recentProjects = new RecentProjects(join(app.getPath('userData'), 'projects.json'))
-  const api = new Api({ recentProjects, runDiagnostics: diagnose, pickFolder })
+  const api = new Api({ recentProjects, runDiagnostics: diagnose, pickFolder, projectOptions: { packagedResourcesPath } })
   await api.reopenLastProject()
   handleRequests(api)
   app.on('will-quit', () => api.dispose())

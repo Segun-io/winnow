@@ -20,7 +20,8 @@ export default defineConfig(({ command }) => {
   if (command === 'serve') delete process.env.ELECTRON_RUN_AS_NODE
 
   return {
-    main: {},
+    // The worker is loaded by its file name, so it needs a file of its own.
+    main: { build: { rollupOptions: { input: ['src/main/index.ts', 'src/main/hash-worker.ts'] } } },
     preload: {
       build: {
         // A sandboxed preload script has to be CommonJS.

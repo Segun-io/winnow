@@ -1,13 +1,16 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import type { ProjectInfo, RecentProject } from '../../shared/api'
 import { DiagnosticsScreen } from './DiagnosticsScreen'
-import { SourcesScreen } from './SourcesScreen'
+import { isScanning, SourcesScreen } from './SourcesScreen'
 import { StartScreen } from './StartScreen'
 
 interface State {
   project: ProjectInfo | null
   recent: RecentProject[]
 }
+
+/** While a scan runs, its progress is asked for this long after the previous answer. */
+const PROGRESS_INTERVAL_MS = 500
 
 /** Carries out a request that may change the project, then shows the result or the error. */
 export type Run = (request: () => Promise<void>) => Promise<void>
@@ -46,6 +49,12 @@ export function App() {
     window.addEventListener('focus', onFocus)
     return () => window.removeEventListener('focus', onFocus)
   }, [refresh])
+
+  useEffect(() => {
+    if (!state?.project?.sources.some(isScanning)) return
+    const timer = setTimeout(() => void refresh(), PROGRESS_INTERVAL_MS)
+    return () => clearTimeout(timer)
+  }, [state, refresh])
 
   if (showDiagnostics) return <DiagnosticsScreen onClose={() => setShowDiagnostics(false)} />
   return (

@@ -1,11 +1,19 @@
 import { constants } from 'node:fs'
-import { copyFile, mkdtemp, rm } from 'node:fs/promises'
+import { copyFile, lstat, mkdtemp, open, rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
-import { join } from 'node:path'
+import { basename, join } from 'node:path'
 import Database from 'better-sqlite3'
 
 /** SQLite's `application_id`, "WNNW": tells a project's database from any other file called winnow.db. */
 const APPLICATION_ID = 0x574e4e57
+/** How every SQLite database starts, and where in it the `application_id` is. */
+const MAGIC = 'SQLite format 3\0'
+const APPLICATION_ID_AT = 68
+/**
+ * What SQLite reads and writes next to a database: its rollback journal, and the two files of a write-ahead log (WAL).
+ * It uses a `-wal` it finds even when the database isn't in that mode.
+ */
+const SIDE_FILES = ['-journal', '-wal', '-shm']
 
 /**
  * Each entry takes a project's database from the version before it to its own version, its position counted from 1.
@@ -22,6 +30,48 @@ const MIGRATIONS = [
     label TEXT NOT NULL,
     media_files INTEGER NOT NULL
   ) STRICT`,
+  // Times are in milliseconds since 1970, UTC.
+  `-- When its last scan finished. NULL if that hasn't happened yet or a new scan has begun: the scan has to go on.
+  ALTER TABLE sources ADD COLUMN scanned_at INTEGER;
+  -- Goes up whenever the user picks the source's folder, even the same one: what is in it can be something else.
+  ALTER TABLE sources ADD COLUMN folder_version INTEGER NOT NULL DEFAULT 1;
+
+  -- One per unique content, kept for good. Those in the project are the ones that current_files refers to. The others
+  -- had files that changed, moved, went away or couldn't be read. See deleteFiles() in items.ts.
+  CREATE TABLE items (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    hash TEXT NOT NULL UNIQUE, -- SHA-1, in hexadecimal
+    type TEXT NOT NULL CHECK (type IN ('photo', 'video')),
+    width INTEGER, -- As shown, so after rotation. NULL if it couldn't be read.
+    height INTEGER,
+    exif_captured_at INTEGER,
+    captured_at INTEGER NOT NULL, -- The best known. See refreshItems() in items.ts.
+    group_id INTEGER REFERENCES items -- The main item of those decided together, itself included. NULL if alone.
+  ) STRICT;
+  CREATE INDEX items_by_group ON items (group_id);
+
+  -- Every file in a source. Media with neither an item nor an error hasn't been read yet.
+  -- Query current_files instead, unless it is about the files of a folder picked earlier too.
+  CREATE TABLE files (
+    id INTEGER PRIMARY KEY,
+    source_id INTEGER NOT NULL REFERENCES sources ON DELETE CASCADE,
+    path TEXT NOT NULL, -- Relative to the source, with forward slashes.
+    role TEXT NOT NULL CHECK (role IN ('media', 'metadata', 'other')),
+    size INTEGER NOT NULL,
+    modified_at INTEGER NOT NULL,
+    folder_version INTEGER NOT NULL, -- That of the source when a scan last found the file.
+    item_id INTEGER REFERENCES items,
+    error TEXT, -- Why it couldn't be read, in the last scan.
+    UNIQUE (source_id, path)
+  ) STRICT;
+  CREATE INDEX files_by_item ON files (item_id);
+  CREATE INDEX unreadable_files ON files (source_id) WHERE error IS NOT NULL;
+
+  -- The files as they are in the folders of today. After the user picked a folder, the rows from before say nothing about
+  -- the files there. They stay until a scan has listed it, to tell a folder that lost its files from one that had none.
+  -- They lose their items at the start of that scan, and an item gets its date and group from the files it has left.
+  CREATE VIEW current_files AS SELECT files.* FROM files
+  JOIN sources ON sources.id = files.source_id AND sources.folder_version = files.folder_version`,
 ]
 
 export function createDatabase(file: string): Database.Database {
@@ -29,9 +79,41 @@ export function createDatabase(file: string): Database.Database {
 }
 
 /**
- * Opens a copy of a project's database, brought up to date, and gives it to `read`. Nothing is written beside the
- * original, which even a read-only connection can do: it creates files next to a database in WAL mode. Nor can such a
- * connection read a database that a crash left half-written. The copy can, because it includes the rollback journal.
+ * Rejects unless SQLite may open the database at this path, which must not be a link. Only reads.
+ *
+ * SQLite takes the files next to a database for its own. It plays a journal back into the database, even one that a
+ * crashed Winnow left next to the database of another program, which then looks like a project. So the file itself has
+ * to say that it is Winnow's. And SQLite writes to those files, wherever else they are linked from.
+ */
+export async function checkDatabaseFiles(file: string): Promise<void> {
+  const header = Buffer.alloc(APPLICATION_ID_AT + 4)
+  const handle = await open(file, 'r')
+  try {
+    await handle.read(header, 0, header.length, 0)
+  } finally {
+    await handle.close()
+  }
+  if (header.toString('latin1', 0, MAGIC.length) !== MAGIC) throw new Error('its winnow.db is not a database')
+  if (header.readUInt32BE(APPLICATION_ID_AT) !== APPLICATION_ID) throw notWinnow()
+
+  for (const path of [file, ...SIDE_FILES.map((suffix) => file + suffix)]) {
+    const info = await lstat(path).catch((error: NodeJS.ErrnoException) => {
+      if (error.code !== 'ENOENT') throw error
+    })
+    if (!info) continue
+    const name = basename(path)
+    if (info.isSymbolicLink()) throw new Error(`its ${name} is a link to another file. Replace it with a copy`)
+    if (!info.isFile()) throw new Error(`its ${name} is not a file`)
+    if (info.nlink > 1) {
+      throw new Error(`its ${name} is a hard link, so another folder has the same file. Replace it with a copy`)
+    }
+  }
+}
+
+/**
+ * Opens a copy of a project's database, brought up to date, and gives it to `read`. Nothing is written to the original
+ * or next to it, which even reading does: it plays back the journal that a crash left, or creates the files of a WAL.
+ * The copy includes those, so it has what the original will have once it is opened.
  */
 export async function readCopy<T>(file: string, read: (db: Database.Database) => T): Promise<T> {
   const folder = await mkdtemp(join(tmpdir(), 'winnow-'))
@@ -58,9 +140,7 @@ export async function readCopy<T>(file: string, read: (db: Database.Database) =>
 export function openDatabase(file: string): Database.Database {
   const db = new Database(file, { fileMustExist: true })
   try {
-    if (db.pragma('application_id', { simple: true }) !== APPLICATION_ID) {
-      throw new Error('its winnow.db was not made by Winnow')
-    }
+    if (db.pragma('application_id', { simple: true }) !== APPLICATION_ID) throw notWinnow()
     if (version(db) > MIGRATIONS.length) throw new Error('it was made by a newer version of Winnow')
   } catch (error) {
     db.close()
@@ -80,11 +160,18 @@ function prepare(db: Database.Database): Database.Database {
         db.pragma(`user_version = ${MIGRATIONS.length}`)
       }).immediate()
     }
+    // SQLite's default, set in case another program changed it. A closed project is the one file, and a transaction that
+    // ended is on the disk. That takes a few milliseconds, and up to 50 on a slow disk, so changes are made in batches.
+    db.pragma('journal_mode = DELETE')
     return db
   } catch (error) {
     db.close()
     throw error
   }
+}
+
+function notWinnow(): Error {
+  return new Error('its winnow.db was not made by Winnow')
 }
 
 function version(db: Database.Database): number {

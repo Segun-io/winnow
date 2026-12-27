@@ -3,6 +3,7 @@ import { mkdtemp, readFile, rm } from 'node:fs/promises'
 import { join } from 'node:path'
 import { promisify } from 'node:util'
 import type { Diagnostic, DiagnosticName } from '../shared/api'
+import { findFfmpeg } from './ffmpeg'
 
 export interface DiagnosticsOptions {
   userDataDir: string
@@ -55,12 +56,7 @@ async function checkSharp(testImagePath: string): Promise<string> {
 }
 
 async function checkFfmpeg(packagedResourcesPath?: string): Promise<string> {
-  const binaryName = process.platform === 'win32' ? 'ffmpeg.exe' : 'ffmpeg'
-  // Match electron-builder.yml's asarUnpack layout. ffmpeg-static honors FFMPEG_BIN in development.
-  const executable = packagedResourcesPath
-    ? join(packagedResourcesPath, 'app.asar.unpacked', 'node_modules', 'ffmpeg-static', binaryName)
-    : (await import('ffmpeg-static')).default
-  if (!executable) throw new Error(`No ffmpeg binary for ${process.platform} ${process.arch}`)
+  const executable = await findFfmpeg(packagedResourcesPath)
   const { stdout } = await promisify(execFile)(executable, ['-version'], { timeout: 30_000 })
   const version = /^ffmpeg version \S+/.exec(stdout)?.[0]
   if (!version) throw new Error(`Unexpected output from ffmpeg -version: ${stdout.slice(0, 200)}`)

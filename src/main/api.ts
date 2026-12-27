@@ -1,6 +1,6 @@
 import { dirname } from 'node:path'
 import type { Diagnostic, WinnowApi } from '../shared/api'
-import { Project } from './project'
+import { Project, type ProjectOptions } from './project'
 import type { RecentProjects } from './recent-projects'
 
 export interface FolderPrompt {
@@ -14,6 +14,7 @@ export interface ApiOptions {
   runDiagnostics: () => Promise<Diagnostic[]>
   /** Returns null if the user cancels. */
   pickFolder: (prompt: FolderPrompt) => Promise<string | null>
+  projectOptions?: ProjectOptions
 }
 
 /** Carries out the renderer's requests on the one project that can be open at a time. */
@@ -30,14 +31,15 @@ export class Api implements WinnowApi {
     const path = await this.#options.recentProjects.lastOpen()
     if (path === null) return
     try {
-      this.#project = await Project.open(path)
+      this.#project = await Project.open(path, this.#options.projectOptions)
+      this.#project.resumeScans()
     } catch (error) {
       // The start screen lists it, and choosing it there shows what is wrong.
       console.error(error)
     }
   }
 
-  /** Leaves the project to be opened again at the next start, unlike `closeProject`. */
+  /** Pauses the scan. Leaves the project to be opened again at the next start, unlike `closeProject`. */
   dispose(): void {
     this.#project?.close()
     this.#project = null
@@ -58,13 +60,13 @@ export class Api implements WinnowApi {
   async createProject(): Promise<void> {
     const prompt = { title: 'Pick an empty folder for the new project', button: 'Create project' }
     const folder = await this.#options.pickFolder(prompt)
-    if (folder !== null) await this.#show(await Project.create(folder))
+    if (folder !== null) await this.#show(await Project.create(folder, this.#options.projectOptions))
   }
 
   async openProject(path?: string): Promise<void> {
     const prompt = { title: 'Pick a project folder', button: 'Open project' }
     const folder = path ?? (await this.#options.pickFolder(prompt))
-    if (folder !== null) await this.#show(await Project.open(folder))
+    if (folder !== null) await this.#show(await Project.open(folder, this.#options.projectOptions))
   }
 
   async closeProject(): Promise<void> {
@@ -75,7 +77,7 @@ export class Api implements WinnowApi {
   async addSource(): Promise<void> {
     const project = this.#current()
     const folder = await this.#options.pickFolder({ title: 'Pick an extracted export folder', button: 'Add source' })
-    if (folder !== null) await project.addSource(folder)
+    if (folder !== null) project.scan(await project.addSource(folder))
   }
 
   async updateSource(...[id, changes]: Parameters<WinnowApi['updateSource']>): Promise<void> {
@@ -90,16 +92,23 @@ export class Api implements WinnowApi {
       button: 'Use this folder',
       defaultPath: dirname(path),
     })
-    if (folder !== null) await project.repointSource(id, folder)
+    if (folder === null) return
+    await project.repointSource(id, folder)
+    project.scan(id)
+  }
+
+  async rescanSource(id: number): Promise<void> {
+    await Promise.resolve(this.#current().scan(id))
   }
 
   async removeSource(id: number): Promise<void> {
-    await Promise.resolve(this.#current().removeSource(id))
+    await this.#current().removeSource(id)
   }
 
   async #show(project: Project): Promise<void> {
     this.dispose()
     this.#project = project
+    project.resumeScans()
     await this.#options.recentProjects.opened(project.path)
   }
 
