@@ -1,6 +1,5 @@
-import { posix } from 'node:path'
 import type Database from 'better-sqlite3'
-import { isRaw, mediaType } from './media-types'
+import { isRaw, mediaType, withoutExtension } from './media-types'
 
 /** How many different contents there are in all sources but the given ones. */
 export function countItems(db: Database.Database, ignoredSources: Iterable<number>): number {
@@ -9,18 +8,25 @@ export function countItems(db: Database.Database, ignoredSources: Iterable<numbe
   return count.pluck().get(JSON.stringify([...ignoredSources])) as number
 }
 
-/** Works out again what items get from their files, their date and group, after they gained or lost some. */
+/** Works out again what items get from their files, their date and group, after they gained, lost or changed some. */
 export function refreshItems(db: Database.Database, ids: Iterable<number>): void {
-  const changed = new Set(ids)
+  const stillsOf = regroup(db, new Set(ids))
+  // The export knows best: dates in files can be missing or wrong, and be corrected in the app that it comes from.
+  // A video can have been paired with several stills. The main item of its group may be one that no export knows.
   // The file's time is the last resort. A copy can only be newer, so the oldest is the closest.
-  const setDate = db.prepare(`
-    UPDATE items SET captured_at = coalesce(
+  const selectDate = db.prepare(`
+    SELECT captured_at AS known, coalesce(
+      (SELECT min(taken_at) FROM current_files WHERE item_id = items.id),
+      (SELECT min(taken_at) FROM current_files WHERE item_id IN (SELECT value FROM json_each(?))),
       exif_captured_at,
       (SELECT min(modified_at) FROM current_files WHERE item_id = items.id),
       captured_at
-    ) WHERE id = ?`)
-  for (const id of changed) setDate.run(id)
-  regroup(db, changed)
+    ) AS best FROM items WHERE id = ?`)
+  const setDate = db.prepare('UPDATE items SET captured_at = ? WHERE id = ?')
+  for (const [id, stills] of stillsOf) {
+    const { known, best } = selectDate.get(JSON.stringify([...stills]), id) as { known: number; best: number }
+    if (best !== known) setDate.run(best, id)
+  }
 }
 
 /**
@@ -55,19 +61,22 @@ interface MediaFile {
   sourceId: number
   path: string
   itemId: number
+  /** What an export says. Null if there is none, or it doesn't say. */
+  takenAt: number | null
 }
+
+const MEDIA_FILE = 'source_id AS sourceId, path, item_id AS itemId, taken_at AS takenAt'
 
 /**
  * Groups the still and the video of Live Photos and Motion Photos: files in one folder with the same name but for the
- * extension. Items can be in several folders, so a group can come from more than one such pair.
+ * extension. Items can be in several folders, so a group can come from more than one such pair. Returns the given items
+ * and all that are or were in a group with them, each with the stills it was paired with, if it is a video.
  */
-function regroup(db: Database.Database, changed: Set<number>): void {
-  const selectFiles = db.prepare(
-    'SELECT source_id AS sourceId, path, item_id AS itemId FROM current_files WHERE item_id = ?',
-  )
+function regroup(db: Database.Database, changed: Set<number>): Map<number, Set<number>> {
+  const selectFiles = db.prepare(`SELECT ${MEDIA_FILE} FROM current_files WHERE item_id = ?`)
   // In the order of the index, `.` comes right before `/`.
   const selectNamesakes = db.prepare(`
-    SELECT source_id AS sourceId, path, item_id AS itemId FROM current_files
+    SELECT ${MEDIA_FILE} FROM current_files
     WHERE source_id = ? AND path >= ? || '.' AND path < ? || '/' AND item_id IS NOT NULL ORDER BY path`)
   const selectGroup = db
     .prepare('SELECT id FROM items WHERE group_id = (SELECT group_id FROM items WHERE id = ?)')
@@ -80,11 +89,31 @@ function regroup(db: Database.Database, changed: Set<number>): void {
     (id) => selectFiles.all(id) as MediaFile[],
   )
   const namesakes = memoize(
-    ({ sourceId, path }: MediaFile) => `${sourceId}/${withoutExtension(path)}`,
+    nameOf,
     ({ sourceId, path }) => {
       const name = withoutExtension(path)
       const files = selectNamesakes.all(sourceId, name, name) as MediaFile[]
       return files.filter((file) => withoutExtension(file.path) === name)
+    },
+  )
+
+  /**
+   * iPhones number their photos from 1 again after 9999, so an iCloud export can have a video with the name of a Live
+   * Photo from years later. Unlike the video half of a Live Photo, it has an entry of its own, with another date. That
+   * holds for copies of the two as well, wherever they are and whether or not anything is said about those. A file
+   * without a known date says nothing either way, even if it has an entry.
+   */
+  const areUnrelated = memoize(
+    (pair: { still: number; video: number }) => `${pair.still}/${pair.video}`,
+    ({ still, video }) => {
+      const [stills, videos] = [still, video].map((id) => filesOf(id).filter(({ takenAt }) => takenAt !== null)) as [MediaFile[], MediaFile[]]
+      if (stills.length === 0 || videos.length === 0) return false
+      const datesOfStills = new Set(stills.map(({ takenAt }) => takenAt))
+      const stillsByName = Map.groupBy(stills, nameOf)
+      return (
+        videos.every(({ takenAt }) => !datesOfStills.has(takenAt)) ||
+        videos.some((file) => stillsByName.get(nameOf(file))?.some(({ takenAt }) => takenAt !== file.takenAt))
+      )
     },
   )
 
@@ -94,13 +123,24 @@ function regroup(db: Database.Database, changed: Set<number>): void {
   const affected = new Set(nearby)
   for (const id of nearby) for (const member of selectGroup.all(id) as number[]) affected.add(member)
   for (const id of affected) ungroup.run(id)
+  const stillsOf = new Map([...affected].map((id) => [id, new Set<number>()]))
   const join = joiner(db)
   const sameName = new Set([...affected].flatMap((id) => filesOf(id).map(namesakes)))
   for (const files of sameName) {
-    const still = mainStill(files)
-    if (!still) continue
-    for (const video of files) if (mediaType(video.path) === 'video') join(still.itemId, video.itemId)
+    for (const video of files) {
+      if (mediaType(video.path) !== 'video') continue
+      const still = mainStill(files.filter((file) => !areUnrelated({ still: file.itemId, video: video.itemId })))
+      if (!still) continue
+      join(still.itemId, video.itemId)
+      stillsOf.get(video.itemId)?.add(still.itemId)
+    }
   }
+  return stillsOf
+}
+
+/** The same for all files that could be halves of one Live Photo, going by where they are. */
+function nameOf({ sourceId, path }: MediaFile): string {
+  return `${sourceId}/${withoutExtension(path)}`
 }
 
 /** Calls `get` once for each key. */
@@ -124,7 +164,7 @@ function joiner(db: Database.Database): (a: number, b: number) => void {
   const selectMains = db
     .prepare(`
       SELECT id FROM items WHERE id IN (SELECT coalesce(group_id, id) FROM items WHERE id IN (?, ?))
-      ORDER BY type = 'video', id`)
+      ORDER BY type = 'video', hash -- Ids depend on which source was scanned first.`)
     .pluck()
   const setGroup = db.prepare('UPDATE items SET group_id = ? WHERE id IN (?, ?) OR group_id IN (?, ?)')
   return (a, b) => {
@@ -133,8 +173,4 @@ function joiner(db: Database.Database): (a: number, b: number) => void {
     if (main === undefined || other === undefined) return
     setGroup.run(main, main, other, main, other)
   }
-}
-
-function withoutExtension(path: string): string {
-  return path.slice(0, path.length - posix.extname(path).length)
 }

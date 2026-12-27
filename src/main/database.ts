@@ -14,6 +14,8 @@ const APPLICATION_ID_AT = 68
  * It uses a `-wal` it finds even when the database isn't in that mode.
  */
 const SIDE_FILES = ['-journal', '-wal', '-shm']
+/** The database is written on the main thread, so not too many rows at once. */
+export const ROWS_AT_ONCE = 1000
 
 /**
  * Each entry takes a project's database from the version before it to its own version, its position counted from 1.
@@ -72,6 +74,30 @@ const MIGRATIONS = [
   -- They lose their items at the start of that scan, and an item gets its date and group from the files it has left.
   CREATE VIEW current_files AS SELECT files.* FROM files
   JOIN sources ON sources.id = files.source_id AND sources.folder_version = files.folder_version`,
+  `-- What the export's metadata files say about a media file. A scan brings all of it up to date before it reads media.
+  -- The video of a Live Photo has no entry of its own: what is said about the still holds for all of its group.
+  ALTER TABLE files ADD COLUMN has_metadata INTEGER NOT NULL DEFAULT 0; -- Whether they have an entry for this file.
+  ALTER TABLE files ADD COLUMN taken_at INTEGER; -- NULL if they don't say, or contradict each other.
+  ALTER TABLE files ADD COLUMN favorite INTEGER NOT NULL DEFAULT 0;
+  ALTER TABLE files ADD COLUMN hidden INTEGER NOT NULL DEFAULT 0;
+  ALTER TABLE files ADD COLUMN deleted INTEGER NOT NULL DEFAULT 0;
+
+  CREATE TABLE albums (
+    id INTEGER PRIMARY KEY,
+    source_id INTEGER NOT NULL REFERENCES sources ON DELETE CASCADE,
+    title TEXT NOT NULL,
+    UNIQUE (source_id, title)
+  ) STRICT;
+  -- To get the albums of an item, go through its rows in current_files.
+  CREATE TABLE album_files (
+    album_id INTEGER NOT NULL REFERENCES albums ON DELETE CASCADE,
+    file_id INTEGER NOT NULL REFERENCES files ON DELETE CASCADE,
+    PRIMARY KEY (file_id, album_id)
+  ) STRICT, WITHOUT ROWID;
+  CREATE INDEX album_files_by_album ON album_files (album_id);
+
+  -- Scanned before Winnow read their metadata.
+  UPDATE sources SET scanned_at = NULL WHERE kind = 'icloud'`,
 ]
 
 export function createDatabase(file: string): Database.Database {

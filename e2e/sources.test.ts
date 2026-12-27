@@ -132,6 +132,25 @@ test('marks a source missing when its folder is renamed, until it is re-pointed'
   await expect(row).toContainText('6 media files')
 })
 
+test('says what is wrong with the CSV files of an iCloud export, as long as it is one', async ({ launch, exports }, testInfo) => {
+  const icloud = join(exports.dir, 'icloud')
+  writeFileSync(join(icloud, 'Albums/Incomplete.csv'), 'imgName\nIMG_0001.HEIC\nIMG_9999.HEIC\n')
+  const app = await launch()
+  await createProject(app, testInfo.outputPath('project'))
+  await addSource(app, icloud)
+  const row = source(app.page, 'icloud')
+  const problem = row.getByText('1 file could not be fully read')
+  await problem.click()
+  await expect(row).toContainText('Albums/Incomplete.csv: 1 entry matches no file in this source.')
+  await expect(app.page.getByText('6 different items')).toBeVisible()
+
+  await row.getByLabel('Kind').selectOption('Plain folder')
+  await expect(problem).toBeHidden()
+  await expect(row).toContainText('Scanned')
+  await row.getByLabel('Kind').selectOption('iCloud export')
+  await expect(problem).toBeVisible()
+})
+
 test('opens a closed project from the recent ones, and by its folder', async ({ launch }, testInfo) => {
   const project = testInfo.outputPath('project')
   let app = await launch()

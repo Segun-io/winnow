@@ -181,7 +181,7 @@ function UnreadableFiles({ files }: { files: UnreadableFile[] }) {
   return (
     <details className="unreadable">
       <summary>
-        {files.length.toLocaleString()} {files.length === 1 ? 'file' : 'files'} could not be read
+        {files.length.toLocaleString()} {files.length === 1 ? 'file' : 'files'} could not be fully read
       </summary>
       <ul>
         {shown.map(({ path, error }) => (

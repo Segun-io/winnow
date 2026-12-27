@@ -1,10 +1,13 @@
-import { stat } from 'node:fs/promises'
+import { readFile, stat } from 'node:fs/promises'
 import { availableParallelism } from 'node:os'
 import { basename, join, relative, sep } from 'node:path'
 import { setImmediate as nextTurn } from 'node:timers/promises'
 import type Database from 'better-sqlite3'
-import type { Scan, UnreadableFile } from '../shared/api'
+import type { Scan, SourceKind, UnreadableFile } from '../shared/api'
+import { ROWS_AT_ONCE } from './database'
+import { type ExportMetadata, saveExportMetadata } from './export-metadata'
 import { hashFile } from './hash-file'
+import { explainProblems, readICloudMetadata } from './icloud'
 import { deleteFiles, detachFiles, refreshItems } from './items'
 import { type MediaFacts, readMediaFacts } from './media-facts'
 import { type FileRole, fileRole, mediaType } from './media-types'
@@ -22,8 +25,6 @@ export interface ScanOptions {
 const FILES_AT_ONCE = Math.max(1, Math.min(4, availableParallelism() - 1))
 /** A folder can have all files of an export, and what was asked of the disk can't be taken back. */
 const STATS_AT_ONCE = 100
-/** The database is written on the main thread, so not too many rows at once. */
-export const ROWS_AT_ONCE = 1000
 /** What a crash can lose of the files read. */
 const SAVE_EVERY_MS = 500
 /** Before it, the time left is a wild guess. */
@@ -127,7 +128,7 @@ interface ReadFile {
   result: { hash: string; facts: MediaFacts | null } | { error: string }
 }
 
-/** One run over one source: lists its files, then reads the media that has no item yet. */
+/** One run over one source: lists its files, reads its metadata, then the media that has no item yet. */
 class SourceScan {
   readonly sourceId: number
   /** Whether `stop` was called. A scan that fails isn't stopped. */
@@ -135,6 +136,7 @@ class SourceScan {
   readonly #db: Database.Database
   readonly #options: ScanOptions
   readonly #root: string
+  readonly #kind: SourceKind
   readonly #folderVersion: number
   /** The drive that the folder is on. */
   #device: number | null = null
@@ -149,9 +151,10 @@ class SourceScan {
     this.#db = db
     this.sourceId = sourceId
     this.#options = options
-    const source = db.prepare('SELECT path, folder_version AS folderVersion FROM sources WHERE id = ?').get(sourceId)
-    const { path, folderVersion } = source as { path: string; folderVersion: number }
+    const source = db.prepare('SELECT path, kind, folder_version AS folderVersion FROM sources WHERE id = ?').get(sourceId)
+    const { path, kind, folderVersion } = source as { path: string; kind: SourceKind; folderVersion: number }
     this.#root = path
+    this.#kind = kind
     this.#folderVersion = folderVersion
   }
 
@@ -175,6 +178,7 @@ class SourceScan {
     try {
       await this.#leaveFolderBefore()
       await this.#list()
+      await saveExportMetadata(this.#db, this.sourceId, await this.#readMetadata(), () => this.#letOthersRun())
       await this.#read()
     } catch (error) {
       if (!this.stopped) {
@@ -312,6 +316,56 @@ class SourceScan {
     })()
   }
 
+  /** Before the media, which can take hours, so that an item has its date and flags from the start. */
+  async #readMetadata(): Promise<ExportMetadata> {
+    if (this.#kind !== 'icloud') return { files: new Map(), albums: new Map(), problems: new Map() }
+    const files: ListedFile[] = []
+    const next = this.#db.prepare(`
+      SELECT path, role, size, modified_at AS modifiedAt FROM files
+      WHERE source_id = ? AND path > ? ORDER BY path LIMIT ?`)
+    for (let last: string | undefined = ''; last !== undefined; ) {
+      const rows = next.all(this.sourceId, last, ROWS_AT_ONCE) as ListedFile[]
+      files.push(...rows)
+      last = rows.at(-1)?.path
+      await this.#letOthersRun()
+    }
+    const listed = new Map(files.map((file) => [file.path, file]))
+    const unreadable = new Map<string, string>()
+    const { problems, ...metadata } = await readICloudMetadata(files, async (path) => {
+      const content = await this.#readText(listed.get(path)!)
+      if ('text' in content) return content.text
+      unreadable.set(path, content.error)
+      return ''
+    })
+    const explained = [...problems].flatMap(([path, problem]) => {
+      const text = unreadable.get(path) ?? explainProblems(problem)
+      return text === null ? [] : [[path, text] as const]
+    })
+    return { ...metadata, problems: new Map(explained) }
+  }
+
+  async #readText({ path, size, modifiedAt }: ListedFile): Promise<{ text: string } | { error: string }> {
+    const file = join(this.#root, path)
+    try {
+      const text = await readFile(file, 'utf8')
+      await this.#checkUnchanged(file, size, modifiedAt)
+      this.#controller.signal.throwIfAborted()
+      return { text }
+    } catch (error) {
+      this.#controller.signal.throwIfAborted()
+      // Not the file's fault if its drive was disconnected.
+      await this.#checkRoot(error)
+      this.#controller.signal.throwIfAborted()
+      return { error: error instanceof Error ? error.message : String(error) }
+    }
+  }
+
+  /** Another drive, or another file, may have taken the place of the one that was listed. */
+  async #checkUnchanged(file: string, size: number, modifiedAt: number): Promise<void> {
+    const info = await (this.#options.statFile ?? stat)(file)
+    if (info.size !== size || Math.floor(info.mtimeMs) !== modifiedAt) throw new Error('The file changed while it was read.')
+  }
+
   /** Reads the media that has no item, which includes what couldn't be read last time. */
   async #read(): Promise<void> {
     const pending = this.#db
@@ -363,10 +417,8 @@ class SourceScan {
       signal.throwIfAborted()
       const isKnown = this.#db.prepare('SELECT 1 FROM items WHERE hash = ?').get(hash) !== undefined
       const facts = isKnown ? null : await readMediaFacts(file, this.#options.packagedResourcesPath)
-      // The hash must not end up with the size and time of other content, or later scans would take it for that. Another
-      // drive may be in the place of the one that was listed.
-      const info = await (this.#options.statFile ?? stat)(file)
-      if (info.size !== size || Math.floor(info.mtimeMs) !== modifiedAt) throw new Error('The file changed while it was read.')
+      // The hash must not end up with the size and time of other content, or later scans would take it for that.
+      await this.#checkUnchanged(file, size, modifiedAt)
       signal.throwIfAborted()
       return { hash, facts }
     } catch (error) {

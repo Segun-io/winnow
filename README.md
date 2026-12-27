@@ -4,8 +4,8 @@ Cull a photo library before it goes into [Immich](https://immich.app). Point Win
 iCloud or plain-folder exports, review everything in a folder view or a swipe view, and export curated copies
 of each source, ready for [immich-go](https://github.com/simulot/immich-go).
 
-Status: you can create projects and add sources to them, and they are scanned in the background. Reviewing and
-exporting are still to come. See the spec in [docs/specs/winnow.md](docs/specs/winnow.md).
+Status: you can create projects and add sources to them, and they are scanned in the background, with the dates, albums
+and flags of iCloud exports. Reviewing and exporting are still to come. See the spec in [docs/specs/winnow.md](docs/specs/winnow.md).
 
 ## Development
 
@@ -21,6 +21,10 @@ pnpm fixtures   # write synthetic sources of each kind into fixtures/
 `fixtures/expected.json` lists every item in those sources with its date, albums, flags, group and locations. Tests
 get the same files from `generateFixtures()` in [scripts/fixtures/generate.ts](scripts/fixtures/generate.ts). Never
 commit real photos. `pnpm fixtures` replaces what it wrote before, and stops if `fixtures/` has any other file in it.
+
+To see how much of a real iCloud export gets a date and albums, scan an extracted one (or a part of it) with
+`WINNOW_ICLOUD_SAMPLE=<folder> pnpm sample:icloud`. It only reads the folder, and prints counts only: no file names and
+no metadata.
 
 On Linux the end-to-end tests need a display (or `xvfb-run`) and Electron's system libraries (`libnss3`, `libasound2`).
 

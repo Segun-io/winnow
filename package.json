@@ -19,6 +19,7 @@
     "test:unit": "vitest run",
     "test:e2e": "install-electron && pnpm build && playwright test",
     "fixtures": "node scripts/fixtures/cli.ts",
+    "sample:icloud": "vitest run --reporter=default --silent=false scripts/icloud-sample.test.ts",
     "verify": "pnpm lint && pnpm typecheck && pnpm test:unit && pnpm test:e2e",
     "dist": "pnpm build && electron-builder --publish never",
     "dist:smoke": "node scripts/smoke-packaged.mjs"

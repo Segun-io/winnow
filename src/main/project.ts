@@ -3,9 +3,9 @@ import { basename, dirname, isAbsolute, join, relative, resolve, sep } from 'nod
 import { setImmediate as nextTurn } from 'node:timers/promises'
 import type Database from 'better-sqlite3'
 import type { ProjectInfo, Source, SourceKind } from '../shared/api'
-import { checkDatabaseFiles, createDatabase, openDatabase, readCopy } from './database'
+import { checkDatabaseFiles, createDatabase, openDatabase, readCopy, ROWS_AT_ONCE } from './database'
 import { countItems, deleteFiles } from './items'
-import { ROWS_AT_ONCE, Scanner, type ScanOptions } from './scanner'
+import { Scanner, type ScanOptions } from './scanner'
 import { inspectSource } from './source-folder'
 
 const DATABASE = 'winnow.db'
@@ -106,12 +106,18 @@ export class Project {
     return Number(lastInsertRowid)
   }
 
+  /** Another kind has other metadata, so the source has to be scanned again. That doesn't read its media again. */
   updateSource(id: number, changes: { kind?: SourceKind; label?: string }): void {
     const source = this.source(id)
     const kind = changes.kind ?? source.kind
     const label = (changes.label ?? source.label).trim()
     if (!label) throw new Error('A source needs a label.')
-    this.db.prepare('UPDATE sources SET kind = ?, label = ? WHERE id = ?').run(kind, label, id)
+    if (kind === source.kind) {
+      this.db.prepare('UPDATE sources SET label = ? WHERE id = ?').run(label, id)
+      return
+    }
+    this.#scanner.cancel(id)
+    this.db.prepare('UPDATE sources SET kind = ?, label = ?, scanned_at = NULL WHERE id = ?').run(kind, label, id)
   }
 
   /**
