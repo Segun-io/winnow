@@ -261,6 +261,70 @@ footer .quiet {
   font-size: 0.85rem;
 }
 
+.export h2 {
+  margin-bottom: 0.5rem;
+}
+
+.export section > p + p {
+  margin-top: 0.25rem;
+}
+
+.export .place {
+  display: flex;
+  align-items: center;
+  gap: 0.75rem;
+}
+
+.export .place button {
+  flex: none;
+  margin-left: auto;
+}
+
+.notices > li {
+  padding: 0.75rem 0;
+}
+
+.notices strong {
+  overflow-wrap: anywhere;
+}
+
+.obstacles > li {
+  border-color: var(--bad);
+}
+
+.notices details {
+  margin-top: 0.25rem;
+  font-size: 0.85rem;
+}
+
+.notices details li {
+  border: 0;
+  overflow-wrap: anywhere;
+}
+
+.folders > li {
+  display: flex;
+  justify-content: space-between;
+  gap: 1rem;
+  padding: 0.5rem 0;
+}
+
+.folders strong {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.folders span {
+  flex: none;
+  color: var(--muted);
+  font-variant-numeric: tabular-nums;
+}
+
+.export progress {
+  flex: 1;
+  accent-color: var(--accent);
+}
+
 dialog {
   max-width: 26rem;
   padding: 1.5rem;

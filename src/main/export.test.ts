@@ -1,0 +1,599 @@
+import {
+  appendFileSync,
+  chmodSync,
+  cpSync,
+  existsSync,
+  lstatSync,
+  mkdirSync,
+  mkdtempSync,
+  readdirSync,
+  readFileSync,
+  realpathSync,
+  renameSync,
+  rmSync,
+  statSync,
+  symlinkSync,
+  unlinkSync,
+  utimesSync,
+  writeFileSync,
+} from 'node:fs'
+import { tmpdir } from 'node:os'
+import { dirname, join, relative, sep } from 'node:path'
+import { afterEach, beforeAll, beforeEach, expect, test, vi } from 'vitest'
+import type { Expected, ExpectedItem } from '../../scripts/fixtures/expected.ts'
+import { generateFixtures } from '../../scripts/fixtures/generate.ts'
+import { snapshot } from '../../scripts/fixtures/snapshot.ts'
+import type { Decision, ExportCheck } from '../shared/api'
+import { folderNames } from './export-plan'
+import { importGuide } from './import-guide'
+import { Project, type ProjectOptions } from './project'
+import { decide, undo } from './review'
+
+// Scans wait for disk writes, which can take long on Windows CI.
+vi.setConfig({ testTimeout: 60_000, hookTimeout: 60_000 })
+
+const EXCLUDING = ['trashed', 'partner-shared', 'hidden', 'deleted']
+let generated: string
+let expected: Expected
+let root: string
+let project: Project
+/** Where the export goes. */
+let output: string
+
+beforeAll(async () => {
+  generated = mkdtempSync(join(tmpdir(), 'winnow-export-fixtures-'))
+  ;({ expected } = await generateFixtures(generated))
+  return () => rmSync(generated, { recursive: true, force: true, maxRetries: 5 })
+})
+
+beforeEach(async () => {
+  root = realpathSync.native(mkdtempSync(join(tmpdir(), 'winnow-export-')))
+  output = join(root, 'output')
+  mkdirSync(output)
+  mkdirSync(join(root, 'project'))
+  project = await Project.create(join(root, 'project'))
+})
+
+afterEach(() => {
+  project.close()
+  rmSync(root, { recursive: true, force: true, maxRetries: 5 })
+})
+
+async function reopen(options: ProjectOptions): Promise<void> {
+  project.close()
+  project = await Project.open(project.path, options)
+}
+
+function folder(name: string, files: Record<string, string>): string {
+  const dir = join(root, name)
+  for (const [path, content] of Object.entries(files)) {
+    mkdirSync(dirname(join(dir, path)), { recursive: true })
+    writeFileSync(join(dir, path), content)
+  }
+  return dir
+}
+
+async function scan(id: number, state = 'finished'): Promise<void> {
+  project.scan(id)
+  await vi.waitFor(async () => {
+    const { sources } = await project.info()
+    expect(sources.find((source) => source.id === id)!.scan.state).toBe(state)
+  }, 30_000)
+}
+
+async function addAndScan(path: string): Promise<number> {
+  const id = await project.addSource(path)
+  await scan(id)
+  return id
+}
+
+/** Copies of the fixtures' sources, all in the project. */
+async function addFixtures(): Promise<void> {
+  for (const { name } of expected.sources) {
+    cpSync(join(generated, name), join(root, 'sources', name), { recursive: true, preserveTimestamps: true })
+    await addAndScan(join(root, 'sources', name))
+  }
+}
+
+function decideOn(hashes: string[], decision: Decision): void {
+  const wanted = new Set(hashes)
+  decide(project.db, project.review({ kind: 'all' }).items.filter(({ hash }) => wanted.has(hash)), decision)
+}
+
+/** By the names of files. */
+const stage = (...names: string[]) =>
+  decideOn(project.review({ kind: 'all' }).items.filter(({ name }) => names.includes(name)).map(({ hash }) => hash), 'staged')
+
+async function runExport(check?: ExportCheck, acceptProblems = false) {
+  const { plan } = check ?? (await project.checkExport(output))
+  return project.runExport(output, plan, acceptProblems)
+}
+
+/** All files in a folder, with forward slashes. */
+function filesIn(dir: string): string[] {
+  return readdirSync(dir, { recursive: true, withFileTypes: true })
+    .filter((entry) => !entry.isDirectory())
+    .map((entry) => relative(dir, join(entry.parentPath, entry.name)).replaceAll(sep, '/'))
+    .sort()
+}
+
+/** Those of the output folder that are in the folder of a source. */
+const exported = () => filesIn(output).filter((path) => path.includes('/'))
+const obstacles = async (path: string | null = output) => (await project.checkExport(path)).obstacles
+const texts = async (path?: string) => (await obstacles(path)).map(({ text }) => text).join('\n')
+
+const groupOf = ({ group, sha1 }: ExpectedItem) => group ?? sha1
+const isExcluded = ({ flags }: ExpectedItem) => flags.some((flag) => EXCLUDING.includes(flag))
+
+/** Stages every other group of the fixtures and discards half of the others. Returns the staged ones. */
+function decideOnFixtures(): Set<string> {
+  const groups = [...new Set(expected.items.map(groupOf))]
+  const staged = groups.filter((_, index) => index % 2 === 0)
+  decideOn(staged, 'staged')
+  decideOn(groups.filter((_, index) => index % 4 === 1), 'discarded')
+  return new Set(staged)
+}
+
+/** What the output folder should have, going by `expected.json` alone. */
+function expectedFiles(staged: Set<string>, isIncluded: (item: ExpectedItem) => boolean): string[] {
+  const media = new Set(expected.items.flatMap(({ locations }) => locations.map(({ source, path }) => `${source}/${path}`)))
+  const wanted = expected.items.filter((item) => staged.has(groupOf(item)) && isIncluded(item))
+  const others = expected.sources.flatMap(({ name }) => filesIn(join(generated, name)).map((path) => `${name}/${path}`))
+  return [
+    ...wanted.flatMap(({ locations }) => locations.map(({ source, path }) => `${source}/${path}`)),
+    ...others.filter((path) => !media.has(path)),
+  ].sort()
+}
+
+test('exports every file of what is staged and all metadata, and changes nothing in the sources', async () => {
+  await addFixtures()
+  // What its source excludes can only be decided about while it is included.
+  project.setIncludeSourceExcluded(true)
+  const staged = decideOnFixtures()
+  decideOn(expected.items.filter(isExcluded).map(groupOf), 'staged')
+  for (const item of expected.items.filter(isExcluded)) staged.add(groupOf(item))
+  project.setIncludeSourceExcluded(false)
+  const before = snapshot(join(root, 'sources'))
+
+  const check = await project.checkExport(output)
+  expect(check).toMatchObject({ obstacles: [], problems: [], leftovers: 0, finishedFiles: 0 })
+  expect(check.counts.unreviewed).toBeGreaterThan(0)
+  expect(await runExport(check)).toEqual({ state: 'finished', guide: join(output, 'IMPORT.md') })
+
+  const files = expectedFiles(staged, (item) => !isExcluded(item))
+  expect(exported()).toEqual(files)
+  expect(filesIn(output).filter((path) => !path.includes('/'))).toEqual(['IMPORT.md', 'winnow-manifest.csv'])
+  for (const path of files) {
+    expect(readFileSync(join(output, path)).equals(readFileSync(join(generated, path))), path).toBe(true)
+    // On the same drive, they are the same files.
+    expect(statSync(join(output, path)).nlink, path).toBeGreaterThan(1)
+  }
+  expect(snapshot(join(root, 'sources'))).toEqual(before)
+
+  // Again, with what the sources exclude. Nothing else changes.
+  project.setIncludeSourceExcluded(true)
+  expect(await runExport()).toMatchObject({ state: 'finished' })
+  expect(exported()).toEqual(expectedFiles(staged, () => true))
+  expect(exported().length).toBeGreaterThan(files.length)
+  expect(snapshot(join(root, 'sources'))).toEqual(before)
+})
+
+test('the manifest has every photo and video at every location, with its decision', async () => {
+  await addFixtures()
+  const staged = decideOnFixtures()
+  await runExport()
+  const [header, ...rows] = readFileSync(join(output, 'winnow-manifest.csv'), 'utf8').trimEnd().split('\n')
+  expect(header).toBe('hash,decision,source,path,date,exported')
+  const locations = expected.items.flatMap((item) =>
+    item.locations.map(({ source, path }) => {
+      const isStaged = staged.has(groupOf(item)) && !isExcluded(item)
+      const index = [...new Set(expected.items.map(groupOf))].indexOf(groupOf(item))
+      const decision = isStaged ? 'staged' : index % 4 === 1 && !isExcluded(item) ? 'discarded' : 'unreviewed'
+      // None of the fixtures' names has a comma or quote in it.
+      return [item.sha1, isExcluded(item) ? 'unreviewed' : decision, source, path, item.capturedAt, isStaged ? 'yes' : 'no'].join(',')
+    }),
+  )
+  // Hidden items can't be decided about.
+  expect(rows.sort()).toEqual(locations.sort())
+})
+
+test('copies where links are not possible, with the time of each file, and links otherwise', async () => {
+  const dir = folder('photos', { '2020/a.jpg': 'a', 'a.xmp': 'about a', 'b.jpg': 'b' })
+  const takenAt = new Date('2003-02-01T10:11:12.345Z')
+  utimesSync(join(dir, '2020/a.jpg'), takenAt, takenAt)
+  utimesSync(join(dir, 'a.xmp'), takenAt, new Date('2004-01-01T00:00:00Z'))
+  await addAndScan(dir)
+  stage('a.jpg')
+  await reopen({ copyExports: true })
+  const before = snapshot(dir)
+  expect(await runExport()).toMatchObject({ state: 'finished' })
+  expect(exported()).toEqual(['photos/2020/a.jpg', 'photos/a.xmp'])
+  for (const path of ['2020/a.jpg', 'a.xmp']) {
+    const [copy, original] = [statSync(join(output, 'photos', path)), statSync(join(dir, path))]
+    expect(copy.nlink).toBe(1)
+    expect(copy.ino).not.toBe(original.ino)
+    expect(Math.abs(copy.mtimeMs - original.mtimeMs)).toBeLessThan(1)
+    expect(readFileSync(join(output, 'photos', path))).toEqual(readFileSync(join(dir, path)))
+  }
+  expect(snapshot(dir)).toEqual(before)
+  expect(existsSync(join(output, '.winnow-partial'))).toBe(false)
+})
+
+test.each([false, true])('a second export changes nothing, and goes on where one was interrupted (copies: %s)', async (copyExports) => {
+  await addFixtures()
+  decideOnFixtures()
+  await reopen({ copyExports })
+  await runExport()
+  const before = snapshot(output)
+  const check = await project.checkExport(output)
+  expect(check.finishedFiles).toBe(exported().length)
+  expect(await runExport(check)).toMatchObject({ state: 'finished' })
+  expect(snapshot(output)).toEqual(before)
+
+  // As if the app had crashed: some files are missing, and one was being copied.
+  for (const path of ['icloud/Albums/Coast.csv', exported().find((path) => path.endsWith('.jpg'))!]) unlinkSync(join(output, path))
+  unlinkSync(join(output, 'IMPORT.md'))
+  mkdirSync(join(output, '.winnow-partial'))
+  writeFileSync(join(output, '.winnow-partial/x'), 'half')
+  await runExport()
+  const files = (snapshot: Record<string, string>) =>
+    Object.fromEntries(Object.entries(snapshot).filter(([path, state]) => !state.startsWith('not a file') && path.includes(sep)))
+  expect(files(snapshot(output))).toEqual(files(before))
+  expect(existsSync(join(output, 'IMPORT.md'))).toBe(true)
+  expect(existsSync(join(output, '.winnow-partial'))).toBe(false)
+})
+
+test('a later export takes out what is no longer staged, and nothing that is not a copy of a file in the source', async () => {
+  const dir = folder('photos', { 'a.jpg': 'a', 'b.jpg': 'b', 'c.jpg': 'c' })
+  await addAndScan(dir)
+  stage('a.jpg', 'b.jpg')
+  await runExport()
+  undo(project.db)
+  stage('a.jpg', 'c.jpg')
+  const check = await project.checkExport(output)
+  expect(check).toMatchObject({ obstacles: [], leftovers: 1, finishedFiles: 1 })
+  await runExport(check)
+  expect(exported()).toEqual(['photos/a.jpg', 'photos/c.jpg'])
+  expect(filesIn(dir)).toEqual(['a.jpg', 'b.jpg', 'c.jpg'])
+
+  // One that the source doesn't have, one that isn't staged and has another content, and one that was edited.
+  writeFileSync(join(output, 'photos/mine.jpg'), 'mine')
+  writeFileSync(join(output, 'photos/b.jpg'), 'edited')
+  unlinkSync(join(output, 'photos/a.jpg'))
+  writeFileSync(join(output, 'photos/a.jpg'), 'edited too')
+  const before = snapshot(output)
+  expect(await obstacles()).toMatchObject([{ files: ['a.jpg', 'b.jpg', 'mine.jpg'] }])
+  await expect(runExport()).rejects.toThrow('3 files that are not a copy')
+  expect(snapshot(output)).toEqual(before)
+})
+
+test('a file whose time is only about right is compared by its content', async () => {
+  // As on a drive that stores times in steps of two seconds.
+  const dir = folder('photos', { 'a.jpg': 'a', 'b.jpg': 'b' })
+  for (const name of ['a.jpg', 'b.jpg']) utimesSync(join(dir, name), 1_600_000_001, 1_600_000_001)
+  await addAndScan(dir)
+  stage('a.jpg', 'b.jpg')
+  await reopen({ copyExports: true })
+  await runExport()
+  const age = (name: string) => utimesSync(join(output, 'photos', name), 1_600_000_000, 1_600_000_000)
+  age('a.jpg')
+  const before = snapshot(output)
+  expect(await runExport()).toMatchObject({ state: 'finished' })
+  expect(snapshot(output)).toEqual(before)
+
+  writeFileSync(join(output, 'photos/a.jpg'), 'x')
+  age('a.jpg')
+  expect(await runExport()).toMatchObject({ state: 'incomplete', failures: [{ path: 'photos/a.jpg' }] })
+  expect(readFileSync(join(output, 'photos/a.jpg'), 'utf8')).toBe('x')
+  expect(existsSync(join(output, 'IMPORT.md'))).toBe(false)
+  // Nor is it deleted when it is no longer staged.
+  undo(project.db)
+  stage('b.jpg')
+  expect(await runExport()).toMatchObject({ state: 'incomplete' })
+  expect(readFileSync(join(output, 'photos/a.jpg'), 'utf8')).toBe('x')
+})
+
+test('refuses an output folder in a source, or one whose folders would be one, also through links', async () => {
+  const dir = folder('exports/photos', { 'sub/a.jpg': 'a' })
+  await addAndScan(dir)
+  stage('a.jpg')
+  const { plan } = await project.checkExport(output)
+  symlinkSync(dir, join(root, 'alias'), 'junction')
+  const before = snapshot(root)
+  for (const path of [dir, join(dir, 'sub'), join(root, 'alias'), join(root, 'alias/sub')]) {
+    expect(await texts(path), path).toContain('in the source “photos”')
+    await expect(project.runExport(path, plan, true)).rejects.toThrow('in the source “photos”')
+  }
+  // `<output>/photos` is the source.
+  expect(await texts(join(root, 'exports'))).toContain('is already there')
+  expect(await texts(project.path)).toContain('project’s own folder')
+  expect(await texts(join(project.path, 'thumbs'))).toContain('project’s own folder')
+  expect(await texts(join(root, 'nowhere'))).toContain('is not there')
+  expect(snapshot(root)).toEqual(before)
+})
+
+test('writes nothing through a link in the output folder', async () => {
+  const dir = folder('photos', { 'sub/a.jpg': 'a', 'other/b.txt': 'b' })
+  await addAndScan(dir)
+  stage('a.jpg')
+  const before = snapshot(dir)
+  symlinkSync(dir, join(output, 'photos'), 'junction')
+  expect(await texts()).toContain('is in the way')
+  unlinkSync(join(output, 'photos'))
+  mkdirSync(join(output, 'photos'))
+  symlinkSync(join(dir, 'sub'), join(output, 'photos/sub'), 'junction')
+  expect(await obstacles()).toMatchObject([{ files: ['sub'] }])
+  await expect(runExport()).rejects.toThrow('Nothing was exported')
+  expect(snapshot(dir)).toEqual(before)
+})
+
+/** So many that there is time to interfere with an export before the last one's turn, which is by name. */
+const manyFiles = (path: (index: number) => string) =>
+  Object.fromEntries(Array.from({ length: 300 }, (_, index) => [path(index), `photo ${index}`]))
+
+/** Resolves once everything was looked at, and the export begins to write. */
+async function exportBegins(): Promise<void> {
+  while (!project.exportProgress()?.totalFiles) await new Promise((resolve) => setImmediate(resolve))
+}
+
+test('a folder of the output that becomes a link during the export is not written to', async () => {
+  const dir = folder('photos', { ...manyFiles((index) => `first/${index}.jpg`), 'last/a.xmp': 'a' })
+  const elsewhere = folder('elsewhere', { 'x.txt': 'x' })
+  await addAndScan(dir)
+  decideOn(project.review({ kind: 'all' }).items.map(({ hash }) => hash), 'staged')
+  const { plan } = await project.checkExport(output)
+  const running = project.runExport(output, plan, false)
+  await exportBegins()
+  mkdirSync(join(output, 'photos'), { recursive: true })
+  symlinkSync(elsewhere, join(output, 'photos/last'), 'junction')
+  expect(await running).toMatchObject({ state: 'incomplete', failures: [{ path: 'photos/last/a.xmp' }] })
+  expect(filesIn(elsewhere)).toEqual(['x.txt'])
+})
+
+test('does not replace documents that are not from Winnow', async () => {
+  await addAndScan(folder('photos', { 'a.jpg': 'a' }))
+  stage('a.jpg')
+  writeFileSync(join(output, 'IMPORT.md'), 'my notes')
+  expect(await texts()).toContain('is not from Winnow')
+  await expect(runExport()).rejects.toThrow('is not from Winnow')
+  expect(readFileSync(join(output, 'IMPORT.md'), 'utf8')).toBe('my notes')
+})
+
+test('stops for a source that is not there, or has other files than when it was scanned', async () => {
+  const dir = folder('photos', { 'a.jpg': 'a', 'b.jpg': 'b', 'a.xmp': 'about a' })
+  const id = await addAndScan(dir)
+  stage('a.jpg')
+  const { plan } = await project.checkExport(output)
+  const refuses = async (...files: string[]) => {
+    expect(await obstacles()).toMatchObject([{ source: 'photos', files }])
+    expect(await obstacles(null)).toMatchObject([{ source: 'photos', files }])
+    await expect(project.runExport(output, plan, true)).rejects.toThrow('Nothing was exported. photos: ')
+    expect(readdirSync(output)).toEqual([])
+  }
+  writeFileSync(join(dir, 'a.jpg'), 'changed')
+  writeFileSync(join(dir, 'new.jpg'), 'new')
+  unlinkSync(join(dir, 'b.jpg'))
+  await refuses('a.jpg', 'b.jpg', 'new.jpg')
+  await scan(id)
+  // What replaced it is another photo, which nobody looked at.
+  expect(await project.checkExport(output)).toMatchObject({ obstacles: [], counts: { staged: 0, unreviewed: 2 } })
+
+  appendFileSync(join(dir, 'a.xmp'), ', and more')
+  await refuses('a.xmp')
+  await scan(id)
+  // Finder and Explorer do that when the user only looks.
+  writeFileSync(join(dir, '.DS_Store'), 'x')
+  expect(await obstacles()).toEqual([])
+  await runExport()
+  expect(exported()).toEqual(['photos/a.xmp'])
+  rmSync(output, { recursive: true })
+  mkdirSync(output)
+
+  renameSync(dir, join(root, 'moved'))
+  await refuses()
+  // A drive that is gone can leave its folder.
+  mkdirSync(dir)
+  expect(await texts()).toContain('3 files were')
+})
+
+test('a file that changes during the export is not exported, and there are no instructions then', async () => {
+  const dir = folder('photos', manyFiles((index) => `${index}.jpg`))
+  await addAndScan(dir)
+  decideOn(project.review({ kind: 'all' }).items.map(({ hash }) => hash), 'staged')
+  const { plan } = await project.checkExport(output)
+  const running = project.runExport(output, plan, false)
+  await exportBegins()
+  // The last one by name, so its turn is still to come.
+  writeFileSync(join(dir, '99.jpg'), 'something else')
+  expect(await running).toMatchObject({ state: 'incomplete', failures: [{ path: 'photos/99.jpg' }] })
+  expect(exported()).toHaveLength(299)
+  expect(existsSync(join(output, 'IMPORT.md'))).toBe(false)
+  expect(await obstacles()).toMatchObject([{ source: 'photos', files: ['99.jpg'] }])
+})
+
+test('a copy whose content is not what was reviewed is not kept, though it looks the same', async () => {
+  const dir = folder('photos', { 'a.jpg': 'first' })
+  const at = new Date('2020-01-01T00:00:00Z')
+  utimesSync(join(dir, 'a.jpg'), at, at)
+  await addAndScan(dir)
+  stage('a.jpg')
+  writeFileSync(join(dir, 'a.jpg'), 'other')
+  utimesSync(join(dir, 'a.jpg'), at, at)
+  await reopen({ copyExports: true })
+  expect(await runExport()).toMatchObject({ state: 'incomplete', failures: [{ path: 'photos/a.jpg' }] })
+  expect(filesIn(output)).toEqual([])
+})
+
+test('a group is exported by its one decision, also what joined it later', async () => {
+  const dir = folder('photos', { 'a.jpg': 'still', 'b.jpg': 'other still', 'b.mov': 'other moving' })
+  const id = await addAndScan(dir)
+  stage('a.jpg')
+  writeFileSync(join(dir, 'a.mov'), 'moving')
+  await scan(id)
+  await runExport()
+  expect(exported()).toEqual(['photos/a.jpg', 'photos/a.mov'])
+
+  // Two that were decided differently before they turned out to belong together.
+  rmSync(join(dir, 'b.mov'))
+  await scan(id)
+  stage('b.jpg')
+  project.db.prepare("UPDATE items SET decision = 'discarded', decided_at = 0 WHERE type = 'video' AND group_id IS NULL").run()
+  writeFileSync(join(dir, 'b.mov'), 'other moving')
+  await scan(id)
+  expect((await project.checkExport(output)).counts).toEqual({ unreviewed: 1, staged: 1, discarded: 0 })
+  await runExport()
+  expect(exported()).toEqual(['photos/a.jpg', 'photos/a.mov'])
+})
+
+test('waits for a source that is being removed', async () => {
+  await addAndScan(folder('photos', { 'a.jpg': 'a' }))
+  const id = await addAndScan(folder('other', { 'a.jpg': 'a' }))
+  // They are removed in batches.
+  project.db.prepare(`
+    WITH RECURSIVE numbers (number) AS (SELECT 1 UNION ALL SELECT number + 1 FROM numbers WHERE number < 2500)
+    INSERT INTO files (source_id, path, role, size, modified_at, folder_version) SELECT ?, number || '.txt', 'other', 1, 1, 1 FROM numbers`).run(id)
+  const removing = project.removeSource(id)
+  expect(await texts()).toContain('still being removed')
+  await removing
+  expect(await obstacles()).toEqual([])
+})
+
+test('stops for a source whose scan did not finish or failed', async () => {
+  const dir = folder('photos', { 'a.jpg': 'a' })
+  const id = await project.addSource(dir)
+  expect(await obstacles()).toMatchObject([{ source: 'photos', text: expect.stringContaining('did not finish') as string }])
+  await scan(id)
+  stage('a.jpg')
+  expect(await obstacles()).toEqual([])
+  rmSync(join(dir, 'a.jpg'))
+  await scan(id, 'failed')
+  const { plan, obstacles: found } = await project.checkExport(output)
+  expect(found[0]).toMatchObject({ source: 'photos', text: expect.stringContaining('did not finish') as string })
+  await expect(project.runExport(output, plan, true)).rejects.toThrow('did not finish')
+  expect(readdirSync(output)).toEqual([])
+})
+
+test('files that could not be read have to be accepted first', async () => {
+  const dir = folder('photos', { 'a.jpg': 'a', 'empty.jpg': '', 'a.jpg.json': 'not JSON' })
+  const id = await project.addSource(dir)
+  project.updateSource(id, { kind: 'google-takeout' })
+  await scan(id)
+  stage('a.jpg')
+  const check = await project.checkExport(output)
+  expect(check.problems).toMatchObject([
+    { source: 'photos', metadata: [{ path: 'a.jpg.json' }], media: [{ path: 'empty.jpg', error: 'The file is empty.' }] },
+  ])
+  await expect(runExport(check)).rejects.toThrow('could not be read')
+  expect(readdirSync(output)).toEqual([])
+  expect(await runExport(check, true)).toMatchObject({ state: 'finished' })
+  expect(exported()).toEqual(['photos/a.jpg', 'photos/a.jpg.json'])
+})
+
+test('exports nothing if something changed since the user saw what would be exported', async () => {
+  const dir = folder('photos', { 'a.jpg': 'a', 'b.jpg': 'b' })
+  const id = await addAndScan(dir)
+  stage('a.jpg')
+  const check = await project.checkExport(output)
+  stage('b.jpg')
+  await expect(runExport(check)).rejects.toThrow('something changed')
+  undo(project.db)
+  project.updateSource(id, { label: 'Mine' })
+  await expect(runExport(check)).rejects.toThrow('something changed')
+  project.updateSource(id, { label: 'photos' })
+  expect(readdirSync(output)).toEqual([])
+  expect(await runExport(check)).toMatchObject({ state: 'finished' })
+})
+
+test('can be canceled, also by closing the project, and goes on later', async () => {
+  const names = Array.from({ length: 500 }, (_, index) => `${index}.jpg`)
+  await addAndScan(folder('photos', Object.fromEntries(names.map((name) => [name, name]))))
+  decideOn(project.review({ kind: 'all' }).items.map(({ hash }) => hash), 'staged')
+  const { plan } = await project.checkExport(output)
+  for (const stop of [() => project.cancelExport(), () => project.close()]) {
+    const running = project.runExport(output, plan, false)
+    await expect(project.runExport(output, plan, false)).rejects.toThrow('running already')
+    while (!project.exportProgress()?.doneFiles) await new Promise((resolve) => setImmediate(resolve))
+    stop()
+    expect(await running).toEqual({ state: 'canceled' })
+    expect(exported().length).toBeLessThan(500)
+    expect(existsSync(join(output, 'IMPORT.md'))).toBe(false)
+  }
+  project = await Project.open(project.path)
+  expect(await runExport()).toMatchObject({ state: 'finished' })
+  expect(exported()).toHaveLength(500)
+})
+
+// Windows and root ignore the mode.
+test.skipIf(process.platform === 'win32' || process.getuid?.() === 0)(
+  'a replaced edited copy is not exported by the decision about the one before, however often its JSON cannot be read',
+  async () => {
+    const json = JSON.stringify({ title: 'a.jpg', photoTakenTime: { timestamp: '1600000000' }, trashed: true })
+    const dir = folder('photos', { 'a.jpg': 'a', 'a-edited.jpg': 'edited', 'a.jpg.json': json })
+    const id = await addAndScan(dir)
+    project.setIncludeSourceExcluded(true)
+    stage('a.jpg')
+    project.setIncludeSourceExcluded(false)
+    writeFileSync(join(dir, 'a-edited.jpg'), 'another edit')
+    chmodSync(join(dir, 'a.jpg.json'), 0)
+    for (let attempt = 0; attempt < 3; attempt++) {
+      await scan(id)
+      const { problems, folders, counts } = await project.checkExport(output)
+      expect(problems).toMatchObject([{ metadata: [{ path: 'a.jpg.json' }] }])
+      expect(folders).toMatchObject([{ mediaFiles: 0 }])
+      expect(counts).toEqual({ unreviewed: 1, staged: 0, discarded: 0 })
+    }
+    chmodSync(join(dir, 'a.jpg.json'), 0o644)
+    await scan(id)
+    expect(await project.checkExport(output)).toMatchObject({ problems: [], folders: [{ mediaFiles: 0 }], counts: { unreviewed: 0 } })
+  },
+)
+
+test('IMPORT.md has one command for each source, with exactly the flags for its kind, and no key', async () => {
+  await addFixtures()
+  await runExport()
+  const guide = readFileSync(join(output, 'IMPORT.md'), 'utf8')
+  const commands = guide.split('\n').filter((line) => line.startsWith('immich-go '))
+  const flags = {
+    'google-takeout': ['upload', 'from-google-photos', '--include-unmatched', '--include-trashed'],
+    icloud: ['upload', 'from-icloud', '--concurrent-tasks=1'],
+    folder: ['upload', 'from-folder'],
+  }
+  expect(commands).toEqual(
+    expected.sources.map(({ name, kind }) =>
+      ['immich-go', ...flags[kind], '--server=<URL>', '--api-key=<KEY>', `'--log-file=${join(output, `immich-go ${name}.log`)}'`, `'${join(output, name)}'`].join(' '),
+    ),
+  )
+  expect(guide.match(/--api-key=\S+/g)).toEqual(expected.sources.map(() => '--api-key=<KEY>'))
+  expect(guide).toContain('v0.32.0')
+  expect(guide).toContain('key of an admin')
+  expect(guide).toContain('one after another')
+  expect(guide).toContain('gets the tag `takeout-1`')
+  expect(guide).toMatch(/share a JSON file/)
+})
+
+test('commands take any path as it is', () => {
+  const folders = [{ name: 'Ana’s', source: { kind: 'folder' }, mediaFiles: 1, items: 1 }]
+  const command = (output: string, platform: string) =>
+    importGuide({ folders, items: 1 } as unknown as Parameters<typeof importGuide>[0], output, platform as NodeJS.Platform)
+      .split('\n').find((line) => line.startsWith('immich-go '))
+  expect(command("/it's $HOME", 'darwin')).toContain(`'${join("/it'\\''s $HOME", 'Ana’s')}'`)
+  expect(command('/x', 'win32')).toContain(`Ana’’s'`)
+})
+
+test('gives each source a folder with a name that works everywhere', () => {
+  expect(folderNames(['Phone', 'phone', 'phone 2', 'IMPORT.md', 'a/b\\c:d*[e]?', '..', ' .hidden. ', 'con', 'NUL.x', 'old.zip', '\u0001'])).toEqual([
+    'Phone', 'phone 2', 'phone 2 2', 'IMPORT.md 2', 'a_b_c_d__e__', 'source', 'hidden', 'con_', 'NUL_x_', 'old_zip_', '_',
+  ])
+  const [long] = folderNames(['🏖'.repeat(300)])
+  expect(Buffer.byteLength(long!)).toBeLessThan(255)
+})
+
+test('sources with one label are exported apart', async () => {
+  await addAndScan(folder('one/photos', { 'a.jpg': 'a' }))
+  const second = await addAndScan(folder('two/photos', { 'a.jpg': 'b' }))
+  project.updateSource(second, { label: 'photos' })
+  decideOn(project.review({ kind: 'all' }).items.map(({ hash }) => hash), 'staged')
+  await runExport()
+  expect(exported()).toEqual(['photos 2/a.jpg', 'photos/a.jpg'])
+  expect(lstatSync(join(output, 'photos')).isDirectory()).toBe(true)
+})

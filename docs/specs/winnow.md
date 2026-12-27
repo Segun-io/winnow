@@ -150,6 +150,15 @@ Chosen by the user over the alternatives:
   matching being perfect; Winnow's matching only feeds dates and albums for display. The spike
   ([#5](https://github.com/Segun-io/winnow/issues/5)) confirmed on fixtures that immich-go ignores metadata whose
   media is absent and gives the remaining files the same dates and albums.
+- **The export is exact, or says that it isn't.** It first compares every source with its last scan, by the names, sizes
+  and times of all files, and stops if one is missing, has changed, or has a scan that didn't finish. What the scan
+  couldn't read has to be accepted by the user. Each file is looked at again when its turn comes, and a copy has to have
+  the hash that was reviewed. A link is not read, so there the size and time have to do, as they do for a rescan.
+  At the end the output is listed and compared with the plan, and only then is `IMPORT.md` written.
+- **Exporting again** brings the same output folder up to date. It takes out what is no longer staged, but deletes only what
+  is certainly a copy of a file that the source still has. With anything else in the folders of the sources, it stops.
+- **Files that Finder and Explorer add** (`.DS_Store`, `Thumbs.db`, `desktop.ini`) are not exported. They change whenever
+  someone looks at a folder, and as a hard link that would change the one in the source.
 - **immich-go does the import.** Winnow writes folders in each format's native layout and the immich-go commands
   (`upload from-google-photos`, `upload from-icloud`, `upload from-folder`) to run on them. It does not call Immich.
 - **Decisions are made on items, not files.** Discarding an item drops all of its files from all sources' exports;

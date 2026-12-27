@@ -140,6 +140,65 @@ export interface Undone {
   hidden: number
 }
 
+/** What an export would do, and what stands in its way. */
+export interface ExportCheck {
+  /** Why it can't be done now. Empty if it can. */
+  obstacles: ExportObstacle[]
+  /** The user has to accept these first. */
+  problems: ExportProblem[]
+  /** Of the whole project, as in `Review`. */
+  counts: Counts
+  hidden: Counts
+  folders: ExportFolder[]
+  /** How many files of an earlier export are in the folder but no longer belong there. They are deleted. */
+  leftovers: number
+  /** How many files are there already. */
+  finishedFiles: number
+  /** Says what exactly would be done. If that changes, this is another string. */
+  plan: string
+}
+
+export interface ExportObstacle {
+  /** The label of the source that it is about, if it is about one. */
+  source: string | null
+  text: string
+  /** The paths of files that it is about, if there are any. Not all, if there are many. */
+  files: string[]
+}
+
+/**
+ * What the last scan of a source couldn't read, or not all of. Without its metadata, a photo that the source excludes
+ * can look like any other one. A photo or video that wasn't read wasn't reviewed either, and is not exported.
+ */
+export interface ExportProblem {
+  source: string
+  metadata: UnreadableFile[]
+  media: UnreadableFile[]
+}
+
+/** What one source is exported to. */
+export interface ExportFolder {
+  source: string
+  /** Its name in the folder that the user picked. */
+  name: string
+  /** Photos and videos, at all of their locations. */
+  mediaFiles: number
+  /** All others, such as the metadata. */
+  otherFiles: number
+}
+
+export interface ExportProgress {
+  doneFiles: number
+  totalFiles: number
+}
+
+export type ExportResult =
+  /** Everything is there, and nothing else. `guide` is the path of `IMPORT.md`. */
+  | { state: 'finished'; guide: string }
+  /** There can be more failures: it stops if there are many. There is no `IMPORT.md`. */
+  | { state: 'incomplete'; failures: UnreadableFile[] }
+  | { state: 'canceled' }
+
 export interface RecentProject {
   path: string
   name: string
@@ -197,6 +256,20 @@ export interface WinnowApi {
   decide(items: SeenItem[], decision: Decision): Promise<boolean>
   /** Takes back the last action, also one from before a restart. Null if there is none left. */
   undo(): Promise<Undone | null>
+
+  /** Asks for the folder to export to. Null if the user cancels. */
+  pickExportFolder(): Promise<string | null>
+  /** Compares the sources and that folder with what was scanned and decided. Without a folder, only the sources. */
+  checkExport(output: string | null): Promise<ExportCheck>
+  /**
+   * Exports what is staged, and resolves once that has ended. Rejects, and changes nothing, unless that is still the `plan`
+   * that `checkExport` returned, without obstacles, and its problems are accepted if there are any.
+   */
+  runExport(output: string, plan: string, acceptProblems: boolean): Promise<ExportResult>
+  /** Null if none is running. */
+  getExportProgress(): Promise<ExportProgress | null>
+  /** What was exported until then stays, and the next export goes on from there. */
+  cancelExport(): Promise<void>
 }
 
 /**
@@ -239,4 +312,9 @@ export const API_CHANNELS: Record<keyof WinnowApi, string> = {
   getItemDetails: 'review:details',
   decide: 'review:decide',
   undo: 'review:undo',
+  pickExportFolder: 'export:pick',
+  checkExport: 'export:check',
+  runExport: 'export:run',
+  getExportProgress: 'export:progress',
+  cancelExport: 'export:cancel',
 }

@@ -16,10 +16,11 @@ interface Props {
   project: ProjectInfo
   run: Run
   onReview: () => void
+  onExport: () => void
   onClose: () => void
 }
 
-export function SourcesScreen({ project, run, onReview, onClose }: Props) {
+export function SourcesScreen({ project, run, onReview, onExport, onClose }: Props) {
   // Listing a large export takes a while, more so on an external drive.
   const [listing, setListing] = useState(false)
   const list = async (request: () => Promise<void>) => {
@@ -38,6 +39,9 @@ export function SourcesScreen({ project, run, onReview, onClose }: Props) {
         <div className="buttons">
           <button className="primary" disabled={project.items === 0} onClick={onReview}>
             Review
+          </button>
+          <button disabled={listing || project.items === 0} onClick={onExport}>
+            Export
           </button>
           <button disabled={listing} onClick={onClose}>
             Close project
@@ -201,12 +205,13 @@ function timeLeft(seconds: number): string {
   return `about ${Math.floor(minutes / 60)} h ${minutes % 60} min`
 }
 
-function UnreadableFiles({ files }: { files: UnreadableFile[] }) {
+/** `kind` says what they are, for one and for several. */
+export function UnreadableFiles({ files, kind = ['file', 'files'] }: { files: UnreadableFile[]; kind?: [string, string] }) {
   const shown = files.slice(0, 100)
   return (
     <details className="unreadable">
       <summary>
-        {files.length.toLocaleString()} {files.length === 1 ? 'file' : 'files'} could not be fully read
+        {files.length.toLocaleString()} {files.length === 1 ? kind[0] : kind[1]} could not be fully read
       </summary>
       <ul>
         {shown.map(({ path, error }) => (

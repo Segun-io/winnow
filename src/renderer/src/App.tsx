@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import type { ProjectInfo, RecentProject } from '../../shared/api'
 import { DiagnosticsScreen } from './DiagnosticsScreen'
+import { ExportScreen } from './ExportScreen'
 import { ReviewScreen, type ReviewState } from './ReviewScreen'
 import { isScanning, SourcesScreen } from './SourcesScreen'
 import { StartScreen } from './StartScreen'
@@ -13,6 +14,9 @@ interface State {
 /** While a scan runs, its progress is asked for this long after the previous answer. */
 const PROGRESS_INTERVAL_MS = 500
 
+/** What an open project shows. */
+type Screen = 'sources' | 'review' | 'export'
+
 const REVIEW_AT_START: ReviewState = { place: { kind: 'all' }, view: 'folder', filter: null }
 
 /** Carries out a request that may change the project, then shows the result or the error. */
@@ -22,8 +26,10 @@ export function App() {
   const [state, setState] = useState<State>()
   const [error, setError] = useState<string>()
   const [showDiagnostics, setShowDiagnostics] = useState(false)
-  const [isReviewing, setIsReviewing] = useState(false)
+  const [screen, setScreen] = useState<Screen>('sources')
   const [review, setReview] = useState(REVIEW_AT_START)
+  /** Where the user wants the export. Kept while they are on another screen. */
+  const [exportFolder, setExportFolder] = useState<string | null>(null)
   const lastRefresh = useRef(0)
 
   const refresh = useCallback(async () => {
@@ -67,16 +73,16 @@ export function App() {
   }, [state, refresh])
 
   if (showDiagnostics) return <DiagnosticsScreen onClose={() => setShowDiagnostics(false)} />
-  const show = (reviewing: boolean) => {
+  const show = (next: Screen) => {
     setError(undefined)
-    setIsReviewing(reviewing)
+    setScreen(next)
   }
   const alert = error && (
     <p className="error" role="alert">
       {error}
     </p>
   )
-  if (state?.project && isReviewing) {
+  if (state?.project && screen === 'review') {
     return (
       <main className="wide">
         {alert}
@@ -85,7 +91,26 @@ export function App() {
           state={review}
           onChange={setReview}
           onError={showError}
-          onShowSources={() => show(false)}
+          onShowSources={() => show('sources')}
+          onExport={() => show('export')}
+        />
+      </main>
+    )
+  }
+  if (state?.project && screen === 'export') {
+    return (
+      <main>
+        {alert}
+        <ExportScreen
+          folder={exportFolder}
+          onFolder={setExportFolder}
+          onError={showError}
+          onReview={() => show('review')}
+          onShowSources={() => {
+            show('sources')
+            // A source may have gone since.
+            void refresh()
+          }}
         />
       </main>
     )
@@ -98,10 +123,12 @@ export function App() {
           key={state.project.path}
           project={state.project}
           run={run}
-          onReview={() => show(true)}
+          onReview={() => show('review')}
+          onExport={() => show('export')}
           onClose={() => {
             // The next project has other folders.
             setReview(REVIEW_AT_START)
+            setExportFolder(null)
             void run(() => window.winnow.closeProject())
           }}
         />
