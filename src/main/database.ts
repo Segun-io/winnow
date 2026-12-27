@@ -122,6 +122,10 @@ function prepare(db: Database.Database): Database.Database {
         db.pragma(`user_version = ${MIGRATIONS.length}`)
       }).immediate()
     }
+    // Otherwise every transaction waits several times until the disk has written it, which blocks the app: 50 ms or more
+    // on a slow one. After a power cut, the last changes can be missing. After a crash of the app, nothing is.
+    db.pragma('journal_mode = WAL')
+    db.pragma('synchronous = NORMAL')
     return db
   } catch (error) {
     db.close()

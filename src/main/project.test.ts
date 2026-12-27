@@ -75,9 +75,10 @@ test('sources and their changes are there when the project is opened again', asy
   expect(() => project.updateSource(1, { label: ' ' })).toThrow('needs a label')
   await project.removeSource(2)
   project.close()
-  const before = snapshot(project.path)
+  const { 'winnow.db': database, thumbs } = snapshot(project.path)
   project = await Project.open(project.path)
-  expect(snapshot(project.path)).toEqual(before)
+  // SQLite has other files there while the project is open.
+  expect(snapshot(project.path)).toMatchObject({ 'winnow.db': database, thumbs })
   expect(await sources()).toEqual([{ ...first, kind: 'google-takeout', label: 'Phone' }])
 
   await project.addSource(folder('c'))
@@ -193,8 +194,28 @@ test('does not open a project whose database is the same file as one elsewhere',
   expect(snapshot(root)).toEqual(before)
 })
 
-test('recovers a database that a crash left half-written, but not inside a source', async () => {
+test('does not wait for the disk with every change', async () => {
+  for (const reopen of [false, true]) {
+    if (reopen) {
+      project.close()
+      project = await Project.open(project.path)
+    }
+    expect(project.db.pragma('journal_mode', { simple: true })).toBe('wal')
+    expect(project.db.pragma('synchronous', { simple: true })).toBe(1)
+  }
+  // So that the database alone is the whole project when it isn't open.
+  project.close()
+  expect(readdirSync(project.path).sort()).toEqual(['thumbs', 'winnow.db'])
+})
+
+test.each([
+  // As projects are.
+  ['wal', '-wal'],
+  // As they are while they are created.
+  ['delete', '-journal'],
+])('recovers a database that a crash left half-written, but not inside a source (journal mode %s)', async (mode, suffix) => {
   const source = folder('export', 'a.jpg')
+  project.db.pragma(`journal_mode = ${mode}`)
   await project.addSource(source)
   // With no cache, SQLite writes to the file before the transaction ends. That is what a crash would leave.
   project.db.pragma('cache_size = 1')
@@ -204,12 +225,13 @@ test('recovers a database that a crash left half-written, but not inside a sourc
   for (let number = 0; number < 2000; number++) add.run(`/unfinished/${number}`, 'Unfinished')
   const crashed = folder('crashed')
   const inSource = folder('export/project')
-  for (const name of ['winnow.db', 'winnow.db-journal']) {
+  for (const name of ['winnow.db', `winnow.db${suffix}`]) {
     copyFileSync(join(project.path, name), join(crashed, name))
     copyFileSync(join(project.path, name), join(inSource, name))
   }
+  const unfinished = statSync(join(crashed, mode === 'wal' ? 'winnow.db-wal' : 'winnow.db')).size
   project.db.exec('ROLLBACK')
-  expect(statSync(join(crashed, 'winnow.db')).size).toBeGreaterThan(statSync(join(project.path, 'winnow.db')).size)
+  expect(unfinished).toBeGreaterThan(100_000)
 
   const before = snapshot(source)
   await expect(Project.open(inSource)).rejects.toThrow("contains this project's own folder")
