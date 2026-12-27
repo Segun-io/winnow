@@ -113,9 +113,13 @@ days or weeks.
   threads. Use the embedded HEIF thumbnail item (`thmb`) when its long edge is at least 256 px and decode the
   full image otherwise. Resize the decoded pixels with sharp. The swipe view uses the full decode to make a
   ~2048 px JPEG, with the next few items preloaded. On both machines in [#6](https://github.com/Segun-io/winnow/issues/6), libheif-js
-  decoded all 12 HEIC samples correctly. The tested `ffmpeg-static` 5.3.0 builds and stock sharp 0.35.6 each
+  decoded all 12 HEIC samples correctly. The ffmpeg builds that `ffmpeg-static` 5.3.0 has and stock sharp 0.35.6 each
   decoded 0 of 12, and `exifr.thumbnail` (7.1.3) extracted an EXIF thumbnail from 0 of 12. The bundled ffmpeg
   generates video thumbnails and previews.
+- ffmpeg: the same pinned release for every platform, downloaded by `pnpm install` and checked against a recorded
+  sha256. The app ships it as a separate program and only runs it. Each shipped build has to be GPL or LGPL: a
+  "nonfree" one can't be redistributed, and the diagnostics fail on it. Windows gets a build with shared libraries,
+  because each start of a static one takes about ten times longer.
 - Video: Electron's `<video>` plays H.264 directly. For HEVC, probe with `canPlayType` using `video/mp4` and
   an `hvc1` codec, including for MOV files. Use the bundled ffmpeg to make a low-resolution H.264 preview on
   demand if the probe returns an empty string or if `videoWidth === 0` after `loadedmetadata`.

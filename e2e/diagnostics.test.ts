@@ -5,7 +5,7 @@ import electronPath from 'electron'
 import { API_CHANNELS } from '../src/shared/api'
 import { appDir, test } from './app'
 
-// ffmpeg-static takes its binary's path from this variable, which makes for an easy broken piece.
+// The app takes the path of ffmpeg from this variable in development, which makes for an easy broken piece.
 const brokenFfmpeg = { FFMPEG_BIN: join(appDir, 'no-such-ffmpeg') }
 
 function smoke(userDataDir: string, env: Record<string, string> = {}) {

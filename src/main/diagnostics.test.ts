@@ -13,7 +13,7 @@ beforeEach(() => {
 })
 
 afterEach(() => {
-  vi.doUnmock('ffmpeg-static')
+  vi.unstubAllEnvs()
   rmSync(userDataDir, { recursive: true, force: true })
 })
 
@@ -66,7 +66,7 @@ test('reports an image that cannot be decoded', async () => {
 })
 
 test('reports an ffmpeg binary that cannot be run', async () => {
-  vi.doMock('ffmpeg-static', () => ({ default: join(userDataDir, 'no-ffmpeg') }))
+  vi.stubEnv('FFMPEG_BIN', join(userDataDir, 'no-ffmpeg'))
   const results = await runDiagnostics({ userDataDir, testImagePath })
   expect(results[2]).toEqual({ name: 'ffmpeg', ok: false, error: expect.stringContaining('ENOENT') as string })
 })
@@ -81,6 +81,6 @@ test('a working development ffmpeg cannot mask a missing packaged binary', async
   expect(packaged[2]).toMatchObject({
     name: 'ffmpeg',
     ok: false,
-    error: expect.stringContaining(join('app.asar.unpacked', 'node_modules', 'ffmpeg-static', binaryName)) as string,
+    error: expect.stringContaining(join(userDataDir, 'ffmpeg', binaryName)) as string,
   })
 })

@@ -5,10 +5,10 @@ import { tmpdir } from 'node:os'
 import { basename, dirname, extname, join, posix, sep } from 'node:path'
 import { setTimeout as sleep } from 'node:timers/promises'
 import { promisify } from 'node:util'
-import ffmpegPath from 'ffmpeg-static'
 import decodeHeic from 'heic-decode'
 import sharp from 'sharp'
 import { afterAll, beforeAll, describe, expect, test } from 'vitest'
+import { findFfmpeg } from '../../src/main/ffmpeg.ts'
 import type { Expected, ExpectedItem, ExpectedLocation } from './expected.ts'
 import { generateFixtures } from './generate.ts'
 import {
@@ -117,7 +117,7 @@ describe('expected.json matches the files', () => {
     }
   }, 60_000)
 
-  // libheif, because only some of the ffmpeg builds that ffmpeg-static has for each system can open a HEIC.
+  // libheif, because that is what the app decodes HEIC with.
   test('every HEIC decodes at its stated size to the picture that starts its video', async () => {
     const heics = files().filter(({ location }) => HEIC.test(location.path))
     expect(heics).toHaveLength(4)
@@ -538,7 +538,7 @@ function expectPair(source: string, videoExtension: string, stillExtension: stri
 /** As RGBA pixels, like heic-decode's. */
 async function firstFrame(file: string): Promise<Buffer> {
   const args = ['-loglevel', 'error', '-i', file, '-frames:v', '1', '-f', 'rawvideo', '-pix_fmt', 'rgba', 'pipe:1']
-  return (await run(ffmpegPath!, args, { encoding: 'buffer' })).stdout
+  return (await run(await findFfmpeg(), args, { encoding: 'buffer' })).stdout
 }
 
 function inYearFolder({ path }: ExpectedLocation): boolean {
@@ -581,7 +581,7 @@ function readJson(path: string): TakeoutJson {
 /** What ffmpeg finds in a video: Apple's date if there is one, else the one that all have. */
 async function videoDate(location: ExpectedLocation): Promise<string> {
   // It fails, for lack of an output, after describing the input.
-  const failed = await run(ffmpegPath!, ['-hide_banner', '-i', locate(location)]).catch((error: unknown) => error)
+  const failed = await run(await findFfmpeg(), ['-hide_banner', '-i', locate(location)]).catch((error: unknown) => error)
   const { stderr } = failed as { stderr: string }
   const [date] = /(?<=quicktime\.creationdate *: )\S+/.exec(stderr) ?? /(?<=creation_time *: )\S+/.exec(stderr) ?? []
   return new Date(date!).toISOString()

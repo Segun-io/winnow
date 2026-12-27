@@ -20,8 +20,16 @@ export default defineConfig(({ command }) => {
   if (command === 'serve') delete process.env.ELECTRON_RUN_AS_NODE
 
   return {
-    // The worker is loaded by its file name, so it needs a file of its own.
-    main: { build: { rollupOptions: { input: ['src/main/index.ts', 'src/main/hash-worker.ts'] } } },
+    main: {
+      build: {
+        rollupOptions: {
+          // The worker is loaded by its file name, so it needs a file of its own.
+          input: ['src/main/index.ts', 'src/main/hash-worker.ts'],
+          // Next to index.js, not in a folder below: src/main/ffmpeg.ts finds ffmpeg from the folder it is in.
+          output: { chunkFileNames: '[name]-[hash].js' },
+        },
+      },
+    },
     preload: {
       build: {
         // A sandboxed preload script has to be CommonJS.
