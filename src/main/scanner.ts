@@ -4,6 +4,7 @@ import { basename, join, relative, sep } from 'node:path'
 import { setImmediate as nextTurn } from 'node:timers/promises'
 import type Database from 'better-sqlite3'
 import type { Scan, SourceKind, UnreadableFile } from '../shared/api'
+import { hasContainerDate, readContainerDate } from './container-date'
 import { ROWS_AT_ONCE } from './database'
 import { type ExportMetadata, saveExportMetadata } from './export-metadata'
 import { hashFile } from './hash-file'
@@ -120,15 +121,17 @@ interface ListedFile {
 
 interface PendingFile extends Omit<ListedFile, 'role'> {
   id: number
+  /** That of its item, if it has one and only the date in the video is still to be read. */
+  hash: string | null
 }
 
 interface ReadFile {
   file: PendingFile
-  /** `facts` is null if the item was known already. */
-  result: { hash: string; facts: MediaFacts | null } | { error: string }
+  /** `facts` has only what wasn't known already. */
+  result: { hash: string; facts: Partial<MediaFacts> } | { error: string }
 }
 
-/** One run over one source: lists its files, reads its metadata, then the media that has no item yet. */
+/** One run over one source: lists its files, reads its metadata, then the media that isn't fully known yet. */
 class SourceScan {
   readonly sourceId: number
   /** Whether `stop` was called. A scan that fails isn't stopped. */
@@ -366,13 +369,18 @@ class SourceScan {
     if (info.size !== size || Math.floor(info.mtimeMs) !== modifiedAt) throw new Error('The file changed while it was read.')
   }
 
-  /** Reads the media that has no item, which includes what couldn't be read last time. */
+  /**
+   * Reads the media that has no item, which includes what couldn't be read last time. And looks for the date in videos
+   * that were scanned before Winnow did that.
+   */
   async #read(): Promise<void> {
-    const pending = this.#db
+    const unfinished = this.#db
       .prepare(`
-        SELECT id, path, size, modified_at AS modifiedAt FROM files
-        WHERE source_id = ? AND role = 'media' AND item_id IS NULL ORDER BY path`)
+        SELECT files.id, path, size, modified_at AS modifiedAt, hash FROM files LEFT JOIN items ON items.id = item_id
+        WHERE source_id = ? AND role = 'media' AND (item_id IS NULL OR (type = 'video' AND NOT container_read))
+        ORDER BY path`)
       .all(this.sourceId) as PendingFile[]
+    const pending = unfinished.filter(({ hash, path }) => hash === null || hasContainerDate(path))
     const totalFiles = this.#db
       .prepare("SELECT count(*) FROM files WHERE source_id = ? AND role = 'media'")
       .pluck()
@@ -407,16 +415,19 @@ class SourceScan {
     this.#save()
   }
 
-  async #readFile({ path, size, modifiedAt }: PendingFile, onRead: (bytes: number) => void): Promise<ReadFile['result']> {
+  async #readFile(pending: PendingFile, onRead: (bytes: number) => void): Promise<ReadFile['result']> {
+    const { path, size, modifiedAt } = pending
     const { signal } = this.#controller
     // All empty files have the same content, and as one item they would tie together photos that have nothing in common.
     if (size === 0) return { error: 'The file is empty.' }
     const file = join(this.#root, path)
     try {
-      const hash = await (this.#options.hashFile ?? hashFile)(file, signal, onRead)
+      const hash = pending.hash ?? (await (this.#options.hashFile ?? hashFile)(file, signal, onRead))
       signal.throwIfAborted()
-      const isKnown = this.#db.prepare('SELECT 1 FROM items WHERE hash = ?').get(hash) !== undefined
-      const facts = isKnown ? null : await readMediaFacts(file, this.#options.packagedResourcesPath)
+      const containerRead = this.#db.prepare('SELECT container_read FROM items WHERE hash = ?').pluck().get(hash)
+      let facts: Partial<MediaFacts> = {}
+      if (containerRead === undefined) facts = await readMediaFacts(file, this.#options.packagedResourcesPath)
+      else if (!containerRead && hasContainerDate(file)) facts = { containerCapturedAt: await readContainerDate(file) }
       // The hash must not end up with the size and time of other content, or later scans would take it for that.
       await this.#checkUnchanged(file, size, modifiedAt)
       signal.throwIfAborted()
@@ -426,6 +437,8 @@ class SourceScan {
       // Not the file's fault if its drive was disconnected.
       await this.#checkRoot(error)
       signal.throwIfAborted()
+      // What is known of it stays true. The next scan looks for its date again.
+      if (pending.hash !== null) return { hash: pending.hash, facts: {} }
       return { error: error instanceof Error ? error.message : String(error) }
     }
   }
@@ -438,6 +451,9 @@ class SourceScan {
     const findItem = this.#db.prepare('SELECT id FROM items WHERE hash = ?').pluck()
     const addItem = this.#db.prepare(`
       INSERT INTO items (hash, type, width, height, exif_captured_at, captured_at) VALUES (?, ?, ?, ?, ?, ?)`)
+    const setContainerDate = this.#db.prepare(
+      'UPDATE items SET container_captured_at = ?, container_read = 1 WHERE id = ?',
+    )
     const setItem = this.#db.prepare('UPDATE files SET item_id = ?, error = NULL WHERE id = ?')
     const setError = this.#db.prepare('UPDATE files SET error = ? WHERE id = ?')
     this.#db.transaction(() => {
@@ -448,12 +464,14 @@ class SourceScan {
           continue
         }
         const { hash, facts } = result
+        const { containerCapturedAt } = facts
         let id = findItem.get(hash) as number | undefined
         if (id === undefined) {
-          const { width = null, height = null, exifCapturedAt = null } = facts ?? {}
+          const { width = null, height = null, exifCapturedAt = null } = facts
           const values = [mediaType(file.path), width, height, exifCapturedAt, exifCapturedAt ?? file.modifiedAt]
           id = Number(addItem.run(hash, ...values).lastInsertRowid)
         }
+        if (containerCapturedAt !== undefined && hasContainerDate(file.path)) setContainerDate.run(containerCapturedAt, id)
         setItem.run(id, file.id)
         items.add(id)
       }
@@ -475,7 +493,7 @@ interface FileRow {
 }
 
 function work(file: PendingFile): number {
-  return file.size + BYTES_PER_FILE
+  return (file.hash === null ? file.size : 0) + BYTES_PER_FILE
 }
 
 /** Null if there is no such folder. */

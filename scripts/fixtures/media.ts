@@ -75,11 +75,12 @@ function appleExif(takenAt: Date): Buffer {
   return exif
 }
 
-/** Half a second of H.264. */
-export async function video(seed: string, container: 'mp4' | 'mov', takenAt: Date): Promise<Media> {
+/** Half a second of H.264. `appleDate` is what iPhones write besides, such as `2023-04-09T09:20:30+0200`. */
+export async function video(seed: string, container: 'mp4' | 'mov', createdAt: Date, appleDate?: string): Promise<Media> {
   const bytes = await encode(seed, container, [
     ...['-frames:v', '5', '-c:v', 'libx264', '-threads', '1'],
-    ...['-metadata', `creation_time=${takenAt.toISOString()}`],
+    ...['-metadata', `creation_time=${createdAt.toISOString()}`],
+    ...(appleDate ? ['-movflags', 'use_metadata_tags', '-metadata', `com.apple.quicktime.creationdate=${appleDate}`] : []),
   ])
   return { bytes, type: 'video', width: WIDTH, height: HEIGHT }
 }

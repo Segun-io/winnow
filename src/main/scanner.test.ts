@@ -20,9 +20,17 @@ import { setImmediate as nextTurn, setTimeout as delay } from 'node:timers/promi
 import { afterAll, afterEach, beforeAll, beforeEach, expect, test, vi } from 'vitest'
 import type { Expected } from '../../scripts/fixtures/expected.ts'
 import { generateFixtures } from '../../scripts/fixtures/generate.ts'
+import { video } from '../../scripts/fixtures/media.ts'
 import { snapshot } from '../../scripts/fixtures/snapshot.ts'
 import { hashFile } from './hash-file'
 import { Project, type ProjectOptions } from './project'
+
+/**
+ * For tests with thousands of rows, or with many scans, each of which starts ffmpeg for every new video and waits for the
+ * disk at every save. They take a second or two, but Windows runners in CI are sometimes 10 times slower than usual.
+ * It is longer than `settled` waits, so a scan that hangs still fails there.
+ */
+const SLOW = { timeout: 60_000 }
 
 let fixtures: string
 let expected: Expected
@@ -63,7 +71,7 @@ async function reopen(hash = countingHash, statFile?: ProjectOptions['statFile']
 }
 
 /** Writes files with the given content into `root` and returns the path of the folder. */
-function folder(name: string, files: Record<string, string>): string {
+function folder(name: string, files: Record<string, string | Buffer>): string {
   const dir = join(root, name)
   for (const [path, content] of Object.entries(files)) {
     mkdirSync(dirname(join(dir, path)), { recursive: true })
@@ -169,7 +177,7 @@ test('groups the halves of the Live Photos and Motion Photos in the fixtures', a
   )
 })
 
-test('dates items by EXIF, and by the file where there is none', async () => {
+test('dates items by EXIF, by the date in a video, and by the file where there is neither', async () => {
   await addAndScan(join(fixtures, 'folder'))
   const found = Object.fromEntries(items().map(({ hash, capturedAt }) => [hash, new Date(capturedAt).toISOString()]))
   const inFolder = expected.items.filter(({ locations }) => locations.some(({ source }) => source === 'folder'))
@@ -286,7 +294,7 @@ test('the video of a Live Photo is dated by the entry of its still, and one with
   expect(groups()).toEqual([pairs[0], ['Photos/IMG_2.HEIC', 'Photos/IMG_2.MOV'], pairs[1]])
 })
 
-/** Scans the sources in the given order and in reverse, each in a project of its own. */
+/** Scans the sources in the given order and in reverse, each in a project of its own. Tests that use it are `SLOW`. */
 async function inBothOrders(sources: string[], check: () => void | Promise<void>): Promise<void> {
   for (const [index, order] of [sources, sources.toReversed()].entries()) {
     project.close()
@@ -298,7 +306,7 @@ async function inBothOrders(sources: string[], check: () => void | Promise<void>
   }
 }
 
-test('a video in several Live Photos gets the date an export has for one of its stills, whatever is scanned first', async () => {
+test('a video in several Live Photos gets the date an export has for one of its stills, whatever is scanned first', SLOW, async () => {
   const plain = folder('plain', { 'a.JPG': 'converted', 'a.MOV': 'moving', 'b.JPG': 'converted', 'b.MOV': 'other moving' })
   const icloud = folder('icloud', {
     'Photos/1.HEIC': 'original', 'Photos/1.MOV': 'moving', 'Photos/Photo Details.csv': details(['1.HEIC', JUNE]),
@@ -315,7 +323,7 @@ test('a video in several Live Photos gets the date an export has for one of its 
   expect([...mains]).toEqual([expect.any(String)])
 })
 
-test('a still and a video that an export tells apart stay apart in other sources', async () => {
+test('a still and a video that an export tells apart stay apart in other sources', SLOW, async () => {
   const icloud = folder('icloud', {
     // The photo is there twice, once with the date of the video.
     'Photos/1.HEIC': 'photo', 'Photos/1.MOV': 'old video', 'Photos/9.HEIC': 'photo',
@@ -345,7 +353,7 @@ test.each([
   ['with an unreadable date', ['unreadable']],
   ['with two dates', ['contradicted']],
   ['of every kind', ['blank', 'unreadable', 'contradicted', 'video']],
-])('a copy without a known date changes neither dates nor groups, whatever is scanned first: %s', async (_kind, extra) => {
+])('a copy without a known date changes neither dates nor groups, whatever is scanned first: %s', SLOW, async (_kind, extra) => {
   const icloud = folder('icloud', {
     'Photos/1.HEIC': 'live', 'Photos/1.MOV': 'live moving',
     'Photos/2.HEIC': 'photo', 'Photos/2.MOV': 'old video',
@@ -514,11 +522,12 @@ test('reports a CSV file that changes while it is read, and forgets nothing when
 
 test('a project from before metadata was read gets it when it is opened', async () => {
   const id = await addAndScan(join(fixtures, 'icloud'))
-  await addAndScan(join(fixtures, 'folder'))
+  await addAndScan(folder('plain', { 'a.jpg': 'a' }))
   const { db } = project
   const found = metadata()
   db.exec('DROP TABLE album_files; DROP TABLE albums')
   for (const column of ['has_metadata', 'taken_at', 'favorite', 'hidden', 'deleted']) db.exec(`ALTER TABLE files DROP COLUMN ${column}`)
+  forgetContainerDates()
   db.pragma('user_version = 2')
   await reopen()
   expect((await project.info()).sources.map(({ scan }) => scan.state)).toEqual(['waiting', 'finished'])
@@ -527,6 +536,96 @@ test('a project from before metadata was read gets it when it is opened', async 
   expect(await scanOf(id)).toMatchObject({ state: 'finished' })
   expect(hashed).toEqual([])
   expect(metadata()).toEqual(found)
+})
+
+/** Leaves the open project as it was before the dates in videos were read, but for its version. */
+function forgetContainerDates(): void {
+  for (const column of ['container_captured_at', 'container_read']) project.db.exec(`ALTER TABLE items DROP COLUMN ${column}`)
+}
+
+test('an export knows the date of a video better than the video, which changes no group', SLOW, async () => {
+  const [inLive, inOther] = [new Date('2020-01-01T00:00:00Z'), new Date('2021-01-01T00:00:00Z')]
+  const [live, other] = [await video('live', 'mov', inLive), await video('other', 'mp4', inOther)]
+  const icloud = folder('icloud', {
+    'Photos/1.HEIC': 'live', 'Photos/1.MOV': live.bytes,
+    'Photos/2.MP4': other.bytes,
+    'Photos/Photo Details.csv': details(['1.HEIC', JUNE], ['2.MP4', MAY]),
+  })
+  const copies = folder('copies', { 'a.HEIC': 'live', 'a.MOV': live.bytes, 'b.mp4': other.bytes })
+  await inBothOrders([icloud, copies], () => {
+    expect(dateOf('Photos/1.MOV')).toBe(june)
+    expect(dateOf('Photos/2.MP4')).toBe(may)
+    expect(groups()).toEqual([['Photos/1.HEIC', 'Photos/1.MOV', 'a.HEIC', 'a.MOV']])
+  })
+
+  // Without the export, the date in the video counts. The still has another one, but they belong together.
+  await project.removeSource((await project.info()).sources.find(({ path }) => path === icloud)!.id)
+  expect(dateOf('a.MOV')).toBe(inLive.getTime())
+  expect(dateOf('b.mp4')).toBe(inOther.getTime())
+  expect(groups()).toEqual([['a.HEIC', 'a.MOV']])
+})
+
+test('videos scanned before their own date was read get it when the project is opened, without being hashed', async () => {
+  const icloud = join(fixtures, 'icloud')
+  const [plain, noVideo] = [join(root, 'plain'), folder('no video', { 'a.jpg': 'a' })]
+  cpSync(join(fixtures, 'folder'), plain, { recursive: true, preserveTimestamps: true })
+  for (const source of [icloud, plain, noVideo]) await addAndScan(source)
+  const clip = '2023/Camera/clip.mp4'
+  const found = { items: items(), groups: groups(), files: files() }
+
+  /** As the version before left it. */
+  const goBack = () => {
+    forgetContainerDates()
+    project.db.pragma('user_version = 3')
+    const fromFile = project.db.prepare(`
+      UPDATE items SET captured_at = (SELECT min(modified_at) FROM files WHERE item_id = items.id) WHERE id = ?`)
+    for (const path of [clip, '2023/Phone/trimmed.mov']) fromFile.run(itemAt(path))
+  }
+  goBack()
+  await reopen()
+  expect((await project.info()).sources.map(({ scan }) => scan.state)).toEqual(['waiting', 'waiting', 'finished'])
+  expect(items()).not.toEqual(found.items)
+  project.resumeScans()
+  await settled()
+  expect(hashed).toEqual([])
+  expect({ items: items(), groups: groups(), files: files() }).toEqual(found)
+
+  // Once is enough, also for a video without a date.
+  const unread = () =>
+    project.db.prepare("SELECT count(*) FROM items WHERE type = 'video' AND NOT container_read").pluck().get()
+  expect(unread()).toBe(0)
+
+  // A video that isn't there then gets its date when it is back.
+  goBack()
+  const away = join(root, 'clip.mp4')
+  renameSync(join(plain, clip), away)
+  await reopen()
+  project.resumeScans()
+  await settled()
+  expect(unread()).toBe(1)
+  renameSync(away, join(plain, clip))
+  await rescan((await project.info()).sources[1]!.id)
+  expect(hashed).toEqual([join(plain, clip)])
+  expect(items().find(({ id }) => id === itemAt(clip))).toEqual(found.items.find(({ id }) => id === itemAt(clip)))
+})
+
+test('a stored video that cannot be read for its date stays as it is, and is tried again', async () => {
+  const takenAt = new Date('2020-01-01T00:00:00Z')
+  const dir = folder('export', { 'a.mp4': (await video('a', 'mp4', takenAt)).bytes })
+  utimesSync(join(dir, 'a.mp4'), 1000, 1000)
+  const id = await addAndScan(dir)
+  project.db.exec('UPDATE items SET container_captured_at = NULL, container_read = 0, captured_at = 1000000')
+  const before = { items: items(), files: files() }
+  let looks = 0
+  // The second time is after reading it.
+  await reopen(countingHash, (path) => (++looks === 2 ? Promise.reject(new Error('unreadable')) : stat(path)))
+  await rescan(id)
+  expect(looks).toBe(2)
+  expect(await scanOf(id)).toMatchObject({ state: 'finished' })
+  expect({ items: items(), files: files() }).toEqual(before)
+  await rescan(id)
+  expect(hashed).toEqual([])
+  expect(dateOf('a.mp4')).toBe(takenAt.getTime())
 })
 
 test('goes on after an interruption without hashing the finished files again', async () => {
@@ -1123,10 +1222,7 @@ function transactions(): number {
   }
 }
 
-/** The next two have enough rows to see that they are written in batches, which takes seconds on a slow computer. */
-const LARGE = { timeout: 60_000 }
-
-test('the app stays usable while a source that shares many items is re-pointed, scanned and removed', LARGE, async () => {
+test('the app stays usable while a source that shares many items is re-pointed, scanned and removed', SLOW, async () => {
   const count = 20_000
   const [first, second] = await addSharing(count)
   const elsewhere = folder('elsewhere', { 'c.jpg': 'c' })
@@ -1144,7 +1240,7 @@ test('the app stays usable while a source that shares many items is re-pointed, 
   expect(transactions() - transactionsBefore).toBeLessThan(count / 100)
 })
 
-test('a source is out of the project while it is being removed, and back if that is interrupted', LARGE, async () => {
+test('a source is out of the project while it is being removed, and back if that is interrupted', SLOW, async () => {
   const [first, second] = await addSharing(20_000)
   // The others are in the first one only, and most are still there after the first batch.
   const shared = 1000

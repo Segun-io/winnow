@@ -21,7 +21,7 @@ function file(name: string, content: string | Buffer): string {
   return join(dir, name)
 }
 
-const NOTHING = { width: null, height: null, exifCapturedAt: null }
+const NOTHING = { width: null, height: null, exifCapturedAt: null, containerCapturedAt: null }
 
 test('gives the size a rotated photo is shown in, and its date', async () => {
   const image = sharp({ create: { width: 30, height: 20, channels: 3, background: 'red' } }).jpeg()
@@ -31,6 +31,7 @@ test('gives the size a rotated photo is shown in, and its date', async () => {
     width: 20,
     height: 30,
     exifCapturedAt: Date.parse('2021-02-03T09:05:06Z'),
+    containerCapturedAt: null,
   })
 })
 
@@ -49,9 +50,13 @@ test('fails for files that are not there', async () => {
   }
 })
 
-test('reads the size of a video', async () => {
-  const { bytes, width, height } = await video('facts', 'mov', new Date('2020-01-01T00:00:00Z'))
-  expect(await readMediaFacts(file('clip.MOV', bytes))).toEqual({ width, height, exifCapturedAt: null })
+test('reads the size and date of a video', async () => {
+  const takenAt = new Date('2020-01-01T00:00:00Z')
+  const { bytes, width, height } = await video('facts', 'mov', takenAt)
+  const size = { width, height, exifCapturedAt: null }
+  expect(await readMediaFacts(file('clip.MOV', bytes))).toEqual({ ...size, containerCapturedAt: takenAt.getTime() })
+  // Only the dates of MP4 and MOV files are read.
+  expect(await readMediaFacts(file('clip.3gp', bytes))).toEqual({ ...size, containerCapturedAt: null })
 })
 
 test('reads EXIF dates with and without an offset, and not the ones a camera without a clock writes', () => {

@@ -98,6 +98,14 @@ const MIGRATIONS = [
 
   -- Scanned before Winnow read their metadata.
   UPDATE sources SET scanned_at = NULL WHERE kind = 'icloud'`,
+  `-- The capture date that MP4 and MOV files have in their own metadata.
+  ALTER TABLE items ADD COLUMN container_captured_at INTEGER;
+  -- Whether that was looked for. A scan does so for those where it wasn't, without hashing them again.
+  ALTER TABLE items ADD COLUMN container_read INTEGER NOT NULL DEFAULT 0;
+
+  -- Scanned before Winnow read it.
+  UPDATE sources SET scanned_at = NULL WHERE id IN (
+    SELECT source_id FROM files WHERE item_id IS NOT NULL AND (path LIKE '%.mp4' OR path LIKE '%.mov'))`,
 ]
 
 export function createDatabase(file: string): Database.Database {

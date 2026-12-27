@@ -2,6 +2,7 @@ import { execFile } from 'node:child_process'
 import { access, readFile } from 'node:fs/promises'
 import exifr from 'exifr'
 import sharp from 'sharp'
+import { hasContainerDate, readContainerDate } from './container-date'
 import { findFfmpeg } from './ffmpeg'
 import { isRaw, mediaType } from './media-types'
 
@@ -12,6 +13,8 @@ export interface MediaFacts {
   height: number | null
   /** In milliseconds since 1970. */
   exifCapturedAt: number | null
+  /** Also in milliseconds since 1970. Only MP4 and MOV files have it. */
+  containerCapturedAt: number | null
 }
 
 type Size = Pick<MediaFacts, 'width' | 'height'>
@@ -20,20 +23,23 @@ const UNKNOWN_SIZE: Size = { width: null, height: null }
 
 /** Rejects only if the file can't be read, not if it is damaged. See `findFfmpeg` for `packagedResourcesPath`. */
 export async function readMediaFacts(file: string, packagedResourcesPath?: string): Promise<MediaFacts> {
-  if (mediaType(file) === 'video') return { ...(await videoSize(file, packagedResourcesPath)), exifCapturedAt: null }
+  if (mediaType(file) === 'video') {
+    const containerCapturedAt = hasContainerDate(file) ? await readContainerDate(file) : null
+    return { ...(await videoSize(file, packagedResourcesPath)), exifCapturedAt: null, containerCapturedAt }
+  }
   // Not left to the libraries: libvips would keep the file open, which on Windows keeps the user from moving it, and
   // exifr 7.1.3 can't open files in Node 26.
   const bytes = await readFile(file).catch((error: NodeJS.ErrnoException) => {
     if (error.code === 'ERR_FS_FILE_TOO_LARGE') return null
     throw error
   })
-  if (!bytes) return { ...UNKNOWN_SIZE, exifCapturedAt: null }
+  if (!bytes) return { ...UNKNOWN_SIZE, exifCapturedAt: null, containerCapturedAt: null }
   const [size, exifCapturedAt] = await Promise.all([
     // The picture that sharp finds in a RAW file is its thumbnail.
     isRaw(file) ? UNKNOWN_SIZE : photoSize(bytes),
     exifDate(bytes),
   ])
-  return { ...size, exifCapturedAt }
+  return { ...size, exifCapturedAt, containerCapturedAt: null }
 }
 
 async function photoSize(bytes: Buffer): Promise<Size> {
