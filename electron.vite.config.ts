@@ -23,10 +23,14 @@ export default defineConfig(({ command }) => {
   if (command === 'serve') delete process.env.ELECTRON_RUN_AS_NODE
 
   return {
-    // The workers are loaded by their file names, so each needs a file of its own.
     main: {
       build: {
-        rollupOptions: { input: ['src/main/index.ts', 'src/main/hash-worker.ts', 'src/main/picture-worker.ts'] },
+        rollupOptions: {
+          // The workers are loaded by their file names, so each needs a file of its own.
+          input: ['src/main/index.ts', 'src/main/hash-worker.ts', 'src/main/picture-worker.ts'],
+          // Next to index.js, not in a folder below: src/main/ffmpeg.ts finds ffmpeg from the folder it is in.
+          output: { chunkFileNames: '[name]-[hash].js' },
+        },
       },
     },
     preload: {

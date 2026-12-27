@@ -57,8 +57,11 @@ async function checkSharp(testImagePath: string): Promise<string> {
 
 async function checkFfmpeg(packagedResourcesPath?: string): Promise<string> {
   const executable = await findFfmpeg(packagedResourcesPath)
-  const { stdout } = await promisify(execFile)(executable, ['-version'], { timeout: 30_000 })
-  const version = /^ffmpeg version \S+/.exec(stdout)?.[0]
-  if (!version) throw new Error(`Unexpected output from ffmpeg -version: ${stdout.slice(0, 200)}`)
+  // Prints the license, and the version and the build's options in the banner.
+  const { stdout, stderr } = await promisify(execFile)(executable, ['-L'], { timeout: 30_000 })
+  // Winnow ships this binary, and a build with nonfree parts can't be redistributed.
+  if (/nonfree/i.test(stdout + stderr)) throw new Error(`${executable} is a nonfree build of ffmpeg`)
+  const version = /^ffmpeg version \S+/.exec(stderr)?.[0]
+  if (!version) throw new Error(`Unexpected output from ffmpeg -L: ${stderr.slice(0, 200)}`)
   return version
 }

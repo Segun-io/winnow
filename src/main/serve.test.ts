@@ -14,11 +14,11 @@ import {
 import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
 import { promisify } from 'node:util'
-import ffmpegPath from 'ffmpeg-static'
 import sharp from 'sharp'
 import { afterEach, beforeEach, expect, test, vi } from 'vitest'
 import { heic, hevcVideo, jpeg, png, rawStandIn, video } from '../../scripts/fixtures/media.ts'
 import { type MediaKind, mediaUrl, REASON_HEADER } from '../shared/api'
+import { findFfmpeg } from './ffmpeg'
 import { Project } from './project'
 import { parseRange, serve } from './serve'
 
@@ -288,7 +288,7 @@ test('previews an HEVC video as a fragmented MP4 in H.264', SLOW, async () => {
   expect(boxes).toContain('moof')
   const file = join(root, 'preview.mp4')
   writeFileSync(file, preview)
-  const { stderr } = await promisify(execFile)(ffmpegPath!, ['-hide_banner', '-i', file, '-f', 'null', '-'])
+  const { stderr } = await promisify(execFile)(await findFfmpeg(), ['-hide_banner', '-i', file, '-f', 'null', '-'])
   expect(stderr).toMatch(/Video: h264 .*yuv420p.* 48x32/)
   expect(stderr).toMatch(/frame= *5 /)
 })
@@ -297,7 +297,7 @@ test('starts a long preview before it is finished, and ends it when nobody watch
   const film = join(root, 'long.mp4')
   const input = ['-f', 'lavfi', '-i', 'testsrc2=size=1280x720:rate=30:duration=60', '-f', 'lavfi', '-i', 'sine=duration=60']
   const args = ['-loglevel', 'error', ...input, '-c:v', 'libx264', '-preset', 'ultrafast', '-c:a', 'aac', film]
-  await promisify(execFile)(ffmpegPath!, args)
+  await promisify(execFile)(await findFfmpeg(), args)
   const get = await serving({ 'long.mp4': readFileSync(film) })
   const readers = []
   for (let index = 0; index < 4; index++) readers.push((await get('preview', 'long.mp4')).body!.getReader())

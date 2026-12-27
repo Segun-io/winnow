@@ -29,18 +29,19 @@ export async function videoFrame(file: ItemFile, longEdge: number, packagedResou
     ]
     const input = await openItemFile(file)
     try {
-      const { exitCode, stdout, stderr } = await runFfmpeg(ffmpeg, args, input, FRAME_TIMEOUT_MS)
-      if (exitCode !== 0) throw new Error(`ffmpeg: ${reason(stderr)}`)
-      return stdout
+      return await runFfmpeg(ffmpeg, args, input, FRAME_TIMEOUT_MS)
     } finally {
       await input.close()
     }
   }
-  let frame = await frameAfter(['-ss', String(FRAME_AT_SECONDS)])
-  // There is nothing at that time in a shorter one. Not `-ss 0`: that seeks too, and can skip all of a very short one.
-  if (frame.length === 0) frame = await frameAfter([])
-  if (frame.length === 0) throw new Error('ffmpeg found no picture in the video.')
-  return frame
+  const later = await frameAfter(['-ss', String(FRAME_AT_SECONDS)])
+  if (later.exitCode === 0 && later.stdout.length > 0) return later.stdout
+  // There is nothing at that time in a shorter one, which some versions of ffmpeg call an error. Not `-ss 0`: that seeks
+  // too, and can skip all of a very short one.
+  const { exitCode, stdout, stderr } = await frameAfter([])
+  if (exitCode !== 0) throw new Error(`ffmpeg: ${reason(stderr)}`)
+  if (stdout.length === 0) throw new Error('ffmpeg found no picture in the video.')
+  return stdout
 }
 
 /** The last line that ffmpeg printed, which says what went wrong. */

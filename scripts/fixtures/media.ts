@@ -3,8 +3,8 @@ import { createHash } from 'node:crypto'
 import { mkdtemp, readFile, rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import ffmpegPath from 'ffmpeg-static'
 import sharp, { type Sharp } from 'sharp'
+import { findFfmpeg } from '../../src/main/ffmpeg.ts'
 import { type HevcPicture, wrapHeic } from './heic.ts'
 
 export interface Media {
@@ -80,8 +80,8 @@ export async function tiledHeic(seed: string, takenAt: Date): Promise<Media> {
 
 const TILE = 64
 /**
- * Without looking ahead, as cameras do it. With that, the Windows build of ffmpeg 6.1.1 corrupts its memory in about half
- * of the runs with more than one frame, and is ended with exit code 0xC0000374 and not a word.
+ * Without looking ahead, as cameras do it. With that, a Windows build of ffmpeg 6.1.1 corrupted its memory in about half
+ * of the runs with more than one frame, and ended with exit code 0xC0000374 and not a word.
  */
 const X265 = [
   ...['-c:v', 'libx265'],
@@ -149,7 +149,6 @@ export function rawStandIn(seed: string): Media {
 }
 
 async function encode(image: Sharp, format: string, args: string[]): Promise<Buffer> {
-  if (!ffmpegPath) throw new Error(`No ffmpeg binary for ${process.platform} ${process.arch}`)
   const frame = await image.png().toBuffer()
   // These video formats need a seekable output, so not a pipe.
   const dir = await mkdtemp(join(tmpdir(), 'winnow-fixtures-'))
@@ -158,7 +157,7 @@ async function encode(image: Sharp, format: string, args: string[]): Promise<Buf
     // Bitexact keeps ffmpeg's version and the current time out of the file.
     const input = ['-loglevel', 'error', '-f', 'png_pipe', '-loop', '1', '-framerate', '10', '-i', 'pipe:0']
     const common = ['-pix_fmt', 'yuv420p', '-fflags', '+bitexact', '-flags:v', '+bitexact', '-f', format, output]
-    await run(ffmpegPath, [...input, ...args, ...common], frame)
+    await run(await findFfmpeg(), [...input, ...args, ...common], frame)
     return await readFile(output)
   } finally {
     await rm(dir, { recursive: true, force: true, maxRetries: 5 })

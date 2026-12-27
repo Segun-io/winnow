@@ -191,9 +191,8 @@ test('reads videos in all formats, under any name', SLOW, async () => {
     // It has no other sizes than those of television.
     mxf: [...mpeg2, '-s', '720x576'],
     asf: ['-c:v', 'wmv2', '-q:v', '2'],
+    mpegts: ['-c', 'copy'],
   }
-  // The build for Linux, where Winnow is only developed, crashes on every file of this format.
-  if (process.platform !== 'linux') formats.mpegts = ['-c', 'copy']
   const ffmpeg = await findFfmpeg()
   await Promise.all(
     Object.entries(formats).map(async ([format, args]) => {
