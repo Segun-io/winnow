@@ -19,6 +19,11 @@ export async function reportICloud(db: Database.Database, folder: string): Promi
           AS "Videos without a CSV row, paired with a photo",
         count(*) FILTER (WHERE type = 'video' AND NOT has_metadata AND group_id IS NULL)
           AS "Videos without a CSV row, not paired",
+        -- LIKE ignores case.
+        count(*) FILTER (WHERE path LIKE '%.mov' AND NOT has_metadata AND group_id IS NOT NULL)
+          AS "MOV files without a CSV row, paired with a photo",
+        count(*) FILTER (WHERE path LIKE '%.mov' AND NOT has_metadata AND group_id IS NULL)
+          AS "MOV files without a CSV row, not paired",
         count(*) FILTER (WHERE type = 'video' AND has_metadata AND group_id IS NOT NULL)
           AS "Videos with a CSV row, paired with a photo",
         count(*) FILTER (WHERE type = 'video' AND has_metadata AND group_id IS NULL)

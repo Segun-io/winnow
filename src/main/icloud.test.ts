@@ -89,6 +89,75 @@ test('albums leave alone what has their names elsewhere, and memories are not al
   expect(found.problems).toEqual({ ['Albums/Été.csv'.normalize('NFD')]: '1 entry matches no file in this source.' })
 })
 
+const AMBIGUOUS = '1 entry was left out: several photos have the same name.'
+
+test('an album can mean a video that lost its details, so it gets no video if another one has that name', async () => {
+  const alone = { 'Part 1/Photos/IMG_1.MOV': '', 'Part 1/Photos/Photo Details.csv': details() }
+  const other = { 'Part 2/Photos/IMG_1.MOV': '', 'Part 2/Photos/Photo Details.csv': details(row('IMG_1.MOV', MAY)) }
+  const trip = { 'Part 2/Albums/Trip.csv': album('IMG_1.MOV') }
+
+  const unique = await read({ ...alone, ...trip })
+  expect(unique.albums).toEqual({ Trip: ['Part 1/Photos/IMG_1.MOV'] })
+  expect(unique.problems).toEqual({})
+
+  const duplicate = await read({ ...alone, ...other, ...trip })
+  expect(duplicate.albums).toEqual({ Trip: [] })
+  expect(duplicate.problems).toEqual({ 'Part 2/Albums/Trip.csv': AMBIGUOUS })
+
+  // The same if all of the details are gone.
+  const withoutCsv = await read({ 'Part 1/Photos/IMG_1.MOV': '', ...other, ...trip })
+  expect(withoutCsv.albums).toEqual({ Trip: [] })
+  expect(withoutCsv.problems).toEqual({ 'Part 2/Albums/Trip.csv': AMBIGUOUS })
+})
+
+test.each([
+  ['the still has no details either', { 'Photo Details.csv': details() }],
+  ['a CSV file is damaged', { 'Photo Details.csv': `${details(row('IMG_1.HEIC', JUNE))}\nIMG_1.MOV,x,no,no,no,"Sat` }],
+  ['a CSV file ends within a row', { 'Photo Details.csv': details(row('IMG_1.HEIC', JUNE), 'IMG_1.M') }],
+  ['a CSV file has no names', { 'Photo Details.csv': details(row('IMG_1.HEIC', JUNE)), 'Photo Details-1.csv': 'name\nIMG_1.MOV' }],
+  // Or it couldn't be read.
+  ['a CSV file is empty', { 'Photo Details.csv': details(row('IMG_1.HEIC', JUNE)), 'Photo Details-1.csv': '' }],
+])('a video next to a still is not taken for its Live Photo when %s', async (_reason, csvFiles) => {
+  const found = await read({
+    'Part 1/Photos/IMG_1.HEIC': '',
+    'Part 1/Photos/IMG_1.MOV': '',
+    ...Object.fromEntries(Object.entries(csvFiles).map(([name, csv]) => [`Part 1/Photos/${name}`, csv])),
+    'Part 2/Photos/IMG_1.MOV': '',
+    'Part 2/Photos/Photo Details.csv': details(row('IMG_1.MOV', MAY)),
+    'Part 2/Albums/Trip.csv': album('IMG_1.MOV'),
+  })
+  expect(found.albums).toEqual({ Trip: [] })
+  expect(found.problems['Part 2/Albums/Trip.csv']).toBe(AMBIGUOUS)
+})
+
+test('tells apart names that differ only in their form of Unicode, or leaves the entry out', async () => {
+  // The last one is in neither form.
+  const [nfc, nfd, mixed] = ['été.JPG'.normalize('NFC'), 'été.JPG'.normalize('NFD'), 'e\u0301t\u00e9.JPG']
+  const photos = { [`Photos/${nfc}`]: '', [`Photos/${nfd}`]: '' }
+  const only = (name: string) =>
+    read({ ...photos, 'Photos/Photo Details.csv': details(row(name, JUNE, 'no,yes,no')), 'Albums/Trip.csv': album(name) })
+  for (const name of [nfc, nfd]) {
+    const path = `Photos/${name}`
+    expect(await only(name)).toEqual({
+      files: { [path]: { ...plain, takenAt: june, hidden: true } }, albums: { Trip: [path] }, problems: {},
+    })
+  }
+  expect(await only(mixed)).toEqual({
+    files: {}, albums: { Trip: [] }, problems: { 'Photos/Photo Details.csv': AMBIGUOUS, 'Albums/Trip.csv': AMBIGUOUS },
+  })
+
+  // In different folders, the form says nothing about which one is meant.
+  const parts = await read({
+    [`Part 1/Photos/${nfc}`]: '', 'Part 1/Photos/Photo Details.csv': details(row(nfc, JUNE)),
+    [`Part 2/Photos/${nfd}`]: '', 'Part 2/Photos/Photo Details.csv': details(row(nfc, MAY)),
+    'Part 1/Albums/Trip.csv': album(nfc),
+  })
+  expect(parts.files).toEqual({
+    [`Part 1/Photos/${nfc}`]: { ...plain, takenAt: june }, [`Part 2/Photos/${nfd}`]: { ...plain, takenAt: may },
+  })
+  expect(parts.albums).toEqual({ Trip: [] })
+})
+
 test('matches names that the disk stores in another form of Unicode', async () => {
   const path = 'Photos/été.jpg'.normalize('NFD')
   const found = await read({ [path]: '', 'Photos/Photo Details.csv': details(row('été.jpg'.normalize('NFC'), JUNE)) })

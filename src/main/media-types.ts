@@ -1,4 +1,4 @@
-import { extname } from 'node:path'
+import { extname, posix } from 'node:path'
 
 // What Immich accepts: https://github.com/immich-app/immich/blob/main/server/src/utils/mime-types.ts
 const RAW =
@@ -22,6 +22,11 @@ export function mediaType(fileName: string): MediaType | null {
   // macOS keeps a file's extra attributes in `._<name>` on drives that can't store them.
   if (fileName.startsWith('._')) return null
   return TYPES.get(extname(fileName).toLowerCase()) ?? null
+}
+
+/** Takes a path with forward slashes. Files of one name but for the extension can be the halves of a Live Photo. */
+export function withoutExtension(path: string): string {
+  return path.slice(0, path.length - posix.extname(path).length)
 }
 
 export function isRaw(fileName: string): boolean {

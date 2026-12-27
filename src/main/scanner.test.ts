@@ -286,6 +286,59 @@ test('the video of a Live Photo is dated by the entry of its still, and one with
   expect(groups()).toEqual([pairs[0], ['Photos/IMG_2.HEIC', 'Photos/IMG_2.MOV'], pairs[1]])
 })
 
+/** Scans the sources in the given order and in reverse, each in a project of its own. */
+async function inBothOrders(sources: string[], check: () => void | Promise<void>): Promise<void> {
+  for (const [index, order] of [sources, sources.toReversed()].entries()) {
+    project.close()
+    const path = join(root, `project ${index}`)
+    mkdirSync(path)
+    project = await Project.create(path, { hashFile: countingHash })
+    for (const source of order) await addAndScan(source)
+    await check()
+  }
+}
+
+test('a video in several Live Photos gets the date an export has for one of its stills, whatever is scanned first', async () => {
+  const plain = folder('plain', { 'a.JPG': 'converted', 'a.MOV': 'moving', 'b.JPG': 'converted', 'b.MOV': 'other moving' })
+  const icloud = folder('icloud', {
+    'Photos/1.HEIC': 'original', 'Photos/1.MOV': 'moving', 'Photos/Photo Details.csv': details(['1.HEIC', JUNE]),
+  })
+  for (const file of ['a.JPG', 'a.MOV', 'b.MOV']) utimesSync(join(plain, file), 1000, 1000)
+  const mains = new Set<unknown>()
+  await inBothOrders([plain, icloud], () => {
+    expect(dateOf('Photos/1.MOV')).toBe(june)
+    // The date is about another still than theirs.
+    expect(dateOf('a.JPG')).toBe(1_000_000)
+    expect(dateOf('b.MOV')).toBe(1_000_000)
+    mains.add(items().find(({ id }) => id === itemAt('Photos/1.MOV'))!.group)
+  })
+  expect([...mains]).toEqual([expect.any(String)])
+})
+
+test('a still and a video that an export tells apart stay apart in other sources', async () => {
+  const icloud = folder('icloud', {
+    // The photo is there twice, once with the date of the video.
+    'Photos/1.HEIC': 'photo', 'Photos/1.MOV': 'old video', 'Photos/9.HEIC': 'photo',
+    // From different folders of the export, but with one number.
+    'Photos/2.HEIC': 'second photo', 'More/Photos/2.MOV': 'second video',
+    'Photos/3.HEIC': 'live', 'Photos/3.MOV': 'live moving',
+    'Photos/Photo Details.csv': details(['1.HEIC', MAY], ['1.MOV', JUNE], ['9.HEIC', JUNE], ['2.HEIC', MAY], ['3.HEIC', MAY]),
+    'More/Photos/Photo Details.csv': details(['2.MOV', JUNE]),
+  })
+  const copies = folder('copies', {
+    'a.HEIC': 'photo', 'a.MOV': 'old video', 'b.HEIC': 'second photo', 'b.MOV': 'second video',
+    'c.HEIC': 'live', 'c.MOV': 'live moving',
+  })
+  await inBothOrders([icloud, copies], () => {
+    expect(groups()).toEqual([['Photos/3.HEIC', 'Photos/3.MOV', 'c.HEIC', 'c.MOV']])
+  })
+
+  // Without the export, nothing tells them apart.
+  const { sources } = await project.info()
+  await project.removeSource(sources.find(({ path }) => path === icloud)!.id)
+  expect(groups()).toEqual([['a.HEIC', 'a.MOV'], ['b.HEIC', 'b.MOV'], ['c.HEIC', 'c.MOV']])
+})
+
 test('a rescan follows changes to the CSV files, without reading media', async () => {
   const dir = folder('icloud', {
     'Photos/a.JPG': 'a', 'Photos/b.JPG': 'b',

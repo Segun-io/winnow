@@ -1,7 +1,7 @@
 import { posix } from 'node:path'
 import { parseCsv } from './csv'
 import type { ExportMetadata, FileMetadata } from './export-metadata'
-import { type FileRole, mediaType } from './media-types'
+import { type FileRole, mediaType, withoutExtension } from './media-types'
 
 const COLUMNS = ['imgName', 'favorite', 'hidden', 'deleted', 'originalCreationDate'] as const
 const MONTHS = 'January February March April May June July August September October November December'.split(' ')
@@ -53,31 +53,42 @@ export async function readICloudMetadata(
     return { rows, problem }
   }
 
-  // Some systems store `é` as two characters.
   const media = files.filter(({ role }) => role === 'media').map(({ path }) => path)
-  const mediaByPath = Map.groupBy(media, (path) => path.normalize())
+  const mediaByPath = Map.groupBy(media, (path) => posix.join(posix.dirname(path), posix.basename(path).normalize()))
   const csvFiles = files.filter(({ path }) => /\.csv$/i.test(path)).map(({ path }) => path)
 
   const entries = new Map<string, Entry[]>()
+  /** Those where a file without an entry may have lost it. */
+  const incompleteFolders = new Set<string>()
   const detailsFiles = csvFiles.filter((path) => isPhotoDetails(posix.basename(path)))
   for (const csv of detailsFiles) {
+    const folder = posix.dirname(csv)
     const { rows, problem } = await readTable(csv)
-    // Some are empty.
+    if (problem.error !== null) incompleteFolders.add(folder)
+    // Some are empty. One that couldn't be read looks the same here.
     const [header, ...values] = rows
-    if (!header) continue
+    if (!header) {
+      incompleteFolders.add(folder)
+      continue
+    }
     const columns = COLUMNS.map((name) => header.indexOf(name))
     const absent = COLUMNS.filter((_, index) => columns[index] === -1)
     if (absent.length > 0) problem.error = `It has no column ${absent.join(', ')}.`
-    if (absent.includes('imgName')) continue
+    if (absent.includes('imgName')) {
+      incompleteFolders.add(folder)
+      continue
+    }
     for (const row of values) {
       const [name = '', favorite, hidden, deleted, date = ''] = columns.map((column) => row[column])
-      const paths = mediaByPath.get(posix.join(posix.dirname(csv), name).normalize())
-      if (!paths) problem.missing += 1
+      const [path, ...more] = preferExact(mediaByPath.get(posix.join(folder, name.normalize())) ?? [], name)
+      if (path === undefined) problem.missing += 1
+      else if (more.length > 0) problem.ambiguous += 1
+      if (more.length > 0 || row.length < header.length) incompleteFolders.add(folder)
       const takenAt = parseAppleDate(date)
       // A row that is too short was cut off.
       if (takenAt === null && (date !== '' || row.length < header.length)) problem.unknownDates += 1
       const facts = { takenAt, favorite: isYes(favorite), hidden: isYes(hidden), deleted: isYes(deleted) }
-      for (const path of paths ?? []) entries.set(path, [...(entries.get(path) ?? []), { csv, facts }])
+      if (path !== undefined && more.length === 0) entries.set(path, [...(entries.get(path) ?? []), { csv, facts }])
     }
   }
   const described = new Map<string, FileMetadata>()
@@ -98,13 +109,19 @@ export async function readICloudMetadata(
     })
   }
 
-  // Albums list photos and videos wherever in the export they are. A video without an entry is part of a Live Photo,
-  // which goes by the name of its still. What is in other folders belongs to shared albums.
-  const photoFolders = new Set(detailsFiles.map((path) => posix.dirname(path)))
-  const inPhotoFolders = media.filter(
-    (path) => described.has(path) || (photoFolders.has(posix.dirname(path)) && mediaType(path) === 'photo'),
-  )
-  const mediaByName = Map.groupBy(inPhotoFolders, (path) => posix.basename(path).normalize())
+  // Albums list photos and videos wherever in the export they are. The video of a Live Photo is not one of them: it has
+  // no entry, and goes by the name of its still, which has one. Any other video without an entry may have lost it, and
+  // counts, as does a folder that lost its CSV files: what an album lists could be in there. Folders with other names
+  // belong to shared albums.
+  const photoFolders = new Set(detailsFiles.map((path) => posix.basename(posix.dirname(path))))
+  const stills = new Set([...described.keys()].filter((path) => mediaType(path) === 'photo').map(withoutExtension))
+  const isOfLivePhoto = (path: string) =>
+    mediaType(path) === 'video' &&
+    !described.has(path) &&
+    stills.has(withoutExtension(path)) &&
+    !incompleteFolders.has(posix.dirname(path))
+  const listable = media.filter((path) => photoFolders.has(posix.basename(posix.dirname(path))) && !isOfLivePhoto(path))
+  const mediaByName = Map.groupBy(listable, (path) => posix.basename(path).normalize())
   const albums = new Map<string, Set<string>>()
   for (const csv of csvFiles.filter(isAlbum)) {
     const { rows, problem } = await readTable(csv)
@@ -120,14 +137,24 @@ export async function readICloudMetadata(
     const album = albums.get(title) ?? new Set()
     albums.set(title, album)
     for (const row of values) {
-      const name = (row[column] ?? '').normalize()
-      const [path, ...more] = mediaByName.get(name) ?? []
+      const name = row[column] ?? ''
+      const [path, ...more] = preferExact(mediaByName.get(name.normalize()) ?? [], name)
       if (path === undefined) problem.missing += 1
       else if (more.length > 0) problem.ambiguous += 1
       else album.add(path)
     }
   }
   return { files: described, albums, problems }
+}
+
+/**
+ * Some systems store `é` as two characters, so files are looked up by a normalized name. But a folder can have a file for
+ * each form. Then only the one with exactly this name is left of them, or all if neither has it.
+ */
+function preferExact(paths: string[], name: string): string[] {
+  const isExact = (path: string) => posix.basename(path) === name
+  const foldersWithExact = new Set(paths.filter(isExact).map((path) => posix.dirname(path)))
+  return paths.filter((path) => isExact(path) || !foldersWithExact.has(posix.dirname(path)))
 }
 
 /** What to tell the user about a CSV file, if anything. */

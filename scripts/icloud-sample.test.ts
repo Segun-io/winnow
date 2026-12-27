@@ -1,7 +1,7 @@
 // `WINNOW_ICLOUD_SAMPLE=<folder> pnpm sample:icloud`: scans an extracted iCloud export and reports how much of it got
 // metadata. Real exports are private, so this prints counts only: no names, no dates, and no messages, which can have
 // a path in them. It is a test because that is how the code of the app runs outside of Electron.
-import { mkdirSync, mkdtempSync, rmSync } from 'node:fs'
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, beforeEach, expect, test, vi } from 'vitest'
@@ -51,6 +51,8 @@ test('counts what the iCloud fixture has', async () => {
     'Photos without a CSV row': 0,
     'Videos without a CSV row, paired with a photo': 1,
     'Videos without a CSV row, not paired': 0,
+    'MOV files without a CSV row, paired with a photo': 1,
+    'MOV files without a CSV row, not paired': 0,
     'Videos with a CSV row, paired with a photo': 0,
     'Videos with a CSV row, not paired': 0,
     'Media files that could not be read': 0,
@@ -62,6 +64,21 @@ test('counts what the iCloud fixture has', async () => {
     'Album rows without a file': 0,
     'Album rows that fit several files': 0,
     'CSV files that are damaged or lack a column': 0,
+  })
+}, 60_000)
+
+test('counts MOV files without a row apart from other videos', async () => {
+  const photos = join(root, 'icloud/Photos')
+  mkdirSync(photos, { recursive: true })
+  const names = ['1.HEIC', '1.MOV', '2.HEIC', '2.mov', '3.HEIC', '3.MP4', '4.mov', '5.MP4', '6.mp4', '7.MOV']
+  for (const name of names) writeFileSync(join(photos, name), name)
+  const rows = ['1.HEIC', '2.HEIC', '3.HEIC', '7.MOV'].map((name) => `${name},no,no,no,"Saturday June 4,2022 12:11 PM GMT"`)
+  writeFileSync(join(photos, 'Photo Details.csv'), ['imgName,favorite,hidden,deleted,originalCreationDate', ...rows].join('\n'))
+  expect(await scanAndReport(join(root, 'icloud'))).toMatchObject({
+    'Videos without a CSV row, paired with a photo': 3,
+    'Videos without a CSV row, not paired': 3,
+    'MOV files without a CSV row, paired with a photo': 2,
+    'MOV files without a CSV row, not paired': 1,
   })
 }, 60_000)
 
