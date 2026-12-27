@@ -1,0 +1,162 @@
+<!doctype html>
+<html>
+  <head>
+    <meta charset="utf-8" />
+    <title>spike 6</title>
+  </head>
+  <body style="margin: 0; background: #222; color: #ddd; font: 12px system-ui">
+    <div id="stage"></div>
+    <script>
+      const stage = document.getElementById('stage')
+      const now = () => performance.now()
+
+      window.codecSupport = async () => {
+        const probe = document.createElement('video')
+        const types = {
+          'H.264 High (avc1.640028) mp4': 'video/mp4; codecs="avc1.640028"',
+          'HEVC Main 8-bit (hvc1.1.6.L120.90) mp4': 'video/mp4; codecs="hvc1.1.6.L120.90"',
+          'HEVC Main10 (hvc1.2.4.L120.90) mp4': 'video/mp4; codecs="hvc1.2.4.L120.90"',
+          'HEVC Main 4K (hvc1.1.6.L153.90) mp4': 'video/mp4; codecs="hvc1.1.6.L153.90"',
+          'HEVC hev1 (hev1.1.6.L120.90) mp4': 'video/mp4; codecs="hev1.1.6.L120.90"',
+          'video/quicktime (no codecs)': 'video/quicktime',
+          'video/quicktime + hvc1': 'video/quicktime; codecs="hvc1.1.6.L120.90"',
+        }
+        const out = { canPlayType: {}, mediaCapabilities: {}, webCodecs: {} }
+        for (const [label, type] of Object.entries(types)) out.canPlayType[label] = probe.canPlayType(type) || '(empty = no)'
+        const configs = {
+          'HEVC Main 1080p30': { contentType: 'video/mp4; codecs="hvc1.1.6.L120.90"', width: 1920, height: 1080, bitrate: 8e6, framerate: 30 },
+          'HEVC Main10 1080p60': { contentType: 'video/mp4; codecs="hvc1.2.4.L123.90"', width: 1920, height: 1080, bitrate: 13e6, framerate: 60 },
+          'HEVC Main 2160p30': { contentType: 'video/mp4; codecs="hvc1.1.6.L153.90"', width: 3840, height: 2160, bitrate: 24e6, framerate: 30 },
+          'H.264 1080p30': { contentType: 'video/mp4; codecs="avc1.640028"', width: 1920, height: 1080, bitrate: 8e6, framerate: 30 },
+        }
+        for (const [label, video] of Object.entries(configs)) {
+          try {
+            const info = await navigator.mediaCapabilities.decodingInfo({ type: 'file', video })
+            out.mediaCapabilities[label] = { supported: info.supported, smooth: info.smooth, powerEfficient: info.powerEfficient }
+          } catch (error) {
+            out.mediaCapabilities[label] = { error: String(error) }
+          }
+        }
+        for (const hardwareAcceleration of ['prefer-hardware', 'prefer-software']) {
+          try {
+            const result = await VideoDecoder.isConfigSupported({ codec: 'hvc1.1.6.L120.90', codedWidth: 1920, codedHeight: 1080, hardwareAcceleration })
+            out.webCodecs[`HEVC Main, ${hardwareAcceleration}`] = result.supported
+          } catch (error) {
+            out.webCodecs[`HEVC Main, ${hardwareAcceleration}`] = String(error)
+          }
+        }
+        try {
+          out.imageDecoderHeic = typeof ImageDecoder === 'undefined' ? 'no ImageDecoder' : await ImageDecoder.isTypeSupported('image/heic')
+        } catch (error) {
+          out.imageDecoderHeic = String(error)
+        }
+        return out
+      }
+
+      /** Loads one video, plays 2 s of it muted, seeks to 60 %, and reports what happened. */
+      window.testVideo = (url) =>
+        new Promise((resolve) => {
+          stage.replaceChildren()
+          const video = document.createElement('video')
+          video.muted = true
+          video.playsInline = true
+          video.preload = 'auto'
+          video.style.cssText = 'width: 640px; height: 360px; background: #000'
+          const start = now()
+          const result = { played: false }
+          let done = false
+          const finish = () => {
+            if (done) return
+            done = true
+            clearTimeout(timer)
+            const quality = video.getVideoPlaybackQuality?.()
+            result.totalVideoFrames = quality?.totalVideoFrames
+            result.droppedVideoFrames = quality?.droppedVideoFrames
+            result.currentTime = Math.round(video.currentTime * 100) / 100
+            try {
+              // A decoded frame is not one flat colour: spread of the luma over a 64x36 sample.
+              const canvas = document.createElement('canvas')
+              canvas.width = 64
+              canvas.height = 36
+              const context = canvas.getContext('2d', { willReadFrequently: true })
+              context.drawImage(video, 0, 0, 64, 36)
+              const data = context.getImageData(0, 0, 64, 36).data
+              let min = 255
+              let max = 0
+              for (let i = 0; i < data.length; i += 4) {
+                const luma = (data[i] + data[i + 1] + data[i + 2]) / 3
+                min = Math.min(min, luma)
+                max = Math.max(max, luma)
+              }
+              result.pixelSpread = max - min
+            } catch (error) {
+              result.pixelError = String(error)
+            }
+            video.pause()
+            video.removeAttribute('src')
+            video.load()
+            resolve(result)
+          }
+          const timer = setTimeout(() => {
+            result.error ??= { timeout: true, readyState: video.readyState, networkState: video.networkState }
+            finish()
+          }, 20000)
+          video.addEventListener('loadedmetadata', () => {
+            result.loadedMetadataMs = now() - start
+            result.videoWidth = video.videoWidth
+            result.videoHeight = video.videoHeight
+            result.duration = video.duration
+          })
+          video.addEventListener('error', () => {
+            result.error = { code: video.error?.code, message: video.error?.message }
+            finish()
+          })
+          video.requestVideoFrameCallback(() => {
+            result.firstFrameMs = now() - start
+          })
+          video.addEventListener('timeupdate', async () => {
+            if (done || result.seeking || video.currentTime < 2) return
+            // currentTime advanced by 2 s with frames presented: that is "plays".
+            result.played = result.firstFrameMs != null && video.videoWidth > 0
+            result.playedAfterMs = now() - start
+            if (!Number.isFinite(video.duration) || video.duration < 5) return finish()
+            result.seeking = true
+            const seekStart = now()
+            const target = video.duration * 0.6
+            video.requestVideoFrameCallback(() => {})
+            video.addEventListener(
+              'seeked',
+              () => {
+                video.requestVideoFrameCallback(() => {
+                  result.seekMs = now() - seekStart
+                  result.seekLandedAt = Math.round(video.currentTime * 100) / 100
+                  delete result.seeking
+                  finish()
+                })
+              },
+              { once: true },
+            )
+            video.currentTime = target
+          })
+          video.addEventListener('ended', () => {
+            // Clips shorter than 2 s: playing to the end with frames presented counts.
+            result.played = result.firstFrameMs != null && video.videoWidth > 0
+            finish()
+          })
+          stage.append(video)
+          video.src = url
+          video.play().catch((error) => {
+            result.playError = String(error)
+          })
+        })
+
+      window.testImage = (url) =>
+        new Promise((resolve) => {
+          const image = new Image()
+          image.onload = () => resolve({ ok: true, width: image.naturalWidth, height: image.naturalHeight })
+          image.onerror = () => resolve({ ok: false })
+          image.src = url
+        })
+    </script>
+  </body>
+</html>
