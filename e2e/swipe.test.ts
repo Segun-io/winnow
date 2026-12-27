@@ -36,6 +36,20 @@ async function expectShown(page: Page, name: string, position: string): Promise<
   await expect(button(page, 'Stage')).toBeEnabled()
 }
 
+/** The result waits until something comes up on the screen after this call, also the same item anew. */
+async function nextVisit(page: Page): Promise<() => Promise<unknown>> {
+  // Nothing can be decided about it at first. That is too short to be sure to see it from here.
+  const wasDisabled = await button(page, 'Stage').evaluateHandle((stage) => {
+    const result = { current: false }
+    new MutationObserver(() => (result.current ||= stage.ariaDisabled === 'true')).observe(stage, { attributes: true })
+    return result
+  })
+  return async () => {
+    await expect.poll(() => wasDisabled.evaluate(({ current }) => current)).toBe(true)
+    await expect(button(page, 'Stage')).toBeEnabled()
+  }
+}
+
 async function skipTo(page: Page, name: (typeof QUEUE)[number]): Promise<void> {
   for (const before of QUEUE.slice(0, QUEUE.indexOf(name))) {
     await expect(shown(page)).toHaveAccessibleName(before)
@@ -898,8 +912,11 @@ test('what its source excludes is not in the queue, unless the project includes 
   await include(false)
   const first = (await name())!
   await expectShown(page, first, `1 / ${all - hidden}`)
+  const isShownAnew = await nextVisit(page)
   await page.keyboard.press('z')
   await expect(page.getByRole('status')).toHaveText('Undid discarding 1 item, hidden by source.')
+  // It says so before it is done, and until then, a key does nothing.
+  await isShownAnew()
   expect(stored(project)).toEqual({})
   await expectShown(page, first, `1 / ${all - hidden}`)
 
