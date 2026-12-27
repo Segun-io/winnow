@@ -80,6 +80,19 @@ export function SourcesScreen({ project, run, onReview, onClose }: Props) {
             <span className="hint"> (the same photo or video in several places counts once)</span>
           </p>
         )}
+        <label className="setting">
+          <input
+            type="checkbox"
+            checked={project.includeSourceExcluded}
+            aria-describedby="source-excluded"
+            onChange={({ target }) => void run(() => window.winnow.setIncludeSourceExcluded(target.checked))}
+          />
+          Include items excluded by their source
+        </label>
+        <p id="source-excluded" className="setting-hint hint">
+          Google’s trash and photos shared by a partner, and what was hidden or deleted in Apple Photos. Unless included,
+          they are neither reviewed nor exported. A photo that is also kept somewhere else, as in another source, always is.
+        </p>
       </section>
     </>
   )

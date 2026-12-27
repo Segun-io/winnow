@@ -82,6 +82,12 @@ export class Api implements WinnowApi {
     await this.#options.recentProjects.closed()
   }
 
+  // `async`, so that what it throws rejects.
+  // eslint-disable-next-line @typescript-eslint/require-await
+  async setIncludeSourceExcluded(include: boolean): Promise<void> {
+    this.#current().setIncludeSourceExcluded(include)
+  }
+
   async addSource(): Promise<void> {
     const project = this.#current()
     const folder = await this.#options.pickFolder({ title: 'Pick an extracted export folder', button: 'Add source' })

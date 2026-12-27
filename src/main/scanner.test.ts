@@ -575,7 +575,10 @@ test('a project from before metadata was read gets it when it is opened', async 
  */
 function goBackTo(version: number): number {
   const current = project.db.pragma('user_version', { simple: true }) as number
-  project.db.exec('DROP VIEW current_files; DROP INDEX files_by_metadata_from')
+  // The decisions of version 7 are not needed, but a view with that name has to be there.
+  project.db.exec(`
+    DROP TABLE settings; DROP VIEW item_decisions; DROP VIEW file_exclusions; CREATE VIEW item_decisions AS SELECT 1;
+    DROP VIEW current_files; DROP INDEX files_by_metadata_from`)
   for (const column of ['archived', 'trashed', 'partner_shared', 'description', 'metadata_from', 'edited_copy', 'metadata_disproved']) {
     project.db.exec(`ALTER TABLE files DROP COLUMN ${column}`)
   }
@@ -778,6 +781,8 @@ test('a copy has nothing of a photo that another export dates otherwise', async 
 
 /** The paths of the files whose items are discarded when the user discards the item at this path. */
 function discardedWith(path: string): string[] {
+  // Some are in Google's trash, and what is hidden can't be decided about.
+  project.setIncludeSourceExcluded(true)
   const item = items().find(({ id }) => id === itemAt(path))!
   const shown = project.review({ kind: 'all' }).items.find(({ hash }) => hash === (item.group ?? item.hash))!
   decide(project.db, [shown], 'discarded')

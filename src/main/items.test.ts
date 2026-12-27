@@ -31,6 +31,8 @@ async function newProject(): Promise<void> {
   mkdirSync(path)
   // Without ffmpeg, which only tells the size of the videos, and takes most of the time.
   project = await Project.create(path, { packagedResourcesPath: join(root, 'nothing') })
+  // Many are in Google's trash, and what is hidden can't be decided about.
+  project.setIncludeSourceExcluded(true)
 }
 
 function write(path: string, content: string): void {

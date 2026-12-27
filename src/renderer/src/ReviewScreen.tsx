@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
-import type { Counts, Decision, Library, Place, ProjectInfo, Review, ReviewItem } from '../../shared/api'
+import type { Counts, Decision, Library, Place, ProjectInfo, Review, ReviewItem, Undone } from '../../shared/api'
 import { FolderTree } from './FolderTree'
 import { isSelected, PhotoGrid, type Selection, selectionOf } from './PhotoGrid'
 import { Preview } from './Preview'
@@ -181,7 +181,7 @@ export function ReviewScreen({ project, state, onChange, onError, onShowSources 
         }
         for (const hash of result.hashes) hashes.add(hash)
         const { undone: name } = ACTIONS.find(({ decision }) => decision === result.decision)!
-        setMessage(`Undid ${name} ${numberOf(hashes.size)}.`)
+        setMessage(`Undid ${name} ${numberOf(hashes.size)}${hiddenOf(result)}.`)
         setVersion((version) => version + 1)
       },
       { afterFailure: false },
@@ -214,7 +214,7 @@ export function ReviewScreen({ project, state, onChange, onError, onShowSources 
     <div className="review">
       <header>
         <h1>{project.name}</h1>
-        {review && <Progress counts={review.counts} scanning={scanning} />}
+        {review && <Progress review={review} scanning={scanning} />}
         <button onClick={onShowSources}>Sources</button>
       </header>
       {library && <FolderTree library={library} place={place} onChange={(place) => show({ place })} />}
@@ -265,11 +265,20 @@ export function ReviewScreen({ project, state, onChange, onError, onShowSources 
   )
 }
 
-function Progress({ counts, scanning }: { counts: Counts; scanning: boolean }) {
+function Progress({ review: { counts, hidden }, scanning }: { review: Review; scanning: boolean }) {
   return (
     <p className="hint">
       Whole project: {(counts.staged + counts.discarded).toLocaleString()} of {total(counts).toLocaleString()} reviewed,{' '}
       {counts.staged.toLocaleString()} staged, {counts.discarded.toLocaleString()} discarded
+      {total(hidden) > 0 && (
+        <>
+          {' · '}
+          <span title="Their sources exclude them, so they won’t be exported. You can include them under Sources.">
+            {total(hidden).toLocaleString()} hidden by source
+            {hidden.staged > 0 && `, ${hidden.staged.toLocaleString()} of them staged`}
+          </span>
+        </>
+      )}
       {scanning && '. Still scanning…'}
     </p>
   )
@@ -299,7 +308,13 @@ function withDecision(review: Review, hashes: Set<string>, decision: Decision): 
     counts[decision] += 1
     return { ...item, decision }
   })
-  return { items, counts }
+  return { ...review, items, counts }
+}
+
+/** An undo takes back all of an action, so also what it did to items that aren't shown any more. */
+function hiddenOf({ hashes, hidden }: Undone): string {
+  if (hidden === 0) return ''
+  return `, ${hidden === hashes.length ? '' : `${hidden.toLocaleString()} of them `}hidden by source`
 }
 
 function numberOf(items: number): string {

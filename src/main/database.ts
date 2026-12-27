@@ -175,6 +175,50 @@ const MIGRATIONS = [
 
   -- Scanned before Winnow read their metadata.
   UPDATE sources SET scanned_at = NULL WHERE kind = 'google-takeout'`,
+  `-- What the user chose for the whole project. Always one row.
+  CREATE TABLE settings (
+    id INTEGER PRIMARY KEY CHECK (id = 1),
+    include_source_excluded INTEGER NOT NULL DEFAULT 0
+  ) STRICT;
+  INSERT INTO settings (id) VALUES (1);
+
+  -- Whether the source of each file says to leave it out. A Live Photo's video can have no entry of its own. Then what is
+  -- said about the still next to it holds, if they are a group. The rtrim() cuts a path off after its last dot. The
+  -- CROSS and the + have SQLite go from the video to its few stills, and not through all files of the source each time.
+  CREATE VIEW file_exclusions AS SELECT
+    item_id,
+    CASE
+      WHEN trashed OR partner_shared OR hidden OR deleted THEN 1
+      WHEN has_metadata THEN 0
+      ELSE EXISTS (
+        SELECT 1 FROM items AS video CROSS JOIN items AS photo ON photo.group_id = video.group_id
+        CROSS JOIN current_files AS still ON still.item_id = photo.id
+        WHERE video.id = file.item_id AND video.type = 'video' AND photo.type = 'photo'
+          AND +still.source_id = file.source_id
+          AND rtrim(still.path, replace(still.path, '.', '')) = rtrim(file.path, replace(file.path, '.', ''))
+          AND (still.trashed OR still.partner_shared OR still.hidden OR still.deleted))
+    END AS excluded
+  FROM current_files AS file WHERE item_id IS NOT NULL;
+
+  -- Now also with whether the item is left out: hidden from review, and skipped by the export whatever its decision is.
+  -- That is so if the sources of all files in its group say so. The same photo can be in the trash of one account and
+  -- wanted in another, and hiding a wanted one is the worse mistake.
+  DROP VIEW item_decisions;
+  CREATE VIEW item_decisions AS SELECT
+    id AS item_id,
+    coalesce(group_id, id) AS main_id,
+    CASE WHEN group_id IS NULL THEN decision ELSE (
+      SELECT CASE count(DISTINCT member.decision) WHEN 1 THEN max(member.decision) ELSE 'unreviewed' END
+      FROM items AS member WHERE member.group_id = items.group_id AND member.decision <> 'unreviewed'
+    ) END AS decision,
+    CASE
+      WHEN (SELECT include_source_excluded FROM settings) THEN 0
+      WHEN group_id IS NULL THEN coalesce((SELECT min(excluded) FROM file_exclusions WHERE item_id = items.id), 0)
+      ELSE coalesce((
+        SELECT min(excluded) FROM items AS member JOIN file_exclusions ON file_exclusions.item_id = member.id
+        WHERE member.group_id = items.group_id), 0)
+    END AS left_out
+  FROM items`,
 ]
 
 export function createDatabase(file: string): Database.Database {

@@ -244,6 +244,23 @@ footer .quiet {
   border-top: 1px solid var(--line);
 }
 
+.setting {
+  display: flex;
+  gap: 0.5rem;
+  align-items: center;
+  width: fit-content;
+  margin-top: 1.5rem;
+}
+
+.setting input {
+  margin: 0;
+}
+
+.setting-hint {
+  margin-top: 0.25rem;
+  font-size: 0.85rem;
+}
+
 dialog {
   max-width: 26rem;
   padding: 1.5rem;

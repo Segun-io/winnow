@@ -158,6 +158,10 @@ Chosen by the user over the alternatives:
   Files are only grouped by their names, so a group holds as long as no source dates any two of its files differently.
   If one does and it isn't clear which name is wrong, all of them are decided apart.
   A decision is about what the user saw: if a scan has changed the group of a selected item since, nothing is decided.
+- **Left out by its source** is a whole group, and only if that is what the sources say of all of its files. A photo that
+  is in the trash of one account and in the library of another, or in a plain folder too, is reviewed as usual: hiding a
+  wanted photo is the worse mistake. While the project setting is off, such a group is neither shown nor decided about,
+  and the export skips it whatever its decision is (`left_out` in the view `item_decisions`). It keeps that decision.
 - **Undo** is a per-project history of decisions, so the swipe view's undo and a future "undo bulk action" share it.
 
 ## How it is verified

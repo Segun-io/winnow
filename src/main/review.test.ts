@@ -77,7 +77,7 @@ test('undo takes back one action at a time, also after a restart, and only what 
   expect(decisions()).toEqual({ 'a.jpg': 'staged', 'b.jpg': 'staged', 'c.jpg': 'staged' })
   expect(undo(project.db)).toMatchObject({ decision: 'staged', hashes: { length: 3 } })
   expect(decisions()).toEqual({ 'a.jpg': 'unreviewed', 'b.jpg': 'discarded', 'c.jpg': 'unreviewed' })
-  expect(undo(project.db)).toEqual({ decision: 'discarded', hashes: [hash] })
+  expect(undo(project.db)).toEqual({ decision: 'discarded', hashes: [hash], hidden: 0 })
   expect(undo(project.db)).toBeNull()
   expect(decisions()).toEqual({ 'a.jpg': 'unreviewed', 'b.jpg': 'unreviewed', 'c.jpg': 'unreviewed' })
   expect(project.db.prepare('SELECT count(*) FROM items WHERE decided_at IS NOT NULL').pluck().get()).toBe(0)
@@ -139,7 +139,7 @@ test('a group is decided as one, with what joins it later', async () => {
 
   decideOn(['a.jpg'], 'discarded')
   expect(all()).toEqual(['discarded', 'discarded'])
-  expect(undo(project.db)).toEqual({ decision: 'discarded', hashes: [items[0]!.hash] })
+  expect(undo(project.db)).toEqual({ decision: 'discarded', hashes: [items[0]!.hash], hidden: 0 })
   expect(all()).toEqual(['staged', 'staged'])
   decideOn(['a.jpg'], 'unreviewed')
   expect(all()).toEqual(['unreviewed', 'unreviewed'])
@@ -297,4 +297,121 @@ test('folders and albums have the items with a file in them, each once', async (
   expect(namesIn(ALL)).toHaveLength(6)
   expect(project.library()).toMatchObject({ items: 6, albums: [{ title: 'Trip', items: 1 }], sources: { length: 2 } })
   await removing
+})
+
+const google = (more: object = {}) => JSON.stringify({ title: 'any', photoTakenTime: { timestamp: '1600000000' }, ...more })
+const TRASHED = google({ trashed: true })
+/** `rows` are names with whether each is a favorite, hidden and deleted. */
+const appleDetails = (rows: [string, string][]) =>
+  'imgName,fileChecksum,favorite,hidden,deleted,originalCreationDate,viewCount,importDate\n' +
+  rows.map(([name, flags]) => `${name},x,${flags},"Tuesday May 6,2025 1:05 AM GMT",0,"Tuesday May 6,2025 1:05 AM GMT"\n`).join('')
+const names = () => Object.keys(decisions()).sort()
+const hiddenItems = () => {
+  const { unreviewed, staged, discarded } = project.review(ALL).hidden
+  return unreviewed + staged + discarded
+}
+
+test('what its source excludes is in no folder, album or count, unless the project includes it', async () => {
+  const takeout = folder('google', {
+    'Trash/a.jpg': 'a', 'Trash/a.jpg.json': TRASHED,
+    'Trip/metadata.json': JSON.stringify({ title: 'Trip' }),
+    'Trip/b.jpg': 'b', 'Trip/b.jpg.json': google({ googlePhotosOrigin: { fromPartnerSharing: {} } }),
+    'Trip/c.jpg': 'c', 'Trip/c.jpg.json': google({ archived: true, favorited: true }),
+    // Decided together, and all of it is in the trash.
+    'Trash/d.jpg': 'd', 'Trash/d.jpg.json': TRASHED, 'Trash/d-edited.jpg': 'd edited', 'Trash/d.mp4': 'd moving',
+  })
+  const apple = folder('apple', {
+    'Photos/Photo Details.csv': appleDetails([['e.HEIC', 'no,yes,no'], ['f.JPG', 'no,no,yes'], ['g.JPG', 'yes,no,no']]),
+    // The video of a Live Photo has no entry of its own.
+    'Photos/e.HEIC': 'e', 'Photos/e.MOV': 'e moving', 'Photos/f.JPG': 'f', 'Photos/g.JPG': 'g',
+  })
+  project.updateSource(await project.addSource(takeout), { kind: 'google-takeout' })
+  await scan(1)
+  project.updateSource(await project.addSource(apple), { kind: 'icloud' })
+  await scan(2)
+
+  expect(names()).toEqual(['c.jpg', 'g.JPG'])
+  expect(project.review(ALL)).toMatchObject({
+    counts: { unreviewed: 2, staged: 0, discarded: 0 },
+    hidden: { unreviewed: 5, staged: 0, discarded: 0 },
+  })
+  expect(project.library()).toMatchObject({
+    items: 2,
+    albums: [{ title: 'Trip', items: 1 }],
+    sources: [{ root: { items: 1, folders: [{ path: 'Trip', items: 1 }] } }, { root: { items: 1 } }],
+  })
+  // For the export.
+  const leftOut = () =>
+    project.db.prepare('SELECT path FROM current_files JOIN item_decisions USING (item_id) WHERE left_out ORDER BY path').pluck().all()
+  expect(leftOut()).toEqual([
+    'Photos/e.HEIC', 'Photos/e.MOV', 'Photos/f.JPG',
+    'Trash/a.jpg', 'Trash/d-edited.jpg', 'Trash/d.jpg', 'Trash/d.mp4', 'Trip/b.jpg',
+  ])
+
+  project.setIncludeSourceExcluded(true)
+  await reopen()
+  expect(names()).toEqual(['a.jpg', 'b.jpg', 'c.jpg', 'd.jpg', 'e.HEIC', 'f.JPG', 'g.JPG'])
+  expect(new Set(Object.values(decisions()))).toEqual(new Set(['unreviewed']))
+  expect(hiddenItems()).toBe(0)
+  expect(leftOut()).toEqual([])
+  expect(project.library()).toMatchObject({ items: 7, albums: [{ title: 'Trip', items: 2 }] })
+})
+
+test('what one source excludes is shown if any file of its group is wanted', async () => {
+  const takeout = folder('google', {
+    // The user had uploaded it twice, and deleted one.
+    'Trash/a.jpg': 'a', 'Trash/a.jpg.json': TRASHED, '2020/a again.jpg': 'a', '2020/a again.jpg.json': google(),
+    'Trash/b.jpg': 'b', 'Trash/b.jpg.json': TRASHED,
+    // The video has a JSON of its own, which doesn't say that it is in the trash.
+    'Trash/c.jpg': 'c', 'Trash/c.jpg.json': TRASHED, 'Trash/c.mp4': 'c moving', 'Trash/c.mp4.json': google(),
+    // Nothing says that this copy is in the trash.
+    'Trash/d.jpg': 'd', 'Trash/d.jpg.json': TRASHED, '2020/d copy.jpg': 'd',
+  })
+  const apple = folder('apple', {
+    'Photos/Photo Details.csv': appleDetails([['e.HEIC', 'no,yes,no'], ['f.HEIC', 'no,yes,no']]),
+    'Photos/e.HEIC': 'e', 'Photos/e.MOV': 'e moving', 'Photos/f.HEIC': 'f', 'Photos/f.MOV': 'f moving',
+  })
+  project.updateSource(await project.addSource(takeout), { kind: 'google-takeout' })
+  await scan(1)
+  project.updateSource(await project.addSource(apple), { kind: 'icloud' })
+  await scan(2)
+  const alone = ['a again.jpg', 'c.jpg', 'd copy.jpg']
+  expect(names()).toEqual(alone)
+  expect(hiddenItems()).toBe(3)
+
+  // The photo of one, and only the video of the other.
+  const plain = await addAndScan(folder('plain', { 'b.jpg': 'b', 'e.mov': 'e moving' }))
+  const { items, hidden } = project.review(ALL)
+  expect(items).toHaveLength(5)
+  expect(items.filter(({ groupSize }) => groupSize === 2)).toHaveLength(2)
+  expect(hidden).toEqual({ unreviewed: 1, staged: 0, discarded: 0 })
+  await project.removeSource(plain)
+  expect(names()).toEqual(alone)
+  expect(hiddenItems()).toBe(3)
+})
+
+test('hidden items keep their decisions, and none is made about them', async () => {
+  const dir = folder('google', { 'a.jpg': 'a', 'a.jpg.json': TRASHED, 'b.jpg': 'b', 'b.jpg.json': google() })
+  project.updateSource(await project.addSource(dir), { kind: 'google-takeout' })
+  await scan(1)
+  project.setIncludeSourceExcluded(true)
+  decideOn(['a.jpg', 'b.jpg'], 'staged')
+  decideOn(['a.jpg'], 'discarded')
+  const shown = [seen('a.jpg'), seen('b.jpg')]
+
+  project.setIncludeSourceExcluded(false)
+  expect(decisions()).toEqual({ 'b.jpg': 'staged' })
+  expect(project.review(ALL).hidden).toEqual({ unreviewed: 0, staged: 0, discarded: 1 })
+  expect(() => decide(project.db, shown, 'unreviewed')).toThrow('1 of the 2 selected items changed')
+  decideOn(['b.jpg'], 'discarded')
+
+  project.setIncludeSourceExcluded(true)
+  expect(decisions()).toEqual({ 'a.jpg': 'discarded', 'b.jpg': 'discarded' })
+  project.setIncludeSourceExcluded(false)
+  // An undo is of the whole action, and says that some of it can't be seen.
+  expect(undo(project.db)).toMatchObject({ hashes: { length: 1 }, hidden: 0 })
+  expect(undo(project.db)).toMatchObject({ hashes: { length: 1 }, hidden: 1 })
+  expect(undo(project.db)).toMatchObject({ hashes: { length: 2 }, hidden: 1 })
+  project.setIncludeSourceExcluded(true)
+  expect(decisions()).toEqual({ 'a.jpg': 'unreviewed', 'b.jpg': 'unreviewed' })
 })

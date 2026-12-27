@@ -89,6 +89,7 @@ export class Project {
     // All before the wait, during which the project can be closed.
     const sources = this.#sources().map((source) => ({ ...source, ...this.#scanner.status(source.id) }))
     const items = countItems(this.db, this.#removing)
+    const include = this.db.prepare('SELECT include_source_excluded FROM settings').pluck().get()
     return {
       path: this.path,
       name: projectName(this.path),
@@ -96,7 +97,13 @@ export class Project {
         sources.map(async (source) => ({ ...source, missing: !(await isDirectory(source.path)) })),
       ),
       items,
+      includeSourceExcluded: include === 1,
     }
+  }
+
+  /** See `WinnowApi.setIncludeSourceExcluded`. */
+  setIncludeSourceExcluded(include: boolean): void {
+    this.db.prepare('UPDATE settings SET include_source_excluded = ?').run(Number(include))
   }
 
   library(): Library {

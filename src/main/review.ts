@@ -2,9 +2,11 @@ import { posix } from 'node:path'
 import type Database from 'better-sqlite3'
 import type { Counts, Decision, Folder, Library, Place, Review, ReviewItem, SeenItem, Undone } from '../shared/api'
 
-/** The files that count, given a JSON array of the sources that don't: those being removed. */
-const FILES = `
+/** The files in the project, given a JSON array of the sources that don't count: those being removed. */
+const ALL_FILES = `
   current_files JOIN item_decisions USING (item_id) WHERE source_id NOT IN (SELECT value FROM json_each(@ignored))`
+/** Those of the items to review. */
+const FILES = `${ALL_FILES} AND NOT left_out`
 
 /** `ReviewItem.members` of the row `main` of `items`. Items are never deleted, so an id always means the same one. */
 const MEMBERS = `
@@ -28,11 +30,13 @@ export function readReview(db: Database.Database, place: Place, ignoredSources: 
   for (const item of items) item.name = posix.basename(item.name)
 
   const counts: Counts = { unreviewed: 0, staged: 0, discarded: 0 }
+  const hidden: Counts = { ...counts }
   const counted = db
-    .prepare(`SELECT decision, count(DISTINCT main_id) AS items FROM ${FILES} GROUP BY decision`)
-    .all({ ignored }) as { decision: Decision; items: number }[]
-  for (const { decision, items } of counted) counts[decision] = items
-  return { items, counts }
+    .prepare(`
+      SELECT left_out AS leftOut, decision, count(DISTINCT main_id) AS items FROM ${ALL_FILES} GROUP BY left_out, decision`)
+    .all({ ignored }) as { leftOut: 0 | 1; decision: Decision; items: number }[]
+  for (const { leftOut, decision, items } of counted) (leftOut ? hidden : counts)[decision] = items
+  return { items, counts, hidden }
 }
 
 function filesIn(place: Place): { condition: string; values: Record<string, string | number> } {
@@ -55,7 +59,7 @@ function filesIn(place: Place): { condition: string; values: Record<string, stri
 
 export function readLibrary(db: Database.Database, sources: { id: number; label: string }[]): Library {
   const files = db
-    .prepare('SELECT path, main_id FROM current_files JOIN item_decisions USING (item_id) WHERE source_id = ?')
+    .prepare('SELECT path, main_id FROM current_files JOIN item_decisions USING (item_id) WHERE source_id = ? AND NOT left_out')
     .raw()
   const all = new Set<number>()
   const roots = sources.map(({ id, label }) => {
@@ -79,7 +83,7 @@ export function readLibrary(db: Database.Database, sources: { id: number; label:
       SELECT title, count(DISTINCT main_id) AS items FROM albums
       JOIN album_files ON album_id = albums.id JOIN current_files ON current_files.id = file_id
       JOIN item_decisions USING (item_id)
-      WHERE albums.source_id IN (SELECT value FROM json_each(?)) GROUP BY title`)
+      WHERE albums.source_id IN (SELECT value FROM json_each(?)) AND NOT left_out GROUP BY title`)
     .all(JSON.stringify(sources.map(({ id }) => id))) as Library['albums']
   return { items: all.size, sources: roots, albums: albums.sort((a, b) => inOrder(a.title, b.title)) }
 }
@@ -109,13 +113,14 @@ export function decide(db: Database.Database, items: SeenItem[], decision: Decis
   const now = Date.now()
   db.transaction(() => {
     // A scan can have put more in a group since the window last asked, which the user may have decided otherwise about.
+    // Or it found that the sources exclude it.
     const changed = db
       .prepare(`
         WITH seen AS MATERIALIZED (
           SELECT value ->> 0 AS hash, value ->> 1 AS members, value ->> 2 AS decision FROM json_each(?))
         SELECT count(*) FROM seen
         LEFT JOIN items AS main USING (hash) LEFT JOIN item_decisions AS now ON now.item_id = main.id
-        WHERE (now.main_id = main.id AND now.decision = seen.decision AND ${MEMBERS} = seen.members) IS NOT TRUE`)
+        WHERE (now.main_id = main.id AND now.decision = seen.decision AND ${MEMBERS} = seen.members AND NOT now.left_out) IS NOT TRUE`)
       .pluck()
       .get(seen) as number
     if (changed > 0) {
@@ -147,17 +152,16 @@ export function undo(db: Database.Database): Undone | null {
     const last = db.prepare('SELECT id, decision FROM actions ORDER BY id DESC LIMIT 1').get()
     if (!last) return null
     const { id, decision } = last as { id: number; decision: Decision }
-    const hashes = db
+    const items = db
       .prepare(`
-        SELECT hash FROM items WHERE id IN (
+        SELECT hash, left_out AS leftOut FROM items JOIN item_decisions ON item_id = id WHERE id IN (
           SELECT main_id FROM action_items JOIN item_decisions USING (item_id) WHERE action_id = ?)`)
-      .pluck()
-      .all(id) as string[]
+      .all(id) as { hash: string; leftOut: 0 | 1 }[]
     db.prepare(`
       UPDATE items SET decision = decision_before, decided_at = decided_at_before
       FROM action_items WHERE action_id = ? AND item_id = items.id`,
     ).run(id)
     db.prepare('DELETE FROM actions WHERE id = ?').run(id)
-    return { decision, hashes }
+    return { decision, hashes: items.map(({ hash }) => hash), hidden: items.filter(({ leftOut }) => leftOut).length }
   })()
 }

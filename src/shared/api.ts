@@ -46,6 +46,8 @@ export interface ProjectInfo {
   sources: Source[]
   /** How many different photos and videos were found so far. The same content in several places counts once. */
   items: number
+  /** See `setIncludeSourceExcluded`. */
+  includeSourceExcluded: boolean
 }
 
 /** `unreviewed` is what everything starts as, and what a reset goes back to. */
@@ -88,6 +90,8 @@ export interface Review {
   items: ReviewItem[]
   /** Of the whole project. */
   counts: Counts
+  /** The same for those that are hidden, because their sources exclude them. They are nowhere else in this. */
+  hidden: Counts
 }
 
 /** What there is to look at. `items` is how many `ReviewItem`s each place has. */
@@ -111,6 +115,8 @@ export interface Undone {
   decision: Decision
   /** The items it was about, by the hashes of today's main items. */
   hashes: string[]
+  /** How many of them are hidden now, because their sources exclude them. */
+  hidden: number
 }
 
 export interface RecentProject {
@@ -136,6 +142,11 @@ export interface WinnowApi {
   /** Asks for a project folder unless given its path. */
   openProject(path?: string): Promise<void>
   closeProject(): Promise<void>
+  /**
+   * Whether to review and export what its sources exclude: Google's trash and photos shared by a partner, and what was
+   * hidden or deleted in Apple's Photos. It is off in a new project. What is hidden keeps its decision.
+   */
+  setIncludeSourceExcluded(include: boolean): Promise<void>
 
   /** Asks for an export folder, adds it with the kind it looks like, and starts scanning it in the background. */
   addSource(): Promise<void>
@@ -157,7 +168,7 @@ export interface WinnowApi {
   getReview(place: Place): Promise<Review>
   /**
    * Decides about these items and all others in their groups, as one action. It is on the disk when this resolves.
-   * Rejects, and decides nothing, if one of them now has other members or another decision than the user saw.
+   * Rejects, and decides nothing, if one of them is hidden now, or has other members or another decision than the user saw.
    */
   decide(items: SeenItem[], decision: Decision): Promise<void>
   /** Takes back the last action, also one from before a restart. Null if there is none left. */
@@ -192,6 +203,7 @@ export const API_CHANNELS: Record<keyof WinnowApi, string> = {
   createProject: 'project:create',
   openProject: 'project:open',
   closeProject: 'project:close',
+  setIncludeSourceExcluded: 'project:include-source-excluded',
   addSource: 'source:add',
   updateSource: 'source:update',
   repointSource: 'source:repoint',
