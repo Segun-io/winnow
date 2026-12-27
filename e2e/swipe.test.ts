@@ -912,12 +912,15 @@ test('what its source excludes is not in the queue, unless the project includes 
   await include(false)
   const first = (await name())!
   await expectShown(page, first, `1 / ${all - hidden}`)
-  const isShownAnew = await nextVisit(page)
+  const release = await app.hold('review:get')
   await page.keyboard.press('z')
   await expect(page.getByRole('status')).toHaveText('Undid discarding 1 item, hidden by source.')
-  // It says so before it is done, and until then, a key does nothing.
-  await isShownAnew()
   expect(stored(project)).toEqual({})
+  // The undo isn't done before the window knows what is shown now. Until then the keys do nothing, and the buttons say so.
+  for (const name of ['Discard', 'Skip', 'Stage']) await expect(button(page, name)).toBeDisabled()
+  await page.keyboard.press('ArrowDown')
+  await expect(shown(page)).toHaveAccessibleName(first)
+  await release()
   await expectShown(page, first, `1 / ${all - hidden}`)
 
   // As if a scan found that the source excludes the one on the screen, and one that was skipped. The window doesn't know yet.
