@@ -116,6 +116,8 @@ test('marks a source missing when its folder is renamed, until it is re-pointed'
   await addSource(app, join(exports.dir, 'icloud'))
   const row = source(app.page, 'icloud')
   await expect(row.getByText('Missing')).toBeHidden()
+  // Windows doesn't let a folder be renamed while a file in it is read.
+  await expect(row).toContainText('Scanned')
 
   const moved = join(exports.dir, 'moved')
   renameSync(join(exports.dir, 'icloud'), moved)
