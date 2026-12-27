@@ -8,6 +8,8 @@ const PHOTO_DETAILS = /^Photo Details.*\.csv$/i
 const SIDECARS_TO_TRY = 3
 /** Google's are a few KB. */
 const MAX_SIDECAR_BYTES = 1_000_000
+/** Google cuts a sidecar's name to this, without its `.json`. */
+const SIDECAR_NAME_LENGTH = 46
 
 export interface FolderListing {
   /** Absolute. */
@@ -43,11 +45,26 @@ export async function inspectSource(root: string): Promise<{ kind: SourceKind; m
 }
 
 async function hasGoogleSidecar(folder: string, fileNames: string[]): Promise<boolean> {
-  const candidates = fileNames.filter((name) => /\.json$/i.test(name) && !name.startsWith('._'))
+  const json = fileNames.filter((name) => /\.json$/i.test(name) && !name.startsWith('._'))
+  const isNamedAfterMedia = sidecarNameTest(fileNames.filter((name) => mediaType(name)))
+  // The others are tried too, after these: a sidecar's name isn't always recognizable.
+  const candidates = [...json.filter(isNamedAfterMedia), ...json.filter((name) => !isNamedAfterMedia(name))]
   for (const name of candidates.slice(0, SIDECARS_TO_TRY)) {
     if (await isGoogleSidecar(join(folder, name))) return true
   }
   return false
+}
+
+/** Tests for names like `a.jpg.json` and `a.jpg.supplemental-metadata(1).json`, which belongs to `a(1).jpg`. */
+function sidecarNameTest(mediaNames: string[]): (jsonName: string) => boolean {
+  const unnumbered = (name: string) => name.replace(/\(\d+\)/, '')
+  const media = new Set(
+    mediaNames.map(unnumbered).flatMap((name) => [name, name.slice(0, SIDECAR_NAME_LENGTH)]),
+  )
+  return (jsonName) => {
+    const parts = unnumbered(jsonName).split('.')
+    return parts.some((_, end) => media.has(parts.slice(0, end).join('.')))
+  }
 }
 
 /** Other tools write JSON next to photos too (osxphotos, exiftool), so the name isn't enough. */

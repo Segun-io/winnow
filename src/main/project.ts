@@ -1,8 +1,8 @@
 import { mkdir, readdir, realpath, stat } from 'node:fs/promises'
-import { basename, isAbsolute, join, relative, resolve, sep } from 'node:path'
+import { basename, dirname, isAbsolute, join, relative, resolve, sep } from 'node:path'
 import type Database from 'better-sqlite3'
 import type { ProjectInfo, Source, SourceKind } from '../shared/api'
-import { createDatabase, openDatabase } from './database'
+import { createDatabase, openDatabase, readCopy } from './database'
 import { inspectSource } from './source-folder'
 
 const DATABASE = 'winnow.db'
@@ -37,9 +37,21 @@ export class Project {
     const path = resolve(folder)
     if (!(await isProject(path))) throw new Error(`${path} is not a Winnow project: it has no ${DATABASE}.`)
     try {
+      // The real file, if it is a link: SQLite writes its journal next to the path it is given.
+      const database = await realpath(join(path, DATABASE))
+      if ((await stat(database)).nlink > 1) {
+        throw new Error(`its ${DATABASE} is a hard link, so another folder has the same file. Replace it with a copy`)
+      }
+      // Nothing may be written before this: the project, or what it links to, may have been moved into a source.
+      for (const source of await readCopy(database, readSources)) {
+        const conflict = await writeConflict(path, source.path)
+        if (conflict) {
+          throw new Error(`its source “${source.label}” ${conflict}, and Winnow never writes in a source. Move one of them`)
+        }
+      }
       // The cache may have been deleted to free up space.
       await mkdir(join(path, THUMBNAILS), { recursive: true })
-      return new Project(path, openDatabase(join(path, DATABASE)))
+      return new Project(path, openDatabase(database))
     } catch (error) {
       const reason = error instanceof Error ? error.message : String(error)
       throw new Error(`${path} could not be opened: ${reason}.`, { cause: error })
@@ -93,20 +105,14 @@ export class Project {
   }
 
   #sources(): SourceRow[] {
-    return this.db
-      .prepare('SELECT id, kind, path, label, media_files AS mediaFiles FROM sources ORDER BY id')
-      .all() as SourceRow[]
+    return readSources(this.db)
   }
 
-  /**
-   * Winnow writes to the project folder and never to a source, so a source can't contain it. Nor can sources contain
-   * each other: their shared files would be exported twice.
-   */
+  /** A source can't be where Winnow writes. Nor can sources overlap: their shared files would be exported twice. */
   async #checkOverlap(path: string, ignoredId?: number): Promise<void> {
+    const conflict = await writeConflict(this.path, path)
+    if (conflict) throw new Error(`${path} ${conflict}, so it can't be a source.`)
     const folder = await canonical(path)
-    if (isWithin(await canonical(this.path), folder)) {
-      throw new Error(`${path} contains this project's own folder, so it can't be a source.`)
-    }
     for (const source of this.#sources()) {
       if (source.id === ignoredId) continue
       const other = await canonical(source.path)
@@ -134,13 +140,38 @@ export async function isProject(path: string): Promise<boolean> {
   return (await stat(join(path, DATABASE)).catch(() => null))?.isFile() ?? false
 }
 
+function readSources(db: Database.Database): SourceRow[] {
+  return db
+    .prepare('SELECT id, kind, path, label, media_files AS mediaFiles FROM sources ORDER BY id')
+    .all() as SourceRow[]
+}
+
+/**
+ * Says how a source is in the way of what Winnow writes: the project folder, the database and the thumbnail cache,
+ * the last two of which may be links to elsewhere. Null if it isn't.
+ */
+async function writeConflict(project: string, source: string): Promise<string | null> {
+  const folder = await canonical(source)
+  const cache = await canonical(join(project, THUMBNAILS))
+  if (isWithin(folder, cache)) return "is in this project's thumbnail cache"
+  if (isWithin(await canonical(project), folder)) return "contains this project's own folder"
+  if (isWithin(await canonical(join(project, DATABASE)), folder)) return "contains this project's database"
+  if (isWithin(cache, folder)) return "contains this project's thumbnail cache"
+  return null
+}
+
 async function isDirectory(path: string): Promise<boolean> {
   return (await stat(path).catch(() => null))?.isDirectory() ?? false
 }
 
-/** One spelling per folder, whatever links or letter case it was reached by. A missing folder's path stays as it is. */
-function canonical(path: string): Promise<string> {
-  return realpath(path).catch(() => path)
+/** One spelling per path, whatever links or letter case it was reached by. What is missing keeps its name. */
+async function canonical(path: string): Promise<string> {
+  try {
+    return await realpath(path)
+  } catch {
+    const parent = dirname(path)
+    return parent === path ? path : join(await canonical(parent), basename(path))
+  }
 }
 
 function isWithin(path: string, folder: string): boolean {

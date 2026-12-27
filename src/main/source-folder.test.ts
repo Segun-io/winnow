@@ -72,6 +72,16 @@ test('takes a folder named like a Takeout, with JSON from other tools, for a pla
   expect(await inspectSource(dir)).toEqual({ kind: 'folder', mediaFiles: 1 })
 })
 
+test.each([
+  ['z.jpg', 'z.jpg.json'],
+  ['z(1).jpg', 'z.jpg.supplemental-metadata(1).json'],
+  ['z-original_00000000-0000-4000-8000-000000000001_P.jpg', 'z-original_00000000-0000-4000-8000-00000000000.json'],
+])('finds the Takeout JSON of %s among other JSON files', async (photo, sidecar) => {
+  const others = Object.fromEntries(['a', 'b', 'c', 'd'].map((name) => [`${name}.json`, '{}']))
+  const dir = folder({ ...others, [photo]: '', [sidecar]: '{ "photoTakenTime": {} }' })
+  expect(await inspectSource(dir)).toEqual({ kind: 'google-takeout', mediaFiles: 1 })
+})
+
 test('counts media by extension, whatever its case, and not what only looks like it', async () => {
   const dir = folder({
     'a.JPG': '', 'b.HeIc': '', 'c.dng': '', 'deep/down/d.MOV': '', 'album.jpg/e.webp': '',

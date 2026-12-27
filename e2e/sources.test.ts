@@ -1,8 +1,10 @@
-import { mkdirSync, readdirSync, renameSync } from 'node:fs'
+import { mkdirSync, renameSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
+import { DatabaseSync } from 'node:sqlite'
 import { expect, type Page } from '@playwright/test'
 import type { Expected } from '../scripts/fixtures/expected.ts'
 import { generateFixtures } from '../scripts/fixtures/generate.ts'
+import { snapshot } from '../scripts/fixtures/snapshot.ts'
 import { test as base, type RunningApp } from './app'
 
 const KIND_NAMES = { 'google-takeout': 'Google Takeout', icloud: 'iCloud export', folder: 'Plain folder' }
@@ -57,14 +59,13 @@ test('keeps removed sources, kinds and labels as they were left after a restart'
   await source(app.page, 'folder').getByLabel('Label').press('Enter')
   await source(app.page, 'Old laptop').getByLabel('Kind').selectOption('Google Takeout')
 
-  const filesBefore = readdirSync(exports.dir, { recursive: true })
+  const before = snapshot(exports.dir)
   await source(app.page, 'icloud').getByRole('button', { name: 'Remove' }).click()
   await app.page.getByRole('button', { name: 'Keep it' }).click()
   await expect(app.page.getByRole('listitem')).toHaveCount(3)
   await source(app.page, 'icloud').getByRole('button', { name: 'Remove' }).click()
   await app.page.getByRole('button', { name: 'Remove source' }).click()
   await expect(app.page.getByRole('listitem')).toHaveCount(2)
-  expect(readdirSync(exports.dir, { recursive: true })).toEqual(filesBefore)
 
   await app.close()
   app = await launch()
@@ -72,6 +73,7 @@ test('keeps removed sources, kinds and labels as they were left after a restart'
   await expect(app.page.getByRole('listitem')).toHaveCount(2)
   await expect(source(app.page, 'takeout-1')).toContainText('27 media files')
   await expect(source(app.page, 'Old laptop').getByLabel('Kind')).toHaveValue('google-takeout')
+  expect(snapshot(exports.dir)).toEqual(before)
 })
 
 test('marks a source missing when its folder is renamed, until it is re-pointed', async ({ launch, exports }, testInfo) => {
@@ -114,4 +116,46 @@ test('opens a closed project from the recent ones, and by its folder', async ({ 
   await app.page.getByRole('button', { name: 'Open project…' }).click()
   await expect(app.page.getByRole('heading', { name: 'Sources' })).toBeVisible()
   await expect(app.page.getByRole('alert')).toBeHidden()
+})
+
+test('refuses a project moved into its source, and starts normally afterwards', async ({ launch, exports }, testInfo) => {
+  const project = testInfo.outputPath('project')
+  const icloud = join(exports.dir, 'icloud')
+  let app = await launch()
+  await createProject(app, project)
+  await addSource(app, icloud)
+  await app.page.getByRole('button', { name: 'Close project' }).click()
+
+  const moved = join(icloud, 'project')
+  renameSync(project, moved)
+  const before = snapshot(exports.dir)
+  await app.willPick(moved)
+  await app.page.getByRole('button', { name: 'Open project…' }).click()
+  await expect(app.page.getByRole('alert')).toContainText("source “icloud” contains this project's own folder")
+  expect(snapshot(exports.dir)).toEqual(before)
+
+  await app.close()
+  app = await launch()
+  await expect(app.page.getByRole('button', { name: 'New project…' })).toBeVisible()
+})
+
+test('starts normally when the last project has a database of another program', async ({ launch, userDataDir }, testInfo) => {
+  const other = testInfo.outputPath('other')
+  mkdirSync(other)
+  const db = new DatabaseSync(join(other, 'winnow.db'))
+  db.exec('CREATE TABLE unrelated (id INTEGER); PRAGMA user_version = 1')
+  db.close()
+  const before = snapshot(other)
+
+  let app = await launch()
+  await app.willPick(other)
+  await app.page.getByRole('button', { name: 'Open project…' }).click()
+  await expect(app.page.getByRole('alert')).toContainText('not made by Winnow')
+  await app.close()
+
+  // As if the file had been replaced since the project was last open.
+  writeFileSync(join(userDataDir, 'projects.json'), JSON.stringify({ recent: [other], open: other }))
+  app = await launch()
+  await createProject(app, testInfo.outputPath('project'))
+  expect(snapshot(other)).toEqual(before)
 })
