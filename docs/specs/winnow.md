@@ -103,13 +103,15 @@ days or weeks.
   worker threads for hashing and thumbnails.
 - Thumbnails: the image's embedded EXIF thumbnail when present and large enough (read with exifr, very fast), else
   sharp for JPEG/PNG/WebP/AVIF/TIFF. HEIC goes through libheif-js (libheif compiled to WebAssembly) in the worker
-  threads: the HEIC's embedded thumbnail item when its long edge is at least 256 px, else a full decode, both
-  resized with sharp. The full-size HEIC for the swipe view is the same full decode, to a ~2048 px JPEG, with the
-  next few items preloaded. The bundled ffmpeg makes video frames, not HEIC: the spike
-  ([#6](https://github.com/Segun-io/winnow/issues/6)) found that the `ffmpeg-static` builds can't open a HEIC, and
-  that neither exifr nor sharp can decode one.
-- Video: Electron's `<video>` plays H.264 and HEVC files as they are when the machine has GPU video decoding. Where
-  it doesn't (`canPlayType` says no for HEVC), the bundled ffmpeg makes a low-resolution H.264 preview on demand.
+  threads. Use the embedded HEIF thumbnail item (`thmb`) when its long edge is at least 256 px and decode the
+  full image otherwise. Resize the decoded pixels with sharp. The swipe view uses the full decode to make a
+  ~2048 px JPEG, with the next few items preloaded. On both machines in [#6](https://github.com/Segun-io/winnow/issues/6), libheif-js
+  decoded all 12 HEIC samples correctly. The tested `ffmpeg-static` 5.3.0 builds and stock sharp 0.35.6 each
+  decoded 0 of 12, and `exifr.thumbnail` (7.1.3) extracted an EXIF thumbnail from 0 of 12. The bundled ffmpeg
+  generates video thumbnails and previews.
+- Video: Electron's `<video>` plays H.264 directly. For HEVC, probe with `canPlayType` using `video/mp4` and
+  an `hvc1` codec, including for MOV files. Use the bundled ffmpeg to make a low-resolution H.264 preview on
+  demand if the probe returns an empty string or if `videoWidth === 0` after `loadedmetadata`.
 - Renderer: React, TanStack Virtual for the grid, no Node access (context isolation); thumbnails and media served
   through a custom `winnow://` protocol from the main process.
 - Tests: Vitest for parsers, dedup, grouping and export; Playwright's Electron support for end-to-end; `tsc` and
@@ -169,16 +171,18 @@ Chosen by the user over the alternatives:
 1. **immich-go on curated output.** Does each `from-*` mode accept a source with media removed but all metadata files
    present, without errors, keeping dates and albums? And which no-server mode (archive to folder, dry run) lets CI
    check it? Spike: run it on a real sample before and after deleting some media.
-2. **HEIC thumbnails** on macOS and Windows: embedded EXIF thumbnail coverage on real iPhone HEICs, and the speed of
-   the ffmpeg route. Target: the full 80,000-item library thumbnailed in under an hour in the background. Settled on
-   public sample files in [#6](https://github.com/Segun-io/winnow/issues/6): the route is libheif-js, not ffmpeg.
-   80,000 HEICs of 12 MP take under 2 minutes on both machines if every one carries a thumbnail item, and 57 minutes
-   (macOS) or 73 minutes (Windows) if none does. The share of real photos that carry one is checked in
-   [#33](https://github.com/Segun-io/winnow/issues/33).
-3. **HEVC video in Electron.** Does Electron's Chromium play iPhone HEVC `.mov` files on macOS and Windows? Fallback:
-   on-demand low-resolution H.264 preview through ffmpeg. Settled in
-   [#6](https://github.com/Segun-io/winnow/issues/6): yes on both, when GPU video decoding is available. Without it
-   an HEVC file plays its sound with no picture and no error, so the fallback stays.
+2. **HEIC thumbnails** on macOS and Windows. The target is to thumbnail the full 80,000-item library in under an
+   hour in the background. [#6](https://github.com/Segun-io/winnow/issues/6) selected libheif-js using public
+   samples. The benchmark used seven 12 MP HEICs, five with a usable HEIF `thmb` item (long edge at least
+   256 px). At 10 macOS workers and 16 Windows workers, it projects under 2 minutes on either machine for 80,000
+   12 MP HEICs with usable items. If all require a full decode, it projects 57 minutes on macOS and 73 minutes
+   on Windows. [#33](https://github.com/Segun-io/winnow/issues/33) checks the share of real photos with usable
+   HEIF thumbnail items.
+3. **HEVC video in Electron.** In [#6](https://github.com/Segun-io/winnow/issues/6), Electron 45.8.2 played all five
+   HEVC clips on an Apple M4 Mac and on Windows 11 with an RTX 4080 SUPER and Microsoft's HEVC Video Extension,
+   with GPU acceleration enabled. With acceleration disabled, the HEVC clips showed no picture on either machine,
+   while the H.264 sample still played directly. Windows playback without the extension is untested. Use the
+   on-demand H.264 preview if the HEVC support probe returns an empty string or playback yields no picture.
 4. **Hashing time** for the real library on the drives it will live on (internal SSD vs external disk), to set the
    first-scan expectation and decide whether hashing should be lazy.
 5. **Native modules in packaging**: better-sqlite3 and sharp built for Electron on arm64 macOS and x64 Windows in CI.
