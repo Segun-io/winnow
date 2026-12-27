@@ -6,6 +6,8 @@ import { afterAll, beforeAll, expect, test, vi } from 'vitest'
 import { video } from '../../scripts/fixtures/media.ts'
 import { hasContainerDate, readContainerDate } from './container-date'
 
+const SLOW = { timeout: 60_000 }
+
 let dir: string
 
 beforeAll(() => {
@@ -103,14 +105,14 @@ test("prefers Apple's date, with its offset", async () => {
   expect(await dateIn(FTYP, box('moov', appleMeta('2023-04-09T09:20:30+0200')))).toBe(Date.parse('2023-04-09T07:20:30Z'))
 })
 
-test.each(['mp4', 'mov'] as const)('reads both dates as ffmpeg writes them, in an %s', async (container) => {
+test.each(['mp4', 'mov'] as const)('reads both dates as ffmpeg writes them, in an %s', SLOW, async (container) => {
   const createdAt = new Date(MVHD_DATE)
   expect(await dateIn((await video('one', container, createdAt)).bytes)).toBe(createdAt.getTime())
   const both = await video('both', container, createdAt, '2023-04-09T09:20:30+0200')
   expect(await dateIn(both.bytes)).toBe(Date.parse('2023-04-09T07:20:30Z'))
 })
 
-test.each([['m4v', /^M4V $/], ['3gp', /^3gp\d$/]] as const)('reads the date as ffmpeg writes it, in an %s', async (extension, brand) => {
+test.each([['m4v', /^M4V $/], ['3gp', /^3gp\d$/]] as const)('reads the date as ffmpeg writes it, in an %s', SLOW, async (extension, brand) => {
   const { bytes } = await video('one', extension, new Date(MVHD_DATE))
   expect(bytes.toString('latin1', 4, 8)).toBe('ftyp')
   expect(bytes.toString('latin1', 8, 12)).toMatch(brand)

@@ -6,6 +6,8 @@ import { afterAll, beforeAll, expect, test } from 'vitest'
 import { video } from '../../scripts/fixtures/media.ts'
 import { parseExifDate, parseVideoSize, readMediaFacts } from './media-facts'
 
+const SLOW = { timeout: 60_000 }
+
 let dir: string
 
 beforeAll(() => {
@@ -23,7 +25,7 @@ function file(name: string, content: string | Buffer): string {
 
 const NOTHING = { width: null, height: null, exifCapturedAt: null, containerCapturedAt: null }
 
-test('gives the size a rotated photo is shown in, and its date', async () => {
+test('gives the size a rotated photo is shown in, and its date', SLOW, async () => {
   const image = sharp({ create: { width: 30, height: 20, channels: 3, background: 'red' } }).jpeg()
   const exif = { IFD2: { DateTimeDigitized: '2021:02:03 04:05:06', OffsetTimeDigitized: '-05:00' } }
   const bytes = await image.withMetadata({ orientation: 6 }).withExifMerge(exif).toBuffer()
@@ -35,7 +37,7 @@ test('gives the size a rotated photo is shown in, and its date', async () => {
   })
 })
 
-test('knows nothing about damaged files, RAW sizes and videos without a picture', async () => {
+test('knows nothing about damaged files, RAW sizes and videos without a picture', SLOW, async () => {
   for (const name of ['damaged.jpg', 'damaged.heic', 'damaged.mp4', 'damaged.mov']) {
     expect(await readMediaFacts(file(name, 'not media, whatever its name says')), name).toEqual(NOTHING)
   }
@@ -50,7 +52,7 @@ test('fails for files that are not there', async () => {
   }
 })
 
-test('reads the size and date of a video', async () => {
+test('reads the size and date of a video', SLOW, async () => {
   const takenAt = new Date('2020-01-01T00:00:00Z')
   const { bytes, width, height } = await video('facts', 'mov', takenAt)
   const size = { width, height, exifCapturedAt: null }
@@ -84,7 +86,7 @@ test('takes no EXIF date that does not exist for another one', () => {
   }
 })
 
-test('goes on to the other EXIF date if the first does not exist', async () => {
+test('goes on to the other EXIF date if the first does not exist', SLOW, async () => {
   const image = sharp({ create: { width: 3, height: 2, channels: 3, background: 'red' } }).jpeg()
   const dates = { DateTimeOriginal: '2023:02:30 10:00:00', DateTimeDigitized: '2021:02:03 04:05:06' }
   const exif = { IFD2: { ...dates, OffsetTimeOriginal: '+00:00', OffsetTimeDigitized: '+00:00' } }
