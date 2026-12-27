@@ -20,6 +20,8 @@ interface Props {
   item: ReviewItem
   /** Undefined if it is one of the next, and gets ready out of sight. */
   visit: Visit | undefined
+  /** All of it has been on the screen for long enough to decide about it. */
+  isSeen: boolean
   /** All of it is on the screen, or the reason why it isn't. Returns what to call once that is no longer so. */
   onVisible: (visit: Visit) => () => void
   /** Not what the item says any more: a scan has changed the group. */
@@ -30,7 +32,7 @@ interface Props {
 }
 
 /** One item with all that is decided about together, as large as there is room for. */
-export function ItemView({ item, visit, onVisible, onOutdated, onError, onSwipe }: Props) {
+export function ItemView({ item, visit, isSeen, onVisible, onOutdated, onError, onSwipe }: Props) {
   const { hash, members } = item
   const isActive = visit !== undefined
   const [details, setDetails] = useState<ItemDetails>()
@@ -106,8 +108,8 @@ export function ItemView({ item, visit, onVisible, onOutdated, onError, onSwipe 
 
   /** How far it is dragged to the right. Null if it isn't. */
   const [offset, setOffset] = useState<number | null>(null)
-  /** The press that is or can become a drag, from where it began. */
-  const press = useRef<{ pointerId: number; clientX: number }>(null)
+  /** The press that is or can become a drag, from where it began. It decides nothing if the item wasn't seen by then. */
+  const press = useRef<{ pointerId: number; clientX: number; wasSeen: boolean }>(null)
   const stopDrag = useCallback(() => {
     press.current = null
     setIsPressed(false)
@@ -131,7 +133,7 @@ export function ItemView({ item, visit, onVisible, onOutdated, onError, onSwipe 
   }, [visit, stopDrag])
   const onPointerDown = (event: PointerEvent) => {
     if (event.button !== 0 || !event.isPrimary || offset !== null || isOnControls(event)) return
-    press.current = { pointerId: event.pointerId, clientX: event.clientX }
+    press.current = { pointerId: event.pointerId, clientX: event.clientX, wasSeen: isSeen }
     if (live) setIsPressed(true)
   }
   const onPointerMove = ({ clientX, pointerId, buttons }: PointerEvent) => {
@@ -149,7 +151,8 @@ export function ItemView({ item, visit, onVisible, onOutdated, onError, onSwipe 
   }
   const onPointerUp = async ({ clientX, pointerId }: PointerEvent) => {
     if (press.current?.pointerId !== pointerId) return
-    const decision = offset === null ? null : decisionAt(clientX - press.current.clientX)
+    const { wasSeen, clientX: from } = press.current
+    const decision = offset === null || !wasSeen ? null : decisionAt(clientX - from)
     press.current = null
     setIsPressed(false)
     if (decision) await onSwipe(decision)

@@ -1,4 +1,4 @@
-import { type MouseEvent, type ReactNode, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
+import { type ReactNode, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import type { Decision, ReviewItem } from '../../shared/api'
 import { ItemView, type Visit } from './ItemView'
 import { type Filter, matches, NO_PROGRESS, queueOf } from './queue'
@@ -18,6 +18,15 @@ type Step =
   /** It had been decided like this before, so the project's history has nothing about it. */
   | { kind: 'confirmed'; hash: string }
   | { kind: 'decided' }
+
+/** What went down on a button, and does something only once it is let go. */
+interface Press {
+  button: HTMLButtonElement | null
+  /** What was on the screen then. */
+  visit: Visit | undefined
+  /** The button could do nothing then, so letting go of it later doesn't either. */
+  wasDisabled: boolean
+}
 
 interface Props {
   /** All that there are in the place, by date. */
@@ -45,7 +54,9 @@ interface Props {
  * moment can't hit another item than the one it was meant for. If the item itself has changed, the main process refuses
  * the decision, and only then the item is shown as it is now.
  *
- * Whether something may be decided now is up to `decide` alone, however the user asked for it.
+ * Whether something may be decided now is up to `decide` alone, however the user asked for it. And what the user presses is
+ * about what is on the screen at that moment: once something else is, letting go does nothing. For the buttons, that is up
+ * to `isStillMeant`, and for a drag to the `ItemView`.
  */
 export function SwipeView(props: Props) {
   const { items, filter, placeName, onDecide, onUndo, onReload, onMessage, onError, summary, toolbar } = props
@@ -105,13 +116,9 @@ export function SwipeView(props: Props) {
     })
   }
 
-  /**
-   * `pressedIn` is the visit that was `seen` when the user pressed the key or the mouse button for this. They may let go
-   * only when another item is there, and it isn't about that one.
-   */
-  const decide = async (decision: Decision, pressedIn: Visit | null | undefined) => {
+  const decide = async (decision: Decision) => {
     // Not kept for later: by then, another item is shown.
-    if (pending.current || !visit || !isSeen || pressedIn !== visit) return
+    if (pending.current || !visit || !isSeen) return
     const { item } = visit
     await act(async () => {
       const hasChanged = await onDecide(item, decision)
@@ -169,28 +176,46 @@ export function SwipeView(props: Props) {
       return true
     })
 
-  /** As `pressedIn` of `decide`, for the last press of the mouse. */
-  const pointerPressedIn = useRef<Visit>(undefined)
-  /** And of a key on a button. Null if nothing was `seen`, and undefined if there was no key: a screen reader needs none. */
-  const keyPressedIn = useRef<Visit | null>(undefined)
-  const onClick = ({ detail }: MouseEvent, decision: Decision) => {
-    const keyIn = keyPressedIn.current === undefined ? seen : keyPressedIn.current
-    void decide(decision, detail > 0 ? pointerPressedIn.current : keyIn)
-  }
+  /**
+   * The last press of the mouse, and that of Space. Each has its own: one can go down and up while the other is held. Enter
+   * needs none, as it clicks when it goes down, and neither does the click of a screen reader.
+   */
+  const pointerPress = useRef<Press & { pointerId: number }>(null)
+  const spacePress = useRef<Press>(null)
 
   useLayoutEffect(() => {
-    const onPointerDown = () => {
-      pointerPressedIn.current = seen
+    const pressOn = (target: EventTarget | null): Press => {
+      const button = buttonOf(target)
+      return { button, visit, wasDisabled: button?.ariaDisabled === 'true' }
     }
-    // After those of the buttons.
-    const onAnyClick = () => {
-      keyPressedIn.current = undefined
+    const isStillMeant = (press: Press | null, target: EventTarget | null) =>
+      press !== null && press.button === buttonOf(target) && press.visit === visit && !press.wasDisabled
+    const onPointerDown = (event: PointerEvent) => {
+      if (event.isPrimary) pointerPress.current = { ...pressOn(event.target), pointerId: event.pointerId }
+    }
+    const onClick = (event: PointerEvent) => {
+      // Without a `detail`, it isn't from the mouse.
+      if (event.detail === 0 || !buttonOf(event.target)) return
+      const press = pointerPress.current
+      if (press?.pointerId === event.pointerId && isStillMeant(press, event.target)) return
+      event.preventDefault()
+      event.stopPropagation()
+    }
+    const onKeyUp = (event: KeyboardEvent) => {
+      if (event.key !== ' ') return
+      // Else the button would click now.
+      if (buttonOf(event.target) && !isStillMeant(spacePress.current, event.target)) event.preventDefault()
+      spacePress.current = null
+    }
+    const forgetPresses = () => {
+      pointerPress.current = null
+      spacePress.current = null
     }
     const onKeyDown = (event: KeyboardEvent) => {
-      if (event.target instanceof HTMLButtonElement && (event.key === 'Enter' || event.key === ' ')) {
+      if (event.key === ' ' && !event.repeat) spacePress.current = pressOn(event.target)
+      if (buttonOf(event.target) && (event.key === 'Enter' || event.key === ' ')) {
         // Held down, Enter would click again and again.
         if (event.repeat && event.key === 'Enter') event.preventDefault()
-        if (!event.repeat) keyPressedIn.current = seen ?? null
         return
       }
       const key = event.key.toLowerCase()
@@ -204,15 +229,19 @@ export function SwipeView(props: Props) {
       // Held down, it would go through one item after the other.
       if (!event.repeat) void action()
     }
-    const stage = () => decide('staged', seen)
-    const discard = () => decide('discarded', seen)
+    const stage = () => decide('staged')
+    const discard = () => decide('discarded')
     window.addEventListener('pointerdown', onPointerDown, { capture: true })
-    window.addEventListener('click', onAnyClick)
+    window.addEventListener('click', onClick, { capture: true })
     window.addEventListener('keydown', onKeyDown, { capture: true })
+    window.addEventListener('keyup', onKeyUp, { capture: true })
+    window.addEventListener('blur', forgetPresses)
     return () => {
       window.removeEventListener('pointerdown', onPointerDown, { capture: true })
-      window.removeEventListener('click', onAnyClick)
+      window.removeEventListener('click', onClick, { capture: true })
       window.removeEventListener('keydown', onKeyDown, { capture: true })
+      window.removeEventListener('keyup', onKeyUp, { capture: true })
+      window.removeEventListener('blur', forgetPresses)
     }
   })
 
@@ -222,13 +251,13 @@ export function SwipeView(props: Props) {
       <div className="toolbar" onMouseDown={(event) => event.preventDefault()}>
         {toolbar}
         <div className="filters" role="group" aria-label="Decide">
-          <button aria-disabled={!isSeen} aria-keyshortcuts="ArrowLeft" onClick={(event) => onClick(event, 'discarded')}>
+          <button aria-disabled={!isSeen} aria-keyshortcuts="ArrowLeft" onClick={() => void decide('discarded')}>
             <kbd>←</kbd> Discard
           </button>
           <button aria-disabled={!current} aria-keyshortcuts="ArrowDown" onClick={skip}>
             <kbd>↓</kbd> Skip
           </button>
-          <button aria-disabled={!isSeen} aria-keyshortcuts="ArrowRight" onClick={(event) => onClick(event, 'staged')}>
+          <button aria-disabled={!isSeen} aria-keyshortcuts="ArrowRight" onClick={() => void decide('staged')}>
             Stage <kbd>→</kbd>
           </button>
         </div>
@@ -252,12 +281,17 @@ export function SwipeView(props: Props) {
           onVisible={onVisible}
           onOutdated={onOutdated}
           onError={onError}
-          onSwipe={(decision) => decide(decision, pointerPressedIn.current)}
+          isSeen={item === current && isSeen}
+          onSwipe={decide}
         />
       ))}
       {!current && summary(done)}
     </>
   )
+}
+
+function buttonOf(target: EventTarget | null): HTMLButtonElement | null {
+  return target instanceof Element ? target.closest('button') : null
 }
 
 function visitTo(item: ReviewItem | undefined): Visit | undefined {

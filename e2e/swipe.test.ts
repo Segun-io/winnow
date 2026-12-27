@@ -60,7 +60,7 @@ function stored(project: string): Record<string, string> {
 async function addPhotos(folder: string, names: string[]): Promise<void> {
   mkdirSync(folder)
   for (const [index, name] of names.entries()) {
-    const background = { r: index * 25, g: 100, b: 200 }
+    const background = { r: (index * 25) % 256, g: 100, b: 200 }
     writeFileSync(join(folder, name), await sharp({ create: { width: 60, height: 40, channels: 3, background } }).png().toBuffer())
     utimesSync(join(folder, name), 1_700_000_000 + index * 60, 1_700_000_000 + index * 60)
   }
@@ -124,7 +124,8 @@ async function holdSources(page: Page, kinds: MediaKind[]): Promise<() => Promis
 
 const playing = (video: Locator) =>
   video.evaluate((video: HTMLVideoElement) => ({
-    kind: new URL(video.currentSrc).hostname,
+    // Empty until it has begun to load.
+    kind: video.currentSrc && new URL(video.currentSrc).hostname,
     width: video.videoWidth,
     time: video.currentTime,
   }))
@@ -479,6 +480,174 @@ test('what is held down does nothing more than once', async ({ launch, exports }
   await page.waitForTimeout(300)
   await expectShown(page, 'trimmed.mov', '6 / 10')
   expect(stored(project)).toEqual(five)
+})
+
+for (const held of ['Space', 'the mouse']) {
+  test(`${held} counts only for the item that it was pressed on, whatever else is pressed meanwhile`, async ({ launch }, testInfo) => {
+    test.setTimeout(120_000)
+    const names = Array.from({ length: 40 }, (_, index) => `${String(index).padStart(2, '0')}.png`)
+    await addPhotos(testInfo.outputPath('photos'), names)
+    const project = testInfo.outputPath('project')
+    const app = await launch()
+    await review(app, project, testInfo.outputDir, ['photos'])
+    const { page } = app
+    const { keyboard, mouse } = page
+    await startSwiping(page)
+    const control = (name: string) => (name === 'Undo' ? page.getByRole('button', { name }) : button(page, name))
+    const card = (await shown(page).locator('.card').boundingBox())!
+    const [x, y] = [card.x + card.width / 2, card.y + card.height / 2]
+    const drag = async () => {
+      await mouse.move(x, y)
+      await mouse.down()
+      await mouse.move(x + 200, y, { steps: 5 })
+    }
+
+    const controls = ['Discard', 'Stage', 'Skip', 'Undo']
+    /** What is held, and how it is let go. */
+    const holds: { title: string; isMouse: boolean; press: () => Promise<void>; release: () => Promise<void> }[] = [
+      ...controls.map((name) => ({
+        title: `Space on ${name}`,
+        isMouse: false,
+        press: async () => {
+          await control(name).focus()
+          await keyboard.down('Space')
+        },
+        release: () => keyboard.up('Space'),
+      })),
+      ...controls.map((name) => ({
+        title: `the mouse on ${name}`,
+        isMouse: true,
+        press: async () => {
+          await control(name).hover()
+          await mouse.down()
+        },
+        release: () => mouse.up(),
+      })),
+      { title: 'a drag', isMouse: true, press: drag, release: () => mouse.up() },
+    ]
+    /** What shows another item meanwhile, or the same one anew. */
+    const changes: { title: string; needsMouse?: boolean; change: () => Promise<void> }[] = [
+      { title: 'a click on Skip', needsMouse: true, change: () => control('Skip').click() },
+      { title: 'a click on Stage', needsMouse: true, change: () => control('Stage').click() },
+      { title: 'a drag', needsMouse: true, change: async () => (await drag(), await mouse.up()) },
+      { title: 'the key to skip', change: () => keyboard.press('ArrowDown') },
+      { title: 'the key to stage', change: () => keyboard.press('ArrowRight') },
+      { title: 'a screen reader', change: () => control('Discard').evaluate((button: HTMLButtonElement) => button.click()) },
+      {
+        title: 'Enter on the button with the focus',
+        change: async () => {
+          await control('Discard').evaluate((button: HTMLButtonElement) => button === document.activeElement || button.focus())
+          await keyboard.press('Enter')
+        },
+      },
+      {
+        title: 'leaving and coming back',
+        change: async () => {
+          const name = await shown(page).getAttribute('aria-label')
+          await keyboard.press('ArrowDown')
+          await expect(shown(page)).not.toHaveAccessibleName(name!)
+          await keyboard.press('z')
+          await expect(shown(page)).toHaveAccessibleName(name!)
+        },
+      },
+    ]
+    const state = async () => ({ name: await shown(page).getAttribute('aria-label'), stored: stored(project) })
+    const isSeen = () => expect(button(page, 'Stage')).toBeEnabled()
+
+    for (const { title, isMouse, press, release } of holds) {
+      if (isMouse !== (held === 'the mouse')) continue
+      for (const { title: other, needsMouse, change } of changes) {
+        if (isMouse && needsMouse) continue
+        await test.step(`${title}, then ${other}`, async () => {
+          await isSeen()
+          const { name } = await state()
+          await press()
+          await change()
+          if (other !== 'leaving and coming back') await expect(shown(page)).not.toHaveAccessibleName(name!)
+          await isSeen()
+          const before = await state()
+          await release()
+          await page.waitForTimeout(150)
+          await isSeen()
+          expect.soft(await state(), `${title}, then ${other}`).toEqual(before)
+        })
+      }
+    }
+  })
+}
+
+for (const pressed of ['a button', 'the card']) {
+  test(`pressing ${pressed} before there is something to see decides nothing later`, async ({ launch }, testInfo) => {
+    await addPhotos(testInfo.outputPath('photos'), ['a.png', 'b.png'])
+    const project = testInfo.outputPath('project')
+    const app = await launch()
+    await review(app, project, testInfo.outputDir, ['photos'])
+    const { page } = app
+    const { keyboard, mouse } = page
+    const release = await holdSources(page, ['thumb', 'media'])
+    await startSwiping(page)
+    await expect(shown(page)).toHaveAccessibleName('a.png')
+    await expect(button(page, 'Discard')).toBeDisabled()
+
+    await button(page, 'Discard').focus()
+    await keyboard.down('Space')
+    const target = pressed === 'the card' ? shown(page).locator('.card') : button(page, 'Stage')
+    await target.hover()
+    await mouse.down()
+    await release()
+    await expectShown(page, 'a.png', '1 / 2')
+    if (pressed === 'the card') {
+      const { x, y, width, height } = (await target.boundingBox())!
+      await mouse.move(x + width / 2 + 200, y + height / 2, { steps: 5 })
+      await expect(page.locator('[data-dragging]')).toHaveCount(1)
+    }
+    await mouse.up()
+    await keyboard.up('Space')
+    await page.waitForTimeout(200)
+    await expectShown(page, 'a.png', '1 / 2')
+    expect(stored(project)).toEqual({})
+  })
+}
+
+test('a press counts if nothing else came up, and only on the button that it began on', async ({ launch }, testInfo) => {
+  await addPhotos(testInfo.outputPath('photos'), ['a.png', 'b.png', 'c.png', 'd.png'])
+  const project = testInfo.outputPath('project')
+  const app = await launch()
+  await review(app, project, testInfo.outputDir, ['photos'])
+  const { page } = app
+  const { keyboard } = page
+  await startSwiping(page)
+  await expectShown(page, 'a.png', '1 / 4')
+
+  // Held while the focus goes to another button. Pressing a key that is down repeats it.
+  await button(page, 'Discard').focus()
+  await keyboard.down('Space')
+  await button(page, 'Stage').focus()
+  await keyboard.down('Space')
+  await keyboard.up('Space')
+  // Let go where the window doesn't hear about it.
+  await keyboard.down('Space')
+  await page.evaluate(() => window.dispatchEvent(new Event('blur')))
+  await keyboard.up('Space')
+  await page.waitForTimeout(200)
+  await expectShown(page, 'a.png', '1 / 4')
+  expect(stored(project)).toEqual({})
+
+  // A click that shows nothing else takes nothing away from the key.
+  await button(page, 'Discard').focus()
+  await keyboard.down('Space')
+  await page.locator('.position').click()
+  await page.waitForTimeout(200)
+  await keyboard.up('Space')
+  await expectShown(page, 'b.png', '2 / 4')
+  expect(stored(project)).toEqual({ 'a.png': 'discarded' })
+  // Nor does what was dropped before keep the next press from counting.
+  await button(page, 'Stage').click()
+  await expectShown(page, 'c.png', '3 / 4')
+  await button(page, 'Skip').focus()
+  await keyboard.press('Space')
+  await expectShown(page, 'd.png', '3 / 4')
+  expect(stored(project)).toEqual({ 'a.png': 'discarded', 'b.png': 'staged' })
 })
 
 test('a press that ended elsewhere does not become a drag', async ({ launch, exports }, testInfo) => {

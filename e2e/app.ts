@@ -35,8 +35,14 @@ export const test = base.extend<Fixtures>({
         env: { ...(process.env as Record<string, string>), ...appEnv },
       })
       running.add(app)
+      const page = await app.firstWindow()
+      // On macOS, the real pointer over the window would come between what a test does with the mouse, and end its drags.
+      // The tests don't go through the window for theirs.
+      if (process.platform === 'darwin') {
+        await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0]!.setIgnoreMouseEvents(true))
+      }
       return {
-        page: await app.firstWindow(),
+        page,
         willPick: (path) =>
           app.evaluate(({ dialog }, filePath) => {
             dialog.showOpenDialog = () => Promise.resolve({ canceled: false, filePaths: [filePath] })
