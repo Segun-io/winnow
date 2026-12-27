@@ -359,7 +359,7 @@ class SourceScan {
     const { problems, ...metadata } =
       this.#kind === 'icloud' ? await readICloud(files, read) : await readTakeoutMetadata(files, read)
     this.#controller.signal.throwIfAborted()
-    return { ...metadata, problems: new Map([...problems, ...unreadable]) }
+    return { ...metadata, problems: new Map([...problems, ...unreadable]), isIncomplete: unreadable.size > 0 }
   }
 
   async #readText({ path, size, modifiedAt }: ListedFile): Promise<{ text: string } | { error: string }> {

@@ -522,7 +522,7 @@ test('metadata is there before the media is read, and after an interruption', as
   expect(dateOf('Photos/a.JPG')).toBe(june)
 })
 
-test('reports a CSV file that changes while it is read, and forgets nothing when the drive is disconnected then', async () => {
+test('reports a CSV file that changes while it is read, and forgets nothing then, nor when the drive is disconnected', async () => {
   const dir = folder('icloud', { 'Photos/a.JPG': 'a', 'Photos/Photo Details.csv': details(['a.JPG', JUNE]) })
   const id = await addAndScan(dir)
   const before = { items: items(), metadata: metadata() }
@@ -545,7 +545,7 @@ test('reports a CSV file that changes while it is read, and forgets nothing when
   expect((await project.info()).sources[0]!.unreadable).toEqual([
     { path: 'Photos/Photo Details.csv', error: 'The file changed while it was read.' },
   ])
-  expect(metadata()).toEqual({})
+  expect({ items: items(), metadata: metadata() }).toEqual(before)
   await rescan(id)
   expect((await project.info()).sources[0]!.unreadable).toEqual([])
   expect(dateOf('Photos/a.JPG')).toBe(may)
@@ -569,6 +569,29 @@ test('a project from before metadata was read gets it when it is opened', async 
   expect(metadata()).toEqual(found)
 })
 
+test('the videos of Live Photos scanned before Winnow kept their stills get them when the project is opened', async () => {
+  await reopen((path, signal) => hashFile(path.endsWith('b.HEIC') ? `${path}.gone` : path, signal))
+  await addAndScan(folder('icloud', {
+    'Photos/a.HEIC': 'a', 'Photos/a.MOV': 'a moving', 'Photos/c.MOV': 'c moving',
+    'Photos/Photo Details.csv': details(['a.HEIC', JUNE, 'no,yes,no'], ['c.MOV', JUNE]),
+  }))
+  // One of its stills couldn't be read.
+  await addAndScan(folder('unread', {
+    'Photos/b.HEIC': 'b', 'Photos/b.MOV': 'b moving', 'Photos/Photo Details.csv': details(['b.HEIC', JUNE, 'no,yes,no']),
+  }))
+  const stills = () =>
+    project.db.prepare("SELECT path, still_path FROM files WHERE path LIKE '%.MOV' ORDER BY path").raw().all()
+  const all = [['Photos/a.MOV', 'Photos/a.HEIC'], ['Photos/b.MOV', 'Photos/b.HEIC'], ['Photos/c.MOV', null]]
+  expect(stills()).toEqual(all)
+  goBackTo(7)
+  await reopen((path, signal) => hashFile(path.endsWith('b.HEIC') ? `${path}.gone` : path, signal))
+  expect((await project.info()).sources.map(({ scan }) => scan.state)).toEqual(['finished', 'waiting'])
+  expect(stills()).toEqual(all.with(1, ['Photos/b.MOV', null]))
+  project.resumeScans()
+  await settled()
+  expect(stills()).toEqual(all)
+})
+
 /**
  * Leaves the open project as that version did, but for what the versions from 3 to 5 added. Returns the version it was.
  * What was decided is lost before version 7.
@@ -579,7 +602,8 @@ function goBackTo(version: number): number {
   project.db.exec(`
     DROP TABLE settings; DROP VIEW item_decisions; DROP VIEW file_exclusions; CREATE VIEW item_decisions AS SELECT 1;
     DROP VIEW current_files; DROP INDEX files_by_metadata_from`)
-  for (const column of ['archived', 'trashed', 'partner_shared', 'description', 'metadata_from', 'edited_copy', 'metadata_disproved']) {
+  const columns = ['archived', 'trashed', 'partner_shared', 'description', 'metadata_from', 'edited_copy', 'metadata_disproved', 'still_path']
+  for (const column of columns) {
     project.db.exec(`ALTER TABLE files DROP COLUMN ${column}`)
   }
   project.db.exec(`CREATE VIEW current_files AS SELECT files.* FROM files

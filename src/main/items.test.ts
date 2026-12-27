@@ -84,13 +84,15 @@ interface FileState {
   /** By its own entry. */
   date: number | null
   from: string | null
+  still: string | null
 }
 
 function state(): FileState[] {
   return project.db
     .prepare(`
       SELECT label AS source, files.path, items.id AS item, items.hash, main.hash AS "group", items.captured_at AS capturedAt,
-        trashed, iif(metadata_from IS NULL, taken_at, NULL) AS date, metadata_from AS "from"
+        trashed, iif(metadata_from IS NULL, taken_at, NULL) AS date, metadata_from AS "from",
+        still_path AS still
       FROM current_files AS files JOIN sources ON sources.id = source_id JOIN items ON items.id = item_id
       LEFT JOIN items AS main ON main.id = items.group_id ORDER BY label, files.path`)
     .all() as FileState[]

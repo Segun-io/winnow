@@ -182,21 +182,45 @@ const MIGRATIONS = [
   ) STRICT;
   INSERT INTO settings (id) VALUES (1);
 
+  -- If this is the video of a Live Photo: the path of its still, in the same source. NULL if any source shows that the two
+  -- don't belong together. Unlike a group, it is known before the still is read, and if it can't be. See refreshItems().
+  ALTER TABLE files ADD COLUMN still_path TEXT;
+  -- For what was scanned before. The rtrim() cuts a path off after its last dot. The CROSS and the + have SQLite go from
+  -- the video to its few stills, and not through all files of the source each time.
+  UPDATE files SET still_path = (
+    SELECT still.path FROM items AS video CROSS JOIN items AS photo ON photo.group_id = video.group_id
+    CROSS JOIN files AS still ON still.item_id = photo.id
+    WHERE video.id = files.item_id AND video.type = 'video' AND photo.type = 'photo' AND +still.source_id = files.source_id
+      AND rtrim(still.path, replace(still.path, '.', '')) = rtrim(files.path, replace(files.path, '.', '')))
+  WHERE item_id IS NOT NULL;
+  -- Those that couldn't be read have no group to go by. A scan tries them again, which also sets this.
+  UPDATE sources SET scanned_at = NULL WHERE id IN (SELECT source_id FROM files WHERE role = 'media' AND error IS NOT NULL);
+
+  DROP VIEW current_files;
+  CREATE VIEW current_files AS SELECT
+    files.id, source_id, files.path, role, size, modified_at, files.folder_version, item_id, error,
+    iif(metadata_disproved, 0, has_metadata) AS has_metadata,
+    iif(metadata_disproved, NULL, taken_at) AS taken_at,
+    iif(metadata_disproved, 0, favorite) AS favorite,
+    iif(metadata_disproved, 0, hidden) AS hidden,
+    iif(metadata_disproved, 0, deleted) AS deleted,
+    iif(metadata_disproved, 0, archived) AS archived,
+    iif(metadata_disproved, 0, trashed) AS trashed,
+    iif(metadata_disproved, 0, partner_shared) AS partner_shared,
+    iif(metadata_disproved, NULL, description) AS description,
+    metadata_from, edited_copy, still_path
+  FROM files JOIN sources ON sources.id = files.source_id AND sources.folder_version = files.folder_version;
+
   -- Whether the source of each file says to leave it out. A Live Photo's video can have no entry of its own. Then what is
-  -- said about the still next to it holds, if they are a group. The rtrim() cuts a path off after its last dot. The
-  -- CROSS and the + have SQLite go from the video to its few stills, and not through all files of the source each time.
+  -- said about its still holds.
   CREATE VIEW file_exclusions AS SELECT
     item_id,
     CASE
       WHEN trashed OR partner_shared OR hidden OR deleted THEN 1
       WHEN has_metadata THEN 0
-      ELSE EXISTS (
-        SELECT 1 FROM items AS video CROSS JOIN items AS photo ON photo.group_id = video.group_id
-        CROSS JOIN current_files AS still ON still.item_id = photo.id
-        WHERE video.id = file.item_id AND video.type = 'video' AND photo.type = 'photo'
-          AND +still.source_id = file.source_id
-          AND rtrim(still.path, replace(still.path, '.', '')) = rtrim(file.path, replace(file.path, '.', ''))
-          AND (still.trashed OR still.partner_shared OR still.hidden OR still.deleted))
+      ELSE coalesce((
+        SELECT still.trashed OR still.partner_shared OR still.hidden OR still.deleted FROM current_files AS still
+        WHERE still.source_id = file.source_id AND still.path = file.still_path), 0)
     END AS excluded
   FROM current_files AS file WHERE item_id IS NOT NULL;
 

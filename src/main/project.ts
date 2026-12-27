@@ -88,7 +88,7 @@ export class Project {
   async info(): Promise<ProjectInfo> {
     // All before the wait, during which the project can be closed.
     const sources = this.#sources().map((source) => ({ ...source, ...this.#scanner.status(source.id) }))
-    const items = countItems(this.db, this.#removing)
+    const items = countItems(this.db)
     const include = this.db.prepare('SELECT include_source_excluded FROM settings').pluck().get()
     return {
       path: this.path,
@@ -111,7 +111,7 @@ export class Project {
   }
 
   review(place: Place): Review {
-    return readReview(this.db, place, this.#removing)
+    return readReview(this.db, place)
   }
 
   /** Goes on with the scans that hadn't finished when the project was closed. */
@@ -169,13 +169,15 @@ export class Project {
       .run(path, mediaFiles, id)
   }
 
-  /** If the project is closed before this ends, the source is back when it is opened again, and scanned. */
+  /** If the project is closed before this ends, the source is back when it is opened again, and scanned from the start. */
   async removeSource(id: number): Promise<void> {
     if (this.#removing.has(id)) return
     this.#scanner.cancel(id)
     this.#removing.add(id)
     try {
-      this.db.prepare('UPDATE sources SET scanned_at = NULL WHERE id = ?').run(id)
+      // The version takes all files out of current_files now, and not batch by batch. So wherever that is asked, none of
+      // them counts any more: a copy in here must not make a photo look wanted that all other sources exclude.
+      this.db.prepare('UPDATE sources SET scanned_at = NULL, folder_version = folder_version + 1 WHERE id = ?').run(id)
       const next = this.db.prepare('SELECT id, path FROM files WHERE source_id = ? LIMIT ?')
       for (;;) {
         const files = next.all(id, ROWS_AT_ONCE) as { id: number; path: string }[]

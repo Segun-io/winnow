@@ -1,9 +1,11 @@
 import { mkdirSync, mkdtempSync, renameSync, rmSync, writeFileSync } from 'node:fs'
+import { stat } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
 import { afterEach, beforeEach, expect, test, vi } from 'vitest'
 import type { Decision, Folder, Place, SeenItem } from '../shared/api'
-import { Project } from './project'
+import { hashFile } from './hash-file'
+import { Project, type ProjectOptions } from './project'
 import { decide, undo } from './review'
 
 // Scans wait for disk writes, which can take long on Windows CI.
@@ -24,9 +26,9 @@ afterEach(() => {
   rmSync(root, { recursive: true, force: true, maxRetries: 5 })
 })
 
-async function reopen(): Promise<void> {
+async function reopen(options?: ProjectOptions): Promise<void> {
   project.close()
-  project = await Project.open(project.path)
+  project = await Project.open(project.path, options)
 }
 
 function folder(name: string, files: Record<string, string>): string {
@@ -414,4 +416,164 @@ test('hidden items keep their decisions, and none is made about them', async () 
   expect(undo(project.db)).toMatchObject({ hashes: { length: 2 }, hidden: 1 })
   project.setIncludeSourceExcluded(true)
   expect(decisions()).toEqual({ 'a.jpg': 'unreviewed', 'b.jpg': 'unreviewed' })
+})
+
+/** The paths of the files that the export has to copy. */
+const exported = () =>
+  project.db
+    .prepare(`
+      SELECT path FROM current_files JOIN item_decisions USING (item_id)
+      WHERE decision = 'staged' AND NOT left_out ORDER BY path`)
+    .pluck()
+    .all()
+
+test('the video of a hidden Live Photo stays hidden while its still cannot be read', async () => {
+  const dir = folder('apple', {
+    'Photos/Photo Details.csv': appleDetails([
+      ['a.HEIC', 'no,yes,no'], ['b.HEIC', 'no,yes,no'], ['b.MOV', 'no,no,no'], ['c.HEIC', 'no,yes,no'], ['d.HEIC', 'no,yes,no'],
+      ['e.HEIC', 'no,no,no'],
+    ]),
+    'Photos/a.HEIC': 'a', 'Photos/a.MOV': 'a moving',
+    // It has an entry of its own, which doesn't say that it is hidden.
+    'Photos/b.HEIC': 'b', 'Photos/b.MOV': 'b moving',
+    // Of something else, by the date in the Takeout.
+    'Photos/c.HEIC': 'c', 'Photos/c.MOV': 'c moving',
+    // Also in a folder that hides nothing.
+    'Photos/d.HEIC': 'd', 'Photos/d.MOV': 'd moving',
+    'Photos/e.HEIC': 'e', 'Photos/e.MOV': 'e moving',
+  })
+  project.updateSource(await project.addSource(dir), { kind: 'icloud' })
+  await scan(1)
+  project.updateSource(await project.addSource(folder('google', { 'x.mov': 'c moving', 'x.mov.json': google() })), { kind: 'google-takeout' })
+  await scan(2)
+  await addAndScan(folder('plain', { 'y.mov': 'd moving' }))
+  project.setIncludeSourceExcluded(true)
+  decide(project.db, project.review(ALL).items, 'staged')
+  project.setIncludeSourceExcluded(false)
+  const before = { review: project.review(ALL), exported: exported(), library: project.library() }
+  expect(before.exported).toEqual([
+    'Photos/b.HEIC', 'Photos/b.MOV', 'Photos/c.MOV', 'Photos/d.HEIC', 'Photos/d.MOV', 'Photos/e.HEIC', 'Photos/e.MOV', 'x.mov', 'y.mov',
+  ])
+
+  // The same folder again, so that all of it is read again.
+  await reopen({ hashFile: (path, signal) => hashFile(path.endsWith('.HEIC') ? `${path}.gone` : path, signal) })
+  await project.repointSource(1, dir)
+  await scan(1)
+  expect((await project.info()).sources[0]!.unreadable).toHaveLength(5)
+  const videos = ['Photos/b.MOV', 'Photos/c.MOV', 'Photos/d.MOV', 'Photos/e.MOV', 'x.mov', 'y.mov']
+  expect(exported()).toEqual(videos)
+  expect(names()).toEqual(['b.MOV', 'c.MOV', 'd.MOV', 'e.MOV'])
+  expect(project.review(ALL)).toMatchObject({
+    counts: { unreviewed: 0, staged: 4, discarded: 0 },
+    hidden: { unreviewed: 0, staged: 1, discarded: 0 },
+  })
+  // And again, now that nothing about them is new.
+  await scan(1)
+  expect(exported()).toEqual(videos)
+
+  await reopen()
+  await scan(1)
+  expect({ review: project.review(ALL), exported: exported(), library: project.library() }).toEqual(before)
+})
+
+test('the video of a hidden Live Photo is never shown while its still is waiting to be read', async () => {
+  let release = () => {}
+  const released = new Promise<void>((resolve) => (release = resolve))
+  await reopen({
+    hashFile: async (path, signal) => {
+      if (path.endsWith('.HEIC')) await released
+      return hashFile(path, signal)
+    },
+  })
+  const files = Object.fromEntries(Array.from({ length: 5 }, (_, number) => [`Photos/${number}.MOV`, `${number} moving`]))
+  const dir = folder('apple', {
+    ...files, 'Photos/3.HEIC': '3', 'Photos/Photo Details.csv': appleDetails([['3.HEIC', 'no,yes,no']]),
+  })
+  project.updateSource(await project.addSource(dir), { kind: 'icloud' })
+  project.scan(1)
+  // What was read is saved when the scan is paused.
+  await vi.waitFor(async () => {
+    const { scan } = (await project.info()).sources[0]!
+    expect(scan.state === 'reading' && scan.doneFiles).toBeGreaterThanOrEqual(5)
+  }, 30_000).finally(() => {
+    project.close()
+    release()
+  })
+  await reopen()
+  expect(names()).toEqual(['0.MOV', '1.MOV', '2.MOV', '4.MOV'])
+  expect(hiddenItems()).toBe(1)
+})
+
+test('what was hidden stays hidden while the metadata that says so cannot be read', async () => {
+  const apple = folder('apple', {
+    'Photos/Photo Details.csv': appleDetails([['a.HEIC', 'no,yes,no'], ['b.JPG', 'no,no,no']]),
+    'Photos/a.HEIC': 'a', 'Photos/a.MOV': 'a moving', 'Photos/b.JPG': 'b',
+  })
+  const takeout = folder('google', {
+    'Trash/c.jpg': 'c', 'Trash/c.jpg.json': TRASHED, 'Trash/c-edited.jpg': 'c edited', 'd.jpg': 'd', 'd.jpg.json': google(),
+  })
+  project.updateSource(await project.addSource(apple), { kind: 'icloud' })
+  await scan(1)
+  project.updateSource(await project.addSource(takeout), { kind: 'google-takeout' })
+  await scan(2)
+  project.setIncludeSourceExcluded(true)
+  decide(project.db, project.review(ALL).items, 'staged')
+  project.setIncludeSourceExcluded(false)
+  const wanted = ['Photos/b.JPG', 'd.jpg']
+  expect(exported()).toEqual(wanted)
+
+  // Reading looks at a file again afterwards, which is the second time.
+  const looks = new Map<string, number>()
+  await reopen({
+    statFile: async (path) => {
+      looks.set(path, (looks.get(path) ?? 0) + 1)
+      if (/\.(csv|json)$/.test(path) && looks.get(path) === 2) throw new Error('It cannot be read.')
+      return stat(path)
+    },
+  })
+  await scan(1)
+  await project.repointSource(2, takeout)
+  await scan(2)
+  expect((await project.info()).sources.map(({ unreadable }) => unreadable.length)).toEqual([1, 2])
+  expect(exported()).toEqual(wanted)
+  expect(names()).toEqual(['b.JPG', 'd.jpg'])
+
+  // Once it can be read, what it says now holds.
+  writeFileSync(join(takeout, 'Trash/c.jpg.json'), google())
+  rmSync(join(apple, 'Photos/Photo Details.csv'))
+  await reopen()
+  await scan(1)
+  await scan(2)
+  expect(hiddenItems()).toBe(0)
+})
+
+test('a copy in a source that is being removed does not show what the others exclude', async () => {
+  const apple = folder('apple', {
+    'Photos/Photo Details.csv': appleDetails([['a.JPG', 'no,yes,no'], ['b.JPG', 'no,no,no']]), 'Photos/a.JPG': 'a', 'Photos/b.JPG': 'b',
+  })
+  project.updateSource(await project.addSource(apple), { kind: 'icloud' })
+  await scan(1)
+  const plain = await project.addSource(folder('plain', { 'z.jpg': 'a' }))
+  // The first batch to be removed has only these.
+  const addFile = project.db.prepare(`
+    INSERT INTO files (source_id, path, role, size, modified_at, folder_version) VALUES (?, ?, 'other', 1, 0, 1)`)
+  for (let number = 0; number < 1000; number++) {
+    writeFileSync(join(root, 'plain', `${number}.txt`), '')
+    addFile.run(plain, `${number}.txt`)
+  }
+  await scan(plain)
+  const shown = seen('a.JPG')
+  expect(names()).toEqual(['a.JPG', 'b.JPG'])
+  expect(hiddenItems()).toBe(0)
+
+  const removing = project.removeSource(plain)
+  const files = project.db.prepare('SELECT count(*) FROM files WHERE source_id = ? AND item_id IS NOT NULL').pluck()
+  expect(files.get(plain)).toBe(1)
+  expect(names()).toEqual(['b.JPG'])
+  expect(hiddenItems()).toBe(1)
+  expect(project.library()).toMatchObject({ items: 1, sources: [{ root: { items: 1 } }] })
+  expect(() => decide(project.db, [shown], 'staged')).toThrow('the selected item changed')
+  await removing
+  expect(names()).toEqual(['b.JPG'])
+  expect(project.review(ALL).hidden).toEqual({ unreviewed: 1, staged: 0, discarded: 0 })
 })

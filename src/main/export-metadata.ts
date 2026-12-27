@@ -31,6 +31,8 @@ export interface ExportMetadata {
   albums: Map<string, Set<string>>
   /** What is wrong with a metadata file, by its path. */
   problems: Map<string, string>
+  /** Whether a metadata file couldn't be read this time. What it says is missing here. */
+  isIncomplete?: boolean
   /** By path. Those in `files` with the entry of another file, which only holds if the two belong together. */
   shared?: Map<string, SharedMetadata>
 }
@@ -78,11 +80,14 @@ interface FileRow {
 /**
  * Makes the database say what the metadata does, for all files of a source, whatever it said before. Writes only the
  * differences, in batches, and calls `letOthersRun` between them. If that rejects, a later call puts right the rest.
+ *
+ * Only if the metadata is incomplete, a file without an entry in it keeps the one it had. Otherwise a photo that is hidden
+ * or in the trash would look wanted until the next scan.
  */
 export async function saveExportMetadata(
   db: Database.Database,
   sourceId: number,
-  { files, albums, problems, shared }: ExportMetadata,
+  { files, albums, problems, shared, isIncomplete }: ExportMetadata,
   letOthersRun: () => Promise<void>,
 ): Promise<void> {
   const addAlbum = db.prepare('INSERT INTO albums (source_id, title) VALUES (?, ?) ON CONFLICT DO NOTHING')
@@ -120,6 +125,8 @@ export async function saveExportMetadata(
   const save = (rows: FileRow[]) => {
     const changed = rows.filter(({ path, metadata }) => {
       const known = JSON.parse(metadata) as unknown[]
+      const [hadEntry] = known
+      if (isIncomplete && hadEntry && !files.has(path)) return false
       return metadataOf(path).some((value, index) => value !== known[index])
     })
     changeFiles(db, sourceId, changed, () => {

@@ -2,19 +2,15 @@ import { posix } from 'node:path'
 import type Database from 'better-sqlite3'
 import type { Counts, Decision, Folder, Library, Place, Review, ReviewItem, SeenItem, Undone } from '../shared/api'
 
-/** The files in the project, given a JSON array of the sources that don't count: those being removed. */
-const ALL_FILES = `
-  current_files JOIN item_decisions USING (item_id) WHERE source_id NOT IN (SELECT value FROM json_each(@ignored))`
-/** Those of the items to review. */
-const FILES = `${ALL_FILES} AND NOT left_out`
+/** The files of the items to review. */
+const FILES = 'current_files JOIN item_decisions USING (item_id) WHERE NOT left_out'
 
 /** `ReviewItem.members` of the row `main` of `items`. Items are never deleted, so an id always means the same one. */
 const MEMBERS = `
   CASE WHEN main.group_id IS NULL THEN CAST(main.id AS TEXT)
   ELSE (SELECT group_concat(id, ',' ORDER BY id) FROM items WHERE group_id = main.group_id) END`
 
-export function readReview(db: Database.Database, place: Place, ignoredSources: Iterable<number>): Review {
-  const ignored = JSON.stringify([...ignoredSources])
+export function readReview(db: Database.Database, place: Place): Review {
   const { condition, values } = filesIn(place)
   // A group is named after its main item, if that is in this place.
   const items = db
@@ -26,15 +22,16 @@ export function readReview(db: Database.Database, place: Place, ignoredSources: 
         CASE WHEN group_id IS NULL THEN 1 ELSE (SELECT count(*) FROM items WHERE group_id = main.group_id) END AS groupSize,
         ${MEMBERS} AS members
       FROM shown JOIN items AS main ON main.id = main_id ORDER BY captured_at, path, main_id`)
-    .all({ ignored, ...values }) as ReviewItem[]
+    .all(values) as ReviewItem[]
   for (const item of items) item.name = posix.basename(item.name)
 
   const counts: Counts = { unreviewed: 0, staged: 0, discarded: 0 }
   const hidden: Counts = { ...counts }
   const counted = db
     .prepare(`
-      SELECT left_out AS leftOut, decision, count(DISTINCT main_id) AS items FROM ${ALL_FILES} GROUP BY left_out, decision`)
-    .all({ ignored }) as { leftOut: 0 | 1; decision: Decision; items: number }[]
+      SELECT left_out AS leftOut, decision, count(DISTINCT main_id) AS items
+      FROM current_files JOIN item_decisions USING (item_id) GROUP BY left_out, decision`)
+    .all() as { leftOut: 0 | 1; decision: Decision; items: number }[]
   for (const { leftOut, decision, items } of counted) (leftOut ? hidden : counts)[decision] = items
   return { items, counts, hidden }
 }

@@ -162,6 +162,9 @@ Chosen by the user over the alternatives:
   is in the trash of one account and in the library of another, or in a plain folder too, is reviewed as usual: hiding a
   wanted photo is the worse mistake. While the project setting is off, such a group is neither shown nor decided about,
   and the export skips it whatever its decision is (`left_out` in the view `item_decisions`). It keeps that decision.
+  A file that can't be read, or not yet, never makes something else look wanted: the video of a hidden Live Photo stays
+  left out without its still, and flags stay as they were while the metadata file they are from can't be read. Nor does a
+  copy in a source that is being removed.
 - **Undo** is a per-project history of decisions, so the swipe view's undo and a future "undo bulk action" share it.
 
 ## How it is verified
