@@ -11,13 +11,16 @@ const MAX_BOXES = 1000
 /** The names of Apple's metadata, about 1 kB in the videos of iPhones. */
 const MAX_KEYS_BYTES = 64 * 1024
 
+/** Those of MOV and of the formats made from it. Projects that were already scanned need a migration for another one. */
+const EXTENSIONS = ['.mp4', '.mov', '.m4v', '.3gp', '.3gpp']
+
 export function hasContainerDate(fileName: string): boolean {
-  return ['.mp4', '.mov'].includes(extname(fileName).toLowerCase())
+  return EXTENSIONS.includes(extname(fileName).toLowerCase())
 }
 
 /**
- * The capture date that an MP4 or MOV file has in its own metadata, in milliseconds since 1970. Null if it has none, or
- * if it is damaged. Rejects only if the file can't be read.
+ * The capture date that a video in one of these formats has in its own metadata, in milliseconds since 1970. Null if it
+ * has none, or if it is damaged. Rejects only if the file can't be read.
  *
  * Such a file is made of nested boxes: a size, a type and the content. It takes a few small reads to find those with a
  * date, wherever in the file they are.

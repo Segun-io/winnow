@@ -14,7 +14,7 @@ export interface MediaFacts {
   height: number | null
   /** In milliseconds since 1970. */
   exifCapturedAt: number | null
-  /** Also in milliseconds since 1970. Only MP4 and MOV files have it. */
+  /** Also in milliseconds since 1970. Only videos can have it, see `hasContainerDate`. */
   containerCapturedAt: number | null
 }
 

@@ -75,9 +75,17 @@ function appleExif(takenAt: Date): Buffer {
   return exif
 }
 
+/** Files with these extensions, and what ffmpeg calls their formats. */
+const VIDEO_FORMATS = { mp4: 'mp4', mov: 'mov', m4v: 'ipod', '3gp': '3gp' }
+
 /** Half a second of H.264. `appleDate` is what iPhones write besides, such as `2023-04-09T09:20:30+0200`. */
-export async function video(seed: string, container: 'mp4' | 'mov', createdAt: Date, appleDate?: string): Promise<Media> {
-  const bytes = await encode(seed, container, [
+export async function video(
+  seed: string,
+  extension: keyof typeof VIDEO_FORMATS,
+  createdAt: Date,
+  appleDate?: string,
+): Promise<Media> {
+  const bytes = await encode(seed, VIDEO_FORMATS[extension], [
     ...['-frames:v', '5', '-c:v', 'libx264', '-threads', '1'],
     ...['-metadata', `creation_time=${createdAt.toISOString()}`],
     ...(appleDate ? ['-movflags', 'use_metadata_tags', '-metadata', `com.apple.quicktime.creationdate=${appleDate}`] : []),
@@ -93,7 +101,7 @@ export function rawStandIn(seed: string): Media {
 async function encode(seed: string, format: string, args: string[]): Promise<Buffer> {
   if (!ffmpegPath) throw new Error(`No ffmpeg binary for ${process.platform} ${process.arch}`)
   const frame = await picture(seed).png().toBuffer()
-  // MP4 and MOV need a seekable output, so not a pipe.
+  // These video formats need a seekable output, so not a pipe.
   const dir = await mkdtemp(join(tmpdir(), 'winnow-fixtures-'))
   try {
     const output = join(dir, 'output')

@@ -13,7 +13,7 @@ import type { Expected, ExpectedItem, ExpectedLocation } from './expected.ts'
 import { generateFixtures } from './generate.ts'
 
 const run = promisify(execFile)
-const MEDIA = /\.(jpe?g|png|heic|nef|mp4|mov)$/i
+const MEDIA = /\.(jpe?g|png|heic|nef|mp4|mov|3gp)$/i
 const HEIC = /\.heic$/i
 
 let root: string
@@ -333,11 +333,11 @@ describe('plain folder quirks', () => {
       dated[exif ? 'exif' : inVideo ? 'video' : 'fileTime'] += 1
       expect(exif ?? inVideo ?? statSync(locate(location)).mtime.toISOString(), location.path).toBe(item.capturedAt)
     }
-    expect(dated).toEqual({ exif: 2, video: 3, fileTime: 2 })
+    expect(dated).toEqual({ exif: 2, video: 4, fileTime: 2 })
   })
 
-  test('an MP4 and a MOV have a date that differs from their file time', () => {
-    for (const path of ['2023/Camera/clip.mp4', '2023/Phone/trimmed.mov']) {
+  test('an MP4, a MOV and a 3GP have a date that differs from their file time', () => {
+    for (const path of ['2023/Camera/clip.mp4', '2023/Phone/trimmed.mov', '2009/VIDEO_0001.3gp']) {
       const { item, location } = find('folder', path)
       expect(statSync(locate(location)).mtime.toISOString(), path).not.toBe(item.capturedAt)
     }

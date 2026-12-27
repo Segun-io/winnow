@@ -106,6 +106,10 @@ const MIGRATIONS = [
   -- Scanned before Winnow read it.
   UPDATE sources SET scanned_at = NULL WHERE id IN (
     SELECT source_id FROM files WHERE item_id IS NOT NULL AND (path LIKE '%.mp4' OR path LIKE '%.mov'))`,
+  `-- Scanned before Winnow read that date in these files too. A scan does so for them, without hashing them again.
+  UPDATE sources SET scanned_at = NULL WHERE id IN (
+    SELECT source_id FROM files
+    WHERE item_id IS NOT NULL AND (path LIKE '%.m4v' OR path LIKE '%.3gp' OR path LIKE '%.3gpp'))`,
 ]
 
 export function createDatabase(file: string): Database.Database {

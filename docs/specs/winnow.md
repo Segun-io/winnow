@@ -41,9 +41,10 @@ days or weeks.
   Check: e2e test adds one fixture of each kind and sees each listed with its media count.
 - **Scan into a local database**: every media file listed, SHA-1 hashed (the checksum Immich itself uses),
   with a best-known capture date (Takeout JSON `photoTakenTime` → iCloud CSV `originalCreationDate` → EXIF →
-  the date in an MP4 or MOV → file time), dimensions, and album membership. Scanning runs in the background, shows
-  progress, and resumes after a restart without rehashing finished files. Check: unit tests on fixtures assert dates
-  and albums per item; a test kills the scan midway and asserts the restart skips already-hashed files.
+  the date in an MP4, MOV, M4V or 3GP → file time), dimensions, and album membership. Scanning runs in the
+  background, shows progress, and resumes after a restart without rehashing finished files. Check: unit tests on
+  fixtures assert dates and albums per item; a test kills the scan midway and asserts the restart skips already-hashed
+  files.
 - **One item per unique content.** The same bytes in `Photos from 2019/`, in an album folder and in another source
   are one item, carrying every album from every source. Check: fixture with a photo in 2 folders of one Takeout and
   in a second Takeout yields one item with 3 locations and the union of albums.
