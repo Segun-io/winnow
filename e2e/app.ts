@@ -7,6 +7,8 @@ export interface RunningApp {
   page: Page
   /** Answers the next folder dialogs with this path. */
   willPick: (path: string) => Promise<void>
+  /** Keeps the answers to these requests from the window, though they are carried out, until the result is called. */
+  hold: (channel: string) => Promise<() => Promise<void>>
   close: () => Promise<void>
 }
 
@@ -35,6 +37,30 @@ export const test = base.extend<Fixtures>({
           app.evaluate(({ dialog }, filePath) => {
             dialog.showOpenDialog = () => Promise.resolve({ canceled: false, filePaths: [filePath] })
           }, path),
+        hold: async (channel) => {
+          await app.evaluate(({ ipcMain }, channel) => {
+            type Handler = Parameters<typeof ipcMain.handle>[1]
+            // Electron has no public way to get at it.
+            const handlers = (ipcMain as unknown as { _invokeHandlers: Map<string, Handler> })._invokeHandlers
+            const handler = handlers.get(channel)!
+            let release = () => {}
+            const released = new Promise<void>((resolve) => (release = resolve))
+            handlers.set(channel, async (...args) => {
+              const [answer] = await Promise.allSettled([handler(...args) as unknown])
+              await released
+              if (answer.status === 'rejected') throw answer.reason
+              return answer.value
+            })
+            ;(globalThis as unknown as Record<string, () => void>)[`release ${channel}`] = () => {
+              handlers.set(channel, handler)
+              release()
+            }
+          }, channel)
+          return () =>
+            app.evaluate((_, channel) => {
+              ;(globalThis as unknown as Record<string, () => void>)[`release ${channel}`]!()
+            }, channel)
+        },
         close: async () => {
           running.delete(app)
           await app.close()

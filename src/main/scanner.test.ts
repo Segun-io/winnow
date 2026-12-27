@@ -570,6 +570,7 @@ test('a project from before metadata was read gets it when it is opened', async 
 
 /**
  * Leaves the open project as that version did, but for what the versions from 3 to 5 added. Returns the version it was.
+ * What was decided is lost before version 7.
  */
 function goBackTo(version: number): number {
   const current = project.db.pragma('user_version', { simple: true }) as number
@@ -579,6 +580,14 @@ function goBackTo(version: number): number {
   }
   project.db.exec(`CREATE VIEW current_files AS SELECT files.* FROM files
     JOIN sources ON sources.id = files.source_id AND sources.folder_version = files.folder_version`)
+  if (version < 7) {
+    project.db.exec(`
+      DROP VIEW item_decisions;
+      DROP TABLE action_items;
+      DROP TABLE actions;
+      ALTER TABLE items DROP COLUMN decision;
+      ALTER TABLE items DROP COLUMN decided_at;`)
+  }
   if (version < 6) project.db.exec('ALTER TABLE items DROP COLUMN thumbnail_error')
   project.db.pragma(`user_version = ${version}`)
   return current
@@ -826,7 +835,10 @@ test('a Takeout scanned before its metadata was read gets it when the project is
   db.prepare('DELETE FROM albums WHERE source_id = ?').run(id)
   db.prepare('UPDATE files SET has_metadata = 0, taken_at = NULL, favorite = 0 WHERE source_id = ?').run(id)
   db.exec('UPDATE items SET group_id = NULL, captured_at = 1000')
-  const version = goBackTo(6)
+  const decided = () => project.db.prepare('SELECT id, decision, decided_at FROM items ORDER BY id').all()
+  db.exec("UPDATE items SET decision = iif(id % 2, 'staged', 'discarded'), decided_at = id")
+  const decidedBefore = decided()
+  const version = goBackTo(7)
   await reopen()
   expect(project.db.pragma('user_version', { simple: true })).toBe(version)
   expect((await project.info()).sources.map(({ scan }) => scan.state)).toEqual(['waiting', 'finished'])
@@ -838,6 +850,8 @@ test('a Takeout scanned before its metadata was read gets it when the project is
   // It has no JSON, so nothing about it changed.
   const isDated = ({ id }: ItemRow) => id !== itemAt('Takeout/Google Photos/Photos from 2018/scan_0001.jpg')
   expect(ofTakeout(items()).filter(isDated)).toEqual(ofTakeout(found.items).filter(isDated))
+  // Items are put in groups, and what the user decided about each stays.
+  expect(decided()).toEqual(decidedBefore)
 })
 
 test('an export knows the date of a video better than the video, which changes no group', async () => {
