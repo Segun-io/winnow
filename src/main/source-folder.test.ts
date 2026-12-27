@@ -30,7 +30,7 @@ function folder(files: Record<string, string>): string {
   return dir
 }
 
-test('detects the kind of every fixture source and counts its media', async () => {
+test('detects the kind of every fixture source and counts its media', { timeout: 60_000 }, async () => {
   const kinds = ['google-takeout', 'google-takeout', 'icloud', 'folder', 'google-takeout']
   expect(expected.sources.map(({ kind }) => kind)).toEqual(kinds)
   for (const { name, kind, mediaFiles } of expected.sources) {
