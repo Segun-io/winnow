@@ -94,6 +94,8 @@ async function main() {
   await app.whenReady()
   protocol.handle('spike', serve)
   const win = new BrowserWindow({ width: 900, height: 600, show: true, webPreferences: { backgroundThrottling: false, contextIsolation: true, sandbox: true } })
+  // Chromium stops painting a fully covered window on Windows, and then no video frame is ever presented.
+  win.setAlwaysOnTop(true)
   await win.loadURL('spike://app/app/page.html')
 
   const report = {

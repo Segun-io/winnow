@@ -1,0 +1,1039 @@
+{
+  "machine": {
+    "platform": "win32",
+    "arch": "x64",
+    "osRelease": "10.0.26100",
+    "osVersion": "Windows 11 Pro",
+    "cpu": "AMD Ryzen 7 7800X3D 8-Core Processor           ",
+    "electron": "45.8.2",
+    "chrome": "156.0.8078.159",
+    "node": "24.24.0",
+    "hardwareAcceleration": true,
+    "when": "2026-12-27T18:33:37.975Z"
+  },
+  "gpuFeatureStatus": {
+    "2d_canvas": "disabled_software",
+    "direct_rendering_display_compositor": "disabled_off_ok",
+    "gpu_compositing": "disabled_software",
+    "multiple_raster_threads": "enabled_on",
+    "opengl": "disabled_off",
+    "rasterization": "disabled_software",
+    "raw_draw": "disabled_off_ok",
+    "skia_graphite": "disabled_off",
+    "trees_in_viz": "disabled_off",
+    "video_decode": "disabled_software",
+    "video_encode": "disabled_software",
+    "webgl": "disabled_off",
+    "webgpu": "disabled_off",
+    "webnn": "disabled_off"
+  },
+  "videos": [
+    {
+      "file": "h264-1080p30.mp4",
+      "transport": "video/mp4",
+      "played": "3/3",
+      "size": "1920x1080",
+      "duration": 30,
+      "firstFrameMs": 21.4,
+      "loadedMetadataMs": 7.6,
+      "seekMs": 59.8,
+      "framesIn2s": 73,
+      "dropped": 0,
+      "pixelSpread": 160.7,
+      "runs": [
+        {
+          "played": true,
+          "loadedMetadataMs": 13.199999988079071,
+          "videoWidth": 1920,
+          "videoHeight": 1080,
+          "duration": 30,
+          "firstFrameMs": 95.09999996423721,
+          "playedAfterMs": 2393.5,
+          "seekMs": 57.89999997615814,
+          "seekLandedAt": 18.01,
+          "totalVideoFrames": 78,
+          "droppedVideoFrames": 0,
+          "currentTime": 18.01,
+          "pixelSpread": 160.66666666666666
+        },
+        {
+          "played": true,
+          "loadedMetadataMs": 7.400000035762787,
+          "videoWidth": 1920,
+          "videoHeight": 1080,
+          "duration": 30,
+          "firstFrameMs": 21.400000035762787,
+          "playedAfterMs": 2119.300000011921,
+          "seekMs": 59.80000001192093,
+          "seekLandedAt": 18.02,
+          "totalVideoFrames": 73,
+          "droppedVideoFrames": 0,
+          "currentTime": 18.02,
+          "pixelSpread": 160.66666666666666
+        },
+        {
+          "played": true,
+          "loadedMetadataMs": 7.599999964237213,
+          "videoWidth": 1920,
+          "videoHeight": 1080,
+          "duration": 30,
+          "firstFrameMs": 18.19999998807907,
+          "playedAfterMs": 2120.7999999523163,
+          "seekMs": 60.40000003576279,
+          "seekLandedAt": 18.02,
+          "totalVideoFrames": 73,
+          "droppedVideoFrames": 0,
+          "currentTime": 18.02,
+          "pixelSpread": 160.66666666666666
+        }
+      ]
+    },
+    {
+      "file": "hevc10-hlg-1080p30.mov",
+      "transport": "video/mp4",
+      "played": "3/3",
+      "size": "1920x1080",
+      "duration": 30,
+      "firstFrameMs": 15.2,
+      "loadedMetadataMs": 4,
+      "seekMs": 82.9,
+      "framesIn2s": 112,
+      "dropped": 0,
+      "pixelSpread": 154.3,
+      "runs": [
+        {
+          "played": true,
+          "loadedMetadataMs": 5.399999976158142,
+          "videoWidth": 1920,
+          "videoHeight": 1080,
+          "duration": 30,
+          "firstFrameMs": 20.399999976158142,
+          "playedAfterMs": 2118.300000011921,
+          "seekMs": 101.69999998807907,
+          "seekLandedAt": 18.01,
+          "totalVideoFrames": 110,
+          "droppedVideoFrames": 1,
+          "currentTime": 18.01,
+          "pixelSpread": 154.33333333333334
+        },
+        {
+          "played": true,
+          "loadedMetadataMs": 3.899999976158142,
+          "videoWidth": 1920,
+          "videoHeight": 1080,
+          "duration": 30,
+          "firstFrameMs": 15.199999988079071,
+          "playedAfterMs": 2123.300000011921,
+          "seekMs": 82.89999997615814,
+          "seekLandedAt": 18.01,
+          "totalVideoFrames": 112,
+          "droppedVideoFrames": 0,
+          "currentTime": 18.01,
+          "pixelSpread": 154.33333333333334
+        },
+        {
+          "played": true,
+          "loadedMetadataMs": 4,
+          "videoWidth": 1920,
+          "videoHeight": 1080,
+          "duration": 30,
+          "firstFrameMs": 14.800000011920929,
+          "playedAfterMs": 2125.899999976158,
+          "seekMs": 79.90000003576279,
+          "seekLandedAt": 18.01,
+          "totalVideoFrames": 112,
+          "droppedVideoFrames": 0,
+          "currentTime": 18.01,
+          "pixelSpread": 154.33333333333334
+        }
+      ]
+    },
+    {
+      "file": "hevc10-hlg-1080p30.mov",
+      "transport": "video/quicktime",
+      "played": "3/3",
+      "size": "1920x1080",
+      "duration": 30,
+      "firstFrameMs": 12.6,
+      "loadedMetadataMs": 3.7,
+      "seekMs": 80.7,
+      "framesIn2s": 111,
+      "dropped": 0,
+      "pixelSpread": 154.3,
+      "runs": [
+        {
+          "played": true,
+          "loadedMetadataMs": 3.699999988079071,
+          "videoWidth": 1920,
+          "videoHeight": 1080,
+          "duration": 30,
+          "firstFrameMs": 12.600000023841858,
+          "playedAfterMs": 2114.600000023842,
+          "seekMs": 80.69999998807907,
+          "seekLandedAt": 18.02,
+          "totalVideoFrames": 111,
+          "droppedVideoFrames": 0,
+          "currentTime": 18.02,
+          "pixelSpread": 154.33333333333334
+        },
+        {
+          "played": true,
+          "loadedMetadataMs": 3.699999988079071,
+          "videoWidth": 1920,
+          "videoHeight": 1080,
+          "duration": 30,
+          "firstFrameMs": 12.399999976158142,
+          "playedAfterMs": 2115.300000011921,
+          "seekMs": 79.39999997615814,
+          "seekLandedAt": 18.01,
+          "totalVideoFrames": 111,
+          "droppedVideoFrames": 0,
+          "currentTime": 18.01,
+          "pixelSpread": 154.33333333333334
+        },
+        {
+          "played": true,
+          "loadedMetadataMs": 4.399999976158142,
+          "videoWidth": 1920,
+          "videoHeight": 1080,
+          "duration": 30,
+          "firstFrameMs": 16.799999952316284,
+          "playedAfterMs": 2114.2999999523163,
+          "seekMs": 81.10000002384186,
+          "seekLandedAt": 18.01,
+          "totalVideoFrames": 111,
+          "droppedVideoFrames": 0,
+          "currentTime": 18.01,
+          "pixelSpread": 154.33333333333334
+        }
+      ]
+    },
+    {
+      "file": "hevc8-1080p30.mov",
+      "transport": "video/mp4",
+      "played": "3/3",
+      "size": "1920x1080",
+      "duration": 30,
+      "firstFrameMs": 14.6,
+      "loadedMetadataMs": 4.4,
+      "seekMs": 87.6,
+      "framesIn2s": 112,
+      "dropped": 0,
+      "pixelSpread": 161.7,
+      "runs": [
+        {
+          "played": true,
+          "loadedMetadataMs": 4.5,
+          "videoWidth": 1920,
+          "videoHeight": 1080,
+          "duration": 30,
+          "firstFrameMs": 14.600000023841858,
+          "playedAfterMs": 2114.300000011921,
+          "seekMs": 89.60000002384186,
+          "seekLandedAt": 18.02,
+          "totalVideoFrames": 112,
+          "droppedVideoFrames": 0,
+          "currentTime": 18.02,
+          "pixelSpread": 161.66666666666666
+        },
+        {
+          "played": true,
+          "loadedMetadataMs": 4,
+          "videoWidth": 1920,
+          "videoHeight": 1080,
+          "duration": 30,
+          "firstFrameMs": 17,
+          "playedAfterMs": 2121.899999976158,
+          "seekMs": 86.10000002384186,
+          "seekLandedAt": 18.02,
+          "totalVideoFrames": 112,
+          "droppedVideoFrames": 0,
+          "currentTime": 18.02,
+          "pixelSpread": 161.66666666666666
+        },
+        {
+          "played": true,
+          "loadedMetadataMs": 4.400000035762787,
+          "videoWidth": 1920,
+          "videoHeight": 1080,
+          "duration": 30,
+          "firstFrameMs": 13.300000011920929,
+          "playedAfterMs": 2125.199999988079,
+          "seekMs": 87.60000002384186,
+          "seekLandedAt": 18.01,
+          "totalVideoFrames": 111,
+          "droppedVideoFrames": 0,
+          "currentTime": 18.01,
+          "pixelSpread": 161.66666666666666
+        }
+      ]
+    },
+    {
+      "file": "hevc8-1080p30.mov",
+      "transport": "video/quicktime",
+      "played": "3/3",
+      "size": "1920x1080",
+      "duration": 30,
+      "firstFrameMs": 15.2,
+      "loadedMetadataMs": 4.6,
+      "seekMs": 82.5,
+      "framesIn2s": 112,
+      "dropped": 0,
+      "pixelSpread": 161.7,
+      "runs": [
+        {
+          "played": true,
+          "loadedMetadataMs": 4.599999964237213,
+          "videoWidth": 1920,
+          "videoHeight": 1080,
+          "duration": 30,
+          "firstFrameMs": 16.5,
+          "playedAfterMs": 2117.599999964237,
+          "seekMs": 84.40000003576279,
+          "seekLandedAt": 18.01,
+          "totalVideoFrames": 112,
+          "droppedVideoFrames": 0,
+          "currentTime": 18.01,
+          "pixelSpread": 161.66666666666666
+        },
+        {
+          "played": true,
+          "loadedMetadataMs": 4.899999976158142,
+          "videoWidth": 1920,
+          "videoHeight": 1080,
+          "duration": 30,
+          "firstFrameMs": 15.199999988079071,
+          "playedAfterMs": 2123.7999999523163,
+          "seekMs": 82.40000003576279,
+          "seekLandedAt": 18.01,
+          "totalVideoFrames": 111,
+          "droppedVideoFrames": 0,
+          "currentTime": 18.01,
+          "pixelSpread": 161.66666666666666
+        },
+        {
+          "played": true,
+          "loadedMetadataMs": 4.100000023841858,
+          "videoWidth": 1920,
+          "videoHeight": 1080,
+          "duration": 30,
+          "firstFrameMs": 14.199999988079071,
+          "playedAfterMs": 2114.400000035763,
+          "seekMs": 82.5,
+          "seekLandedAt": 18.01,
+          "totalVideoFrames": 112,
+          "droppedVideoFrames": 0,
+          "currentTime": 18.01,
+          "pixelSpread": 161.66666666666666
+        }
+      ]
+    },
+    {
+      "file": "hevc8-2160p30.mov",
+      "transport": "video/mp4",
+      "played": "3/3",
+      "size": "3840x2160",
+      "duration": 30,
+      "firstFrameMs": 18.1,
+      "loadedMetadataMs": 5.6,
+      "seekMs": 145,
+      "framesIn2s": 112,
+      "dropped": 0,
+      "pixelSpread": 162,
+      "runs": [
+        {
+          "played": true,
+          "loadedMetadataMs": 5.600000023841858,
+          "videoWidth": 3840,
+          "videoHeight": 2160,
+          "duration": 30,
+          "firstFrameMs": 23,
+          "playedAfterMs": 2130.399999976158,
+          "seekMs": 149.80000001192093,
+          "seekLandedAt": 18.01,
+          "totalVideoFrames": 111,
+          "droppedVideoFrames": 0,
+          "currentTime": 18.01,
+          "pixelSpread": 162
+        },
+        {
+          "played": true,
+          "loadedMetadataMs": 6,
+          "videoWidth": 3840,
+          "videoHeight": 2160,
+          "duration": 30,
+          "firstFrameMs": 18.100000023841858,
+          "playedAfterMs": 2122.600000023842,
+          "seekMs": 132.19999998807907,
+          "seekLandedAt": 18.01,
+          "totalVideoFrames": 112,
+          "droppedVideoFrames": 0,
+          "currentTime": 18.01,
+          "pixelSpread": 162
+        },
+        {
+          "played": true,
+          "loadedMetadataMs": 5.5,
+          "videoWidth": 3840,
+          "videoHeight": 2160,
+          "duration": 30,
+          "firstFrameMs": 15.899999976158142,
+          "playedAfterMs": 2116.099999964237,
+          "seekMs": 145,
+          "seekLandedAt": 18.01,
+          "totalVideoFrames": 112,
+          "droppedVideoFrames": 0,
+          "currentTime": 18.01,
+          "pixelSpread": 162
+        }
+      ]
+    },
+    {
+      "file": "hevc8-2160p30.mov",
+      "transport": "video/quicktime",
+      "played": "3/3",
+      "size": "3840x2160",
+      "duration": 30,
+      "firstFrameMs": 16.4,
+      "loadedMetadataMs": 6.2,
+      "seekMs": 131,
+      "framesIn2s": 112,
+      "dropped": 0,
+      "pixelSpread": 162,
+      "runs": [
+        {
+          "played": true,
+          "loadedMetadataMs": 7.800000011920929,
+          "videoWidth": 3840,
+          "videoHeight": 2160,
+          "duration": 30,
+          "firstFrameMs": 20,
+          "playedAfterMs": 2125.699999988079,
+          "seekMs": 131,
+          "seekLandedAt": 18.01,
+          "totalVideoFrames": 112,
+          "droppedVideoFrames": 0,
+          "currentTime": 18.01,
+          "pixelSpread": 162
+        },
+        {
+          "played": true,
+          "loadedMetadataMs": 5.899999976158142,
+          "videoWidth": 3840,
+          "videoHeight": 2160,
+          "duration": 30,
+          "firstFrameMs": 16.399999976158142,
+          "playedAfterMs": 2118,
+          "seekMs": 131,
+          "seekLandedAt": 18.01,
+          "totalVideoFrames": 112,
+          "droppedVideoFrames": 0,
+          "currentTime": 18.01,
+          "pixelSpread": 162
+        },
+        {
+          "played": true,
+          "loadedMetadataMs": 6.199999988079071,
+          "videoWidth": 3840,
+          "videoHeight": 2160,
+          "duration": 30,
+          "firstFrameMs": 16,
+          "playedAfterMs": 2117.199999988079,
+          "seekMs": 131.69999998807907,
+          "seekLandedAt": 18.01,
+          "totalVideoFrames": 111,
+          "droppedVideoFrames": 0,
+          "currentTime": 18.01,
+          "pixelSpread": 162
+        }
+      ]
+    },
+    {
+      "file": "video/immich-train.mov",
+      "transport": "video/mp4",
+      "played": "3/3",
+      "size": "1080x1920",
+      "duration": 21.7,
+      "firstFrameMs": 14.5,
+      "loadedMetadataMs": 4.8,
+      "seekMs": 61,
+      "framesIn2s": 195,
+      "dropped": 0,
+      "pixelSpread": 249.3,
+      "runs": [
+        {
+          "played": true,
+          "loadedMetadataMs": 5.199999988079071,
+          "videoWidth": 1080,
+          "videoHeight": 1920,
+          "duration": 21.738333,
+          "firstFrameMs": 23.799999952316284,
+          "playedAfterMs": 2116.2999999523163,
+          "seekMs": 61,
+          "seekLandedAt": 13.05,
+          "totalVideoFrames": 194,
+          "droppedVideoFrames": 12,
+          "currentTime": 13.05,
+          "pixelSpread": 249.33333333333334
+        },
+        {
+          "played": true,
+          "loadedMetadataMs": 4.800000011920929,
+          "videoWidth": 1080,
+          "videoHeight": 1920,
+          "duration": 21.738333,
+          "firstFrameMs": 14.100000023841858,
+          "playedAfterMs": 2120.400000035763,
+          "seekMs": 51,
+          "seekLandedAt": 13.05,
+          "totalVideoFrames": 195,
+          "droppedVideoFrames": 0,
+          "currentTime": 13.05,
+          "pixelSpread": 249.33333333333334
+        },
+        {
+          "played": true,
+          "loadedMetadataMs": 4.799999952316284,
+          "videoWidth": 1080,
+          "videoHeight": 1920,
+          "duration": 21.738333,
+          "firstFrameMs": 14.5,
+          "playedAfterMs": 2130,
+          "seekMs": 74.89999997615814,
+          "seekLandedAt": 13.05,
+          "totalVideoFrames": 195,
+          "droppedVideoFrames": 0,
+          "currentTime": 13.05,
+          "pixelSpread": 249.33333333333334
+        }
+      ]
+    },
+    {
+      "file": "video/immich-train.mov",
+      "transport": "video/quicktime",
+      "played": "3/3",
+      "size": "1080x1920",
+      "duration": 21.7,
+      "firstFrameMs": 14.5,
+      "loadedMetadataMs": 4.8,
+      "seekMs": 72.5,
+      "framesIn2s": 194,
+      "dropped": 0,
+      "pixelSpread": 249.3,
+      "runs": [
+        {
+          "played": true,
+          "loadedMetadataMs": 4.699999988079071,
+          "videoWidth": 1080,
+          "videoHeight": 1920,
+          "duration": 21.738333,
+          "firstFrameMs": 16.099999964237213,
+          "playedAfterMs": 2118.599999964237,
+          "seekMs": 75.89999997615814,
+          "seekLandedAt": 13.05,
+          "totalVideoFrames": 194,
+          "droppedVideoFrames": 0,
+          "currentTime": 13.05,
+          "pixelSpread": 249.33333333333334
+        },
+        {
+          "played": true,
+          "loadedMetadataMs": 4.800000011920929,
+          "videoWidth": 1080,
+          "videoHeight": 1920,
+          "duration": 21.738333,
+          "firstFrameMs": 14.099999964237213,
+          "playedAfterMs": 2118.800000011921,
+          "seekMs": 72.5,
+          "seekLandedAt": 13.05,
+          "totalVideoFrames": 194,
+          "droppedVideoFrames": 0,
+          "currentTime": 13.05,
+          "pixelSpread": 249.33333333333334
+        },
+        {
+          "played": true,
+          "loadedMetadataMs": 5.199999988079071,
+          "videoWidth": 1080,
+          "videoHeight": 1920,
+          "duration": 21.738333,
+          "firstFrameMs": 14.5,
+          "playedAfterMs": 2123.599999964237,
+          "seekMs": 67.90000003576279,
+          "seekLandedAt": 13.05,
+          "totalVideoFrames": 195,
+          "droppedVideoFrames": 0,
+          "currentTime": 13.05,
+          "pixelSpread": 249.33333333333334
+        }
+      ]
+    },
+    {
+      "file": "video/photoprism-quicktime-hvc1.mov",
+      "transport": "video/mp4",
+      "played": "3/3",
+      "size": "720x1280",
+      "duration": 1.2,
+      "firstFrameMs": 15.3,
+      "loadedMetadataMs": 4,
+      "framesIn2s": 35,
+      "dropped": 0,
+      "pixelSpread": 220.7,
+      "runs": [
+        {
+          "played": true,
+          "loadedMetadataMs": 7.399999976158142,
+          "videoWidth": 720,
+          "videoHeight": 1280,
+          "duration": 1.166667,
+          "firstFrameMs": 18.399999976158142,
+          "totalVideoFrames": 35,
+          "droppedVideoFrames": 0,
+          "currentTime": 1.17,
+          "pixelSpread": 220.66666666666666
+        },
+        {
+          "played": true,
+          "loadedMetadataMs": 4,
+          "videoWidth": 720,
+          "videoHeight": 1280,
+          "duration": 1.166667,
+          "firstFrameMs": 12.099999964237213,
+          "totalVideoFrames": 35,
+          "droppedVideoFrames": 0,
+          "currentTime": 1.17,
+          "pixelSpread": 220.66666666666666
+        },
+        {
+          "played": true,
+          "loadedMetadataMs": 3.899999976158142,
+          "videoWidth": 720,
+          "videoHeight": 1280,
+          "duration": 1.166667,
+          "firstFrameMs": 15.300000011920929,
+          "totalVideoFrames": 35,
+          "droppedVideoFrames": 0,
+          "currentTime": 1.17,
+          "pixelSpread": 220.66666666666666
+        }
+      ]
+    },
+    {
+      "file": "video/photoprism-quicktime-hvc1.mov",
+      "transport": "video/quicktime",
+      "played": "3/3",
+      "size": "720x1280",
+      "duration": 1.2,
+      "firstFrameMs": 15.6,
+      "loadedMetadataMs": 3.7,
+      "framesIn2s": 35,
+      "dropped": 0,
+      "pixelSpread": 220.7,
+      "runs": [
+        {
+          "played": true,
+          "loadedMetadataMs": 3.699999988079071,
+          "videoWidth": 720,
+          "videoHeight": 1280,
+          "duration": 1.166667,
+          "firstFrameMs": 15.600000023841858,
+          "totalVideoFrames": 35,
+          "droppedVideoFrames": 0,
+          "currentTime": 1.17,
+          "pixelSpread": 220.66666666666666
+        },
+        {
+          "played": true,
+          "loadedMetadataMs": 3.899999976158142,
+          "videoWidth": 720,
+          "videoHeight": 1280,
+          "duration": 1.166667,
+          "firstFrameMs": 16.100000023841858,
+          "totalVideoFrames": 35,
+          "droppedVideoFrames": 0,
+          "currentTime": 1.17,
+          "pixelSpread": 220.66666666666666
+        },
+        {
+          "played": true,
+          "loadedMetadataMs": 3.399999976158142,
+          "videoWidth": 720,
+          "videoHeight": 1280,
+          "duration": 1.166667,
+          "firstFrameMs": 15.199999988079071,
+          "totalVideoFrames": 35,
+          "droppedVideoFrames": 0,
+          "currentTime": 1.17,
+          "pixelSpread": 220.66666666666666
+        }
+      ]
+    }
+  ],
+  "heic": [
+    {
+      "name": "exiv2-2021-02-13-1929.heic",
+      "imgElement": {
+        "ok": false
+      },
+      "createFromPathEmpty": true,
+      "thumbnailFromPath320": {
+        "ok": true,
+        "medianMs": 123.5,
+        "minMs": 120.1,
+        "maxMs": 328.1,
+        "width": 240,
+        "height": 320,
+        "jpegBytes": 19907
+      },
+      "thumbnailFromPath2048": {
+        "ok": true,
+        "medianMs": 563.9,
+        "minMs": 559.5,
+        "maxMs": 596.4,
+        "width": 1536,
+        "height": 2048,
+        "jpegBytes": 383104
+      }
+    },
+    {
+      "name": "exiv2-IMG_3578.heic",
+      "imgElement": {
+        "ok": false
+      },
+      "createFromPathEmpty": true,
+      "thumbnailFromPath320": {
+        "ok": true,
+        "medianMs": 119.2,
+        "minMs": 118.5,
+        "maxMs": 122.4,
+        "width": 320,
+        "height": 240,
+        "jpegBytes": 10843
+      },
+      "thumbnailFromPath2048": {
+        "ok": true,
+        "medianMs": 531.2,
+        "minMs": 522.2,
+        "maxMs": 536.9,
+        "width": 2048,
+        "height": 1536,
+        "jpegBytes": 187807
+      }
+    },
+    {
+      "name": "immich-10bit-HDR-Rec2020-HLG.hif",
+      "imgElement": {
+        "ok": false
+      },
+      "createFromPathEmpty": true,
+      "thumbnailFromPath320": {
+        "ok": true,
+        "medianMs": 3108.1,
+        "minMs": 3085.9,
+        "maxMs": 3126.5,
+        "width": 320,
+        "height": 213,
+        "jpegBytes": 4088
+      },
+      "thumbnailFromPath2048": {
+        "ok": true,
+        "medianMs": 3501.7,
+        "minMs": 3451,
+        "maxMs": 3557.9,
+        "width": 2048,
+        "height": 1366,
+        "jpegBytes": 57532
+      }
+    },
+    {
+      "name": "immich-IMG_2682.heic",
+      "imgElement": {
+        "ok": false
+      },
+      "createFromPathEmpty": true,
+      "thumbnailFromPath320": {
+        "ok": true,
+        "medianMs": 118.8,
+        "minMs": 115.4,
+        "maxMs": 123.1,
+        "width": 320,
+        "height": 240,
+        "jpegBytes": 19200
+      },
+      "thumbnailFromPath2048": {
+        "ok": true,
+        "medianMs": 563.1,
+        "minMs": 540.6,
+        "maxMs": 595.6,
+        "width": 2048,
+        "height": 1536,
+        "jpegBytes": 307355
+      }
+    },
+    {
+      "name": "immich-samsung-one-ui-6.heic",
+      "imgElement": {
+        "ok": false
+      },
+      "createFromPathEmpty": true,
+      "thumbnailFromPath320": {
+        "ok": true,
+        "medianMs": 160.5,
+        "minMs": 157.5,
+        "maxMs": 167.5,
+        "width": 240,
+        "height": 320,
+        "jpegBytes": 2806
+      },
+      "thumbnailFromPath2048": {
+        "ok": true,
+        "medianMs": 505.1,
+        "minMs": 486,
+        "maxMs": 528.4,
+        "width": 1536,
+        "height": 2048,
+        "jpegBytes": 86423
+      }
+    },
+    {
+      "name": "libheif-example.heic",
+      "imgElement": {
+        "ok": false
+      },
+      "createFromPathEmpty": true,
+      "thumbnailFromPath320": {
+        "ok": true,
+        "medianMs": 49.5,
+        "minMs": 47,
+        "maxMs": 54.4,
+        "width": 320,
+        "height": 213,
+        "jpegBytes": 22435
+      },
+      "thumbnailFromPath2048": {
+        "ok": true,
+        "medianMs": 119.1,
+        "minMs": 113.5,
+        "maxMs": 137.9,
+        "width": 2048,
+        "height": 1366,
+        "jpegBytes": 562672
+      }
+    },
+    {
+      "name": "photoprism-iphone_15_pro.heic",
+      "imgElement": {
+        "ok": false
+      },
+      "createFromPathEmpty": true,
+      "thumbnailFromPath320": {
+        "ok": true,
+        "medianMs": 121.9,
+        "minMs": 118.7,
+        "maxMs": 126,
+        "width": 240,
+        "height": 320,
+        "jpegBytes": 5725
+      },
+      "thumbnailFromPath2048": {
+        "ok": true,
+        "medianMs": 576.7,
+        "minMs": 538.9,
+        "maxMs": 608.5,
+        "width": 1536,
+        "height": 2048,
+        "jpegBytes": 206095
+      }
+    },
+    {
+      "name": "photoprism-iphone_7.heic",
+      "imgElement": {
+        "ok": false
+      },
+      "createFromPathEmpty": true,
+      "thumbnailFromPath320": {
+        "ok": true,
+        "medianMs": 117.3,
+        "minMs": 113.7,
+        "maxMs": 123.3,
+        "width": 320,
+        "height": 240,
+        "jpegBytes": 17041
+      },
+      "thumbnailFromPath2048": {
+        "ok": true,
+        "medianMs": 578.5,
+        "minMs": 534.1,
+        "maxMs": 591,
+        "width": 2048,
+        "height": 1536,
+        "jpegBytes": 401081
+      }
+    },
+    {
+      "name": "pillowheif-image_large.heic",
+      "imgElement": {
+        "ok": false
+      },
+      "createFromPathEmpty": true,
+      "thumbnailFromPath320": {
+        "ok": true,
+        "medianMs": 363.2,
+        "minMs": 359,
+        "maxMs": 377.4,
+        "width": 320,
+        "height": 240,
+        "jpegBytes": 19905
+      },
+      "thumbnailFromPath2048": {
+        "ok": true,
+        "medianMs": 767.6,
+        "minMs": 750.3,
+        "maxMs": 780.5,
+        "width": 2048,
+        "height": 1536,
+        "jpegBytes": 567863
+      }
+    },
+    {
+      "name": "pillowheif-pug.heic",
+      "imgElement": {
+        "ok": false
+      },
+      "createFromPathEmpty": true,
+      "thumbnailFromPath320": {
+        "ok": true,
+        "medianMs": 118.8,
+        "minMs": 118.4,
+        "maxMs": 131.4,
+        "width": 320,
+        "height": 240,
+        "jpegBytes": 8838
+      },
+      "thumbnailFromPath2048": {
+        "ok": true,
+        "medianMs": 568,
+        "minMs": 531.5,
+        "maxMs": 572.3,
+        "width": 2048,
+        "height": 1536,
+        "jpegBytes": 205053
+      }
+    },
+    {
+      "name": "pillowheif-spatial_photo.heic",
+      "imgElement": {
+        "ok": false
+      },
+      "createFromPathEmpty": true,
+      "thumbnailFromPath320": {
+        "ok": true,
+        "medianMs": 94.5,
+        "minMs": 91.6,
+        "maxMs": 98.5,
+        "width": 320,
+        "height": 320,
+        "jpegBytes": 26340
+      },
+      "thumbnailFromPath2048": {
+        "ok": true,
+        "medianMs": 340,
+        "minMs": 323,
+        "maxMs": 366.1,
+        "width": 2048,
+        "height": 2048,
+        "jpegBytes": 526349
+      }
+    },
+    {
+      "name": "pillowheif-xiaomi.heic",
+      "imgElement": {
+        "ok": false
+      },
+      "createFromPathEmpty": true,
+      "thumbnailFromPath320": {
+        "ok": true,
+        "medianMs": 98.7,
+        "minMs": 97.1,
+        "maxMs": 102.5,
+        "width": 320,
+        "height": 240,
+        "jpegBytes": 10266
+      },
+      "thumbnailFromPath2048": {
+        "ok": true,
+        "medianMs": 269,
+        "minMs": 262.5,
+        "maxMs": 283.3,
+        "width": 2048,
+        "height": 1536,
+        "jpegBytes": 232703
+      }
+    }
+  ],
+  "gpu": {
+    "devices": [
+      {
+        "vendorId": 4318,
+        "deviceId": 9986,
+        "active": true,
+        "driverVendor": "NVIDIA",
+        "driverVersion": "32.0.16.1742"
+      },
+      {
+        "vendorId": 4098,
+        "deviceId": 5710,
+        "active": false,
+        "driverVersion": "32.0.13031.3015"
+      },
+      {
+        "vendorId": 5140,
+        "deviceId": 140,
+        "active": false,
+        "driverVersion": "10.0.26100.9711"
+      }
+    ],
+    "auxAttributes": {
+      "glRenderer": "ANGLE (NVIDIA, NVIDIA GeForce RTX 4080 SUPER (0x00002702) Direct3D11 vs_5_0 ps_5_0, D3D11-32.0.16.1742)",
+      "displayType": "ANGLE_D3D11"
+    }
+  },
+  "support": {
+    "canPlayType": {
+      "H.264 High (avc1.640028) mp4": "probably",
+      "HEVC Main 8-bit (hvc1.1.6.L120.90) mp4": "probably",
+      "HEVC Main10 (hvc1.2.4.L120.90) mp4": "probably",
+      "HEVC Main 4K (hvc1.1.6.L153.90) mp4": "probably",
+      "HEVC hev1 (hev1.1.6.L120.90) mp4": "probably",
+      "video/quicktime (no codecs)": "(empty = no)",
+      "video/quicktime + hvc1": "(empty = no)"
+    },
+    "mediaCapabilities": {
+      "HEVC Main 1080p30": {
+        "supported": true,
+        "smooth": true,
+        "powerEfficient": true
+      },
+      "HEVC Main10 1080p60": {
+        "supported": true,
+        "smooth": true,
+        "powerEfficient": true
+      },
+      "HEVC Main 2160p30": {
+        "supported": true,
+        "smooth": true,
+        "powerEfficient": true
+      },
+      "H.264 1080p30": {
+        "supported": true,
+        "smooth": true,
+        "powerEfficient": true
+      }
+    },
+    "webCodecs": {
+      "HEVC Main, prefer-hardware": true,
+      "HEVC Main, prefer-software": false
+    },
+    "imageDecoderHeic": false
+  }
+}

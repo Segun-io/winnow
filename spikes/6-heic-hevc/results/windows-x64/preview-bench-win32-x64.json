@@ -1,0 +1,690 @@
+{
+  "machine": {
+    "platform": "win32",
+    "arch": "x64",
+    "osRelease": "10.0.26100",
+    "osVersion": "Windows 11 Pro",
+    "cpu": "AMD Ryzen 7 7800X3D 8-Core Processor           ",
+    "logicalCores": 16,
+    "memoryGb": 63,
+    "node": "v24.24.0",
+    "loadavg": [
+      0,
+      0,
+      0
+    ],
+    "cpuBusyPercentBefore": 13.6,
+    "when": "2026-12-27T18:25:07.001Z"
+  },
+  "runs": 3,
+  "versions": {
+    "ffmpeg-static": "ffmpeg version 6.1.1-essentials_build-www.gyan.dev\r",
+    "ffmpeg-new": "ffmpeg version n9.1-63-g97bfcd7fe3-20261227\r"
+  },
+  "encoders": {
+    "ffmpeg-static": [
+      "libx264",
+      "h264_nvenc",
+      "h264_qsv",
+      "h264_amf",
+      "h264_mf"
+    ],
+    "ffmpeg-new": [
+      "libx264",
+      "h264_nvenc",
+      "h264_qsv",
+      "h264_amf",
+      "h264_mf"
+    ]
+  },
+  "previews": [
+    {
+      "ffmpeg": "ffmpeg-static",
+      "file": "hevc10-hlg-1080p30.mov",
+      "encoder": "libx264",
+      "ok": "3/3",
+      "cpuBusyPercentBefore": 10.5,
+      "firstFragmentMs": 468.5,
+      "firstFragmentRuns": [
+        469.5,
+        468.5,
+        464.1
+      ],
+      "firstByteMs": 357.7,
+      "totalMs": 1837.5,
+      "megabytes": 2.05
+    },
+    {
+      "ffmpeg": "ffmpeg-static",
+      "file": "hevc10-hlg-1080p30.mov",
+      "encoder": "h264_nvenc",
+      "ok": "3/3",
+      "cpuBusyPercentBefore": 10.8,
+      "firstFragmentMs": 516.6,
+      "firstFragmentRuns": [
+        564.9,
+        504.6,
+        516.6
+      ],
+      "firstByteMs": 464.9,
+      "totalMs": 1855.2,
+      "megabytes": 6.09
+    },
+    {
+      "ffmpeg": "ffmpeg-static",
+      "file": "hevc10-hlg-1080p30.mov",
+      "encoder": "h264_qsv",
+      "ok": "0/3",
+      "cpuBusyPercentBefore": 11,
+      "error": "[out#0/mp4 @ 000001bd3ac20e80] Nothing was written into output file, because at least one of its streams received no packets."
+    },
+    {
+      "ffmpeg": "ffmpeg-static",
+      "file": "hevc10-hlg-1080p30.mov",
+      "encoder": "h264_amf",
+      "ok": "3/3",
+      "cpuBusyPercentBefore": 11.6,
+      "firstFragmentMs": 469.4,
+      "firstFragmentRuns": [
+        604.6,
+        468,
+        469.4
+      ],
+      "firstByteMs": 404.6,
+      "totalMs": 1813,
+      "megabytes": 6.33
+    },
+    {
+      "ffmpeg": "ffmpeg-static",
+      "file": "hevc10-hlg-1080p30.mov",
+      "encoder": "h264_mf",
+      "ok": "3/3",
+      "cpuBusyPercentBefore": 11.5,
+      "firstFragmentMs": 515.9,
+      "firstFragmentRuns": [
+        523.8,
+        515.9,
+        511.1
+      ],
+      "firstByteMs": 383,
+      "totalMs": 1824.8,
+      "megabytes": 6.04
+    },
+    {
+      "ffmpeg": "ffmpeg-static",
+      "file": "hevc8-1080p30.mov",
+      "encoder": "libx264",
+      "ok": "3/3",
+      "cpuBusyPercentBefore": 9.9,
+      "firstFragmentMs": 464.9,
+      "firstFragmentRuns": [
+        465,
+        459.5,
+        464.9
+      ],
+      "firstByteMs": 357.7,
+      "totalMs": 1899.5,
+      "megabytes": 1.95
+    },
+    {
+      "ffmpeg": "ffmpeg-static",
+      "file": "hevc8-1080p30.mov",
+      "encoder": "h264_nvenc",
+      "ok": "3/3",
+      "cpuBusyPercentBefore": 10.1,
+      "firstFragmentMs": 515.5,
+      "firstFragmentRuns": [
+        528.5,
+        496.9,
+        515.5
+      ],
+      "firstByteMs": 465.1,
+      "totalMs": 1899.6,
+      "megabytes": 6.11
+    },
+    {
+      "ffmpeg": "ffmpeg-static",
+      "file": "hevc8-1080p30.mov",
+      "encoder": "h264_qsv",
+      "ok": "0/3",
+      "cpuBusyPercentBefore": 9.7,
+      "error": "[out#0/mp4 @ 0000019558ae1cc0] Nothing was written into output file, because at least one of its streams received no packets."
+    },
+    {
+      "ffmpeg": "ffmpeg-static",
+      "file": "hevc8-1080p30.mov",
+      "encoder": "h264_amf",
+      "ok": "3/3",
+      "cpuBusyPercentBefore": 12.8,
+      "firstFragmentMs": 461.5,
+      "firstFragmentRuns": [
+        461.6,
+        459.4,
+        461.5
+      ],
+      "firstByteMs": 398.4,
+      "totalMs": 1844.5,
+      "megabytes": 6.31
+    },
+    {
+      "ffmpeg": "ffmpeg-static",
+      "file": "hevc8-1080p30.mov",
+      "encoder": "h264_mf",
+      "ok": "3/3",
+      "cpuBusyPercentBefore": 10.7,
+      "firstFragmentMs": 519.8,
+      "firstFragmentRuns": [
+        520.4,
+        519.8,
+        510.3
+      ],
+      "firstByteMs": 382.7,
+      "totalMs": 1873.1,
+      "megabytes": 6.04
+    },
+    {
+      "ffmpeg": "ffmpeg-static",
+      "file": "hevc8-2160p30.mov",
+      "encoder": "libx264",
+      "ok": "3/3",
+      "cpuBusyPercentBefore": 8.1,
+      "firstFragmentMs": 589.3,
+      "firstFragmentRuns": [
+        592.2,
+        584.3,
+        589.3
+      ],
+      "firstByteMs": 415.9,
+      "totalMs": 2828.4,
+      "megabytes": 1.56
+    },
+    {
+      "ffmpeg": "ffmpeg-static",
+      "file": "hevc8-2160p30.mov",
+      "encoder": "h264_nvenc",
+      "ok": "3/3",
+      "cpuBusyPercentBefore": 9.2,
+      "firstFragmentMs": 609.4,
+      "firstFragmentRuns": [
+        619.2,
+        609.4,
+        598.5
+      ],
+      "firstByteMs": 521.4,
+      "totalMs": 2779.3,
+      "megabytes": 6.27
+    },
+    {
+      "ffmpeg": "ffmpeg-static",
+      "file": "hevc8-2160p30.mov",
+      "encoder": "h264_qsv",
+      "ok": "0/3",
+      "cpuBusyPercentBefore": 10.6,
+      "error": "[out#0/mp4 @ 000002bda19dcf80] Nothing was written into output file, because at least one of its streams received no packets."
+    },
+    {
+      "ffmpeg": "ffmpeg-static",
+      "file": "hevc8-2160p30.mov",
+      "encoder": "h264_amf",
+      "ok": "3/3",
+      "cpuBusyPercentBefore": 12.4,
+      "firstFragmentMs": 561.6,
+      "firstFragmentRuns": [
+        560.6,
+        565.4,
+        561.6
+      ],
+      "firstByteMs": 465.5,
+      "totalMs": 2858.7,
+      "megabytes": 7.17
+    },
+    {
+      "ffmpeg": "ffmpeg-static",
+      "file": "hevc8-2160p30.mov",
+      "encoder": "h264_mf",
+      "ok": "3/3",
+      "cpuBusyPercentBefore": 11.6,
+      "firstFragmentMs": 665.6,
+      "firstFragmentRuns": [
+        664.4,
+        665.6,
+        668.1
+      ],
+      "firstByteMs": 443.9,
+      "totalMs": 2796,
+      "megabytes": 6.01
+    },
+    {
+      "ffmpeg": "ffmpeg-static",
+      "file": "immich-train.mov",
+      "encoder": "libx264",
+      "ok": "3/3",
+      "cpuBusyPercentBefore": 13.5,
+      "firstFragmentMs": 500.1,
+      "firstFragmentRuns": [
+        500.1,
+        499.2,
+        500.7
+      ],
+      "firstByteMs": 393.6,
+      "totalMs": 2332.9,
+      "megabytes": 2.42
+    },
+    {
+      "ffmpeg": "ffmpeg-static",
+      "file": "immich-train.mov",
+      "encoder": "h264_nvenc",
+      "ok": "3/3",
+      "cpuBusyPercentBefore": 12.2,
+      "firstFragmentMs": 552.8,
+      "firstFragmentRuns": [
+        558.4,
+        552.8,
+        548.7
+      ],
+      "firstByteMs": 500.9,
+      "totalMs": 2323.7,
+      "megabytes": 4.3
+    },
+    {
+      "ffmpeg": "ffmpeg-static",
+      "file": "immich-train.mov",
+      "encoder": "h264_qsv",
+      "ok": "0/3",
+      "cpuBusyPercentBefore": 10.8,
+      "error": "[out#0/mp4 @ 0000024f8c86c240] Nothing was written into output file, because at least one of its streams received no packets."
+    },
+    {
+      "ffmpeg": "ffmpeg-static",
+      "file": "immich-train.mov",
+      "encoder": "h264_amf",
+      "ok": "3/3",
+      "cpuBusyPercentBefore": 10.9,
+      "firstFragmentMs": 505.8,
+      "firstFragmentRuns": [
+        513.9,
+        505.8,
+        505.6
+      ],
+      "firstByteMs": 446.1,
+      "totalMs": 2437.8,
+      "megabytes": 5.16
+    },
+    {
+      "ffmpeg": "ffmpeg-static",
+      "file": "immich-train.mov",
+      "encoder": "h264_mf",
+      "ok": "3/3",
+      "cpuBusyPercentBefore": 8,
+      "firstFragmentMs": 756,
+      "firstFragmentRuns": [
+        756,
+        761.1,
+        740
+      ],
+      "firstByteMs": 419,
+      "totalMs": 2304.2,
+      "megabytes": 4.4
+    },
+    {
+      "ffmpeg": "ffmpeg-new",
+      "file": "hevc10-hlg-1080p30.mov",
+      "encoder": "libx264",
+      "ok": "3/3",
+      "cpuBusyPercentBefore": 12.6,
+      "firstFragmentMs": 751.5,
+      "firstFragmentRuns": [
+        754.5,
+        751.5,
+        744.5
+      ],
+      "firstByteMs": 649.6,
+      "totalMs": 1927,
+      "megabytes": 2.07
+    },
+    {
+      "ffmpeg": "ffmpeg-new",
+      "file": "hevc10-hlg-1080p30.mov",
+      "encoder": "h264_nvenc",
+      "ok": "3/3",
+      "cpuBusyPercentBefore": 12,
+      "firstFragmentMs": 798.8,
+      "firstFragmentRuns": [
+        811.2,
+        798.8,
+        791.6
+      ],
+      "firstByteMs": 746.2,
+      "totalMs": 1935.6,
+      "megabytes": 6.1
+    },
+    {
+      "ffmpeg": "ffmpeg-new",
+      "file": "hevc10-hlg-1080p30.mov",
+      "encoder": "h264_qsv",
+      "ok": "0/3",
+      "cpuBusyPercentBefore": 10,
+      "error": "[out#0/mp4 @ 00000291adfed7c0] Nothing was written into output file, because at least one of its streams received no packets."
+    },
+    {
+      "ffmpeg": "ffmpeg-new",
+      "file": "hevc10-hlg-1080p30.mov",
+      "encoder": "h264_amf",
+      "ok": "3/3",
+      "cpuBusyPercentBefore": 9.8,
+      "firstFragmentMs": 747.7,
+      "firstFragmentRuns": [
+        749.8,
+        747.4,
+        747.7
+      ],
+      "firstByteMs": 693.2,
+      "totalMs": 1869.5,
+      "megabytes": 6.37
+    },
+    {
+      "ffmpeg": "ffmpeg-new",
+      "file": "hevc10-hlg-1080p30.mov",
+      "encoder": "h264_mf",
+      "ok": "3/3",
+      "cpuBusyPercentBefore": 11.3,
+      "firstFragmentMs": 752.2,
+      "firstFragmentRuns": [
+        746.8,
+        756.7,
+        752.2
+      ],
+      "firstByteMs": 673.4,
+      "totalMs": 1903.8,
+      "megabytes": 6.06
+    },
+    {
+      "ffmpeg": "ffmpeg-new",
+      "file": "hevc8-1080p30.mov",
+      "encoder": "libx264",
+      "ok": "3/3",
+      "cpuBusyPercentBefore": 12.3,
+      "firstFragmentMs": 756,
+      "firstFragmentRuns": [
+        753.3,
+        756,
+        758.5
+      ],
+      "firstByteMs": 651.6,
+      "totalMs": 1992.4,
+      "megabytes": 1.97
+    },
+    {
+      "ffmpeg": "ffmpeg-new",
+      "file": "hevc8-1080p30.mov",
+      "encoder": "h264_nvenc",
+      "ok": "3/3",
+      "cpuBusyPercentBefore": 10.4,
+      "firstFragmentMs": 802.7,
+      "firstFragmentRuns": [
+        825.9,
+        798.6,
+        802.7
+      ],
+      "firstByteMs": 749.6,
+      "totalMs": 1991.3,
+      "megabytes": 6.1
+    },
+    {
+      "ffmpeg": "ffmpeg-new",
+      "file": "hevc8-1080p30.mov",
+      "encoder": "h264_qsv",
+      "ok": "0/3",
+      "cpuBusyPercentBefore": 10.2,
+      "error": "[out#0/mp4 @ 00000187c94d0dc0] Nothing was written into output file, because at least one of its streams received no packets."
+    },
+    {
+      "ffmpeg": "ffmpeg-new",
+      "file": "hevc8-1080p30.mov",
+      "encoder": "h264_amf",
+      "ok": "3/3",
+      "cpuBusyPercentBefore": 10.8,
+      "firstFragmentMs": 756.6,
+      "firstFragmentRuns": [
+        758.7,
+        756.6,
+        749.8
+      ],
+      "firstByteMs": 700.7,
+      "totalMs": 1923.6,
+      "megabytes": 6.31
+    },
+    {
+      "ffmpeg": "ffmpeg-new",
+      "file": "hevc8-1080p30.mov",
+      "encoder": "h264_mf",
+      "ok": "3/3",
+      "cpuBusyPercentBefore": 11.7,
+      "firstFragmentMs": 755.8,
+      "firstFragmentRuns": [
+        755.8,
+        760.9,
+        753.8
+      ],
+      "firstByteMs": 674.7,
+      "totalMs": 1954.5,
+      "megabytes": 6.08
+    },
+    {
+      "ffmpeg": "ffmpeg-new",
+      "file": "hevc8-2160p30.mov",
+      "encoder": "libx264",
+      "ok": "3/3",
+      "cpuBusyPercentBefore": 10.9,
+      "firstFragmentMs": 898.4,
+      "firstFragmentRuns": [
+        898.4,
+        904.7,
+        893.1
+      ],
+      "firstByteMs": 716.7,
+      "totalMs": 2824.6,
+      "megabytes": 1.57
+    },
+    {
+      "ffmpeg": "ffmpeg-new",
+      "file": "hevc8-2160p30.mov",
+      "encoder": "h264_nvenc",
+      "ok": "3/3",
+      "cpuBusyPercentBefore": 9.9,
+      "firstFragmentMs": 929.5,
+      "firstFragmentRuns": [
+        937.8,
+        929.5,
+        909
+      ],
+      "firstByteMs": 816.6,
+      "totalMs": 2713.7,
+      "megabytes": 6.27
+    },
+    {
+      "ffmpeg": "ffmpeg-new",
+      "file": "hevc8-2160p30.mov",
+      "encoder": "h264_qsv",
+      "ok": "0/3",
+      "cpuBusyPercentBefore": 12.2,
+      "error": "[out#0/mp4 @ 0000023039f6eec0] Nothing was written into output file, because at least one of its streams received no packets."
+    },
+    {
+      "ffmpeg": "ffmpeg-new",
+      "file": "hevc8-2160p30.mov",
+      "encoder": "h264_amf",
+      "ok": "3/3",
+      "cpuBusyPercentBefore": 14.3,
+      "firstFragmentMs": 866.8,
+      "firstFragmentRuns": [
+        870,
+        866.8,
+        865.2
+      ],
+      "firstByteMs": 758.4,
+      "totalMs": 2703.5,
+      "megabytes": 7.26
+    },
+    {
+      "ffmpeg": "ffmpeg-new",
+      "file": "hevc8-2160p30.mov",
+      "encoder": "h264_mf",
+      "ok": "3/3",
+      "cpuBusyPercentBefore": 10.9,
+      "firstFragmentMs": 878.4,
+      "firstFragmentRuns": [
+        874.9,
+        878.4,
+        880
+      ],
+      "firstByteMs": 732.6,
+      "totalMs": 2762.7,
+      "megabytes": 6.03
+    },
+    {
+      "ffmpeg": "ffmpeg-new",
+      "file": "immich-train.mov",
+      "encoder": "libx264",
+      "ok": "3/3",
+      "cpuBusyPercentBefore": 10.5,
+      "firstFragmentMs": 796.2,
+      "firstFragmentRuns": [
+        796.2,
+        794.5,
+        798.5
+      ],
+      "firstByteMs": 678.7,
+      "totalMs": 2475.8,
+      "megabytes": 2.41
+    },
+    {
+      "ffmpeg": "ffmpeg-new",
+      "file": "immich-train.mov",
+      "encoder": "h264_nvenc",
+      "ok": "3/3",
+      "cpuBusyPercentBefore": 14,
+      "firstFragmentMs": 854.2,
+      "firstFragmentRuns": [
+        883.6,
+        849.4,
+        854.2
+      ],
+      "firstByteMs": 786.3,
+      "totalMs": 2395.7,
+      "megabytes": 4.13
+    },
+    {
+      "ffmpeg": "ffmpeg-new",
+      "file": "immich-train.mov",
+      "encoder": "h264_qsv",
+      "ok": "0/3",
+      "cpuBusyPercentBefore": 12.8,
+      "error": "[out#0/mp4 @ 000002975b677ac0] Nothing was written into output file, because at least one of its streams received no packets."
+    },
+    {
+      "ffmpeg": "ffmpeg-new",
+      "file": "immich-train.mov",
+      "encoder": "h264_amf",
+      "ok": "3/3",
+      "cpuBusyPercentBefore": 11.1,
+      "firstFragmentMs": 800.5,
+      "firstFragmentRuns": [
+        800.5,
+        795.4,
+        800.5
+      ],
+      "firstByteMs": 732.8,
+      "totalMs": 2344.2,
+      "megabytes": 4.86
+    },
+    {
+      "ffmpeg": "ffmpeg-new",
+      "file": "immich-train.mov",
+      "encoder": "h264_mf",
+      "ok": "3/3",
+      "cpuBusyPercentBefore": 9.6,
+      "firstFragmentMs": 795.1,
+      "firstFragmentRuns": [
+        796.1,
+        791.9,
+        795.1
+      ],
+      "firstByteMs": 707.5,
+      "totalMs": 2418.1,
+      "megabytes": 4.21
+    }
+  ],
+  "frameGrabs": [
+    {
+      "ffmpeg": "ffmpeg-static",
+      "file": "h264-1080p30.mp4",
+      "medianMs": 448,
+      "minMs": 445.1,
+      "maxMs": 459.5
+    },
+    {
+      "ffmpeg": "ffmpeg-static",
+      "file": "hevc10-hlg-1080p30.mov",
+      "medianMs": 403.7,
+      "minMs": 401.1,
+      "maxMs": 405
+    },
+    {
+      "ffmpeg": "ffmpeg-static",
+      "file": "hevc8-1080p30.mov",
+      "medianMs": 409.1,
+      "minMs": 401,
+      "maxMs": 415.5
+    },
+    {
+      "ffmpeg": "ffmpeg-static",
+      "file": "hevc8-2160p30.mov",
+      "medianMs": 501.3,
+      "minMs": 495.1,
+      "maxMs": 508.6
+    },
+    {
+      "ffmpeg": "ffmpeg-static",
+      "file": "immich-train.mov",
+      "medianMs": 466.2,
+      "minMs": 461.6,
+      "maxMs": 482.8
+    },
+    {
+      "ffmpeg": "ffmpeg-new",
+      "file": "h264-1080p30.mp4",
+      "medianMs": 844.6,
+      "minMs": 844.4,
+      "maxMs": 857.2
+    },
+    {
+      "ffmpeg": "ffmpeg-new",
+      "file": "hevc10-hlg-1080p30.mov",
+      "medianMs": 717.9,
+      "minMs": 709.1,
+      "maxMs": 725.7
+    },
+    {
+      "ffmpeg": "ffmpeg-new",
+      "file": "hevc8-1080p30.mov",
+      "medianMs": 721.9,
+      "minMs": 711.6,
+      "maxMs": 724.7
+    },
+    {
+      "ffmpeg": "ffmpeg-new",
+      "file": "hevc8-2160p30.mov",
+      "medianMs": 830.4,
+      "minMs": 825.2,
+      "maxMs": 845.5
+    },
+    {
+      "ffmpeg": "ffmpeg-new",
+      "file": "immich-train.mov",
+      "medianMs": 795.1,
+      "minMs": 788.5,
+      "maxMs": 804.2
+    }
+  ]
+}

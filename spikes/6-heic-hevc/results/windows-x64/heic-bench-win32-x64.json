@@ -1,0 +1,1431 @@
+{
+  "machine": {
+    "platform": "win32",
+    "arch": "x64",
+    "osRelease": "10.0.26100",
+    "osVersion": "Windows 11 Pro",
+    "cpu": "AMD Ryzen 7 7800X3D 8-Core Processor           ",
+    "logicalCores": 16,
+    "memoryGb": 63,
+    "node": "v24.24.0",
+    "loadavg": [
+      0,
+      0,
+      0
+    ],
+    "cpuBusyPercentBefore": 16.1,
+    "when": "2026-12-27T18:15:52.873Z"
+  },
+  "versions": {
+    "ffmpeg-static": "ffmpeg version 6.1.1-essentials_build-www.gyan.dev\r",
+    "ffmpeg-homebridge": "ffmpeg version 8.0-homebridge-windows-x86_64-static\r",
+    "ffmpeg-new": "ffmpeg version n9.1-63-g97bfcd7fe3-20261227\r",
+    "sharp": "0.35.6",
+    "libvipsHeif": "1.23.7",
+    "libheif-js": "1.23.7",
+    "exifr": "7.1.3"
+  },
+  "iters": 5,
+  "files": [
+    {
+      "name": "exiv2-2021-02-13-1929.heic",
+      "camera": {
+        "make": "Apple",
+        "model": "iPhone XR",
+        "software": "14.4",
+        "exifOrientation": 6
+      },
+      "bytes": 1474454,
+      "megapixels": 12.2,
+      "topLevelImages": 1,
+      "width": 3024,
+      "height": 4032,
+      "thumbnails": [
+        {
+          "width": 240,
+          "height": 320
+        }
+      ],
+      "auxiliaryImages": 0,
+      "depthImages": 0,
+      "lumaBits": 8,
+      "exifrThumbnail": "none",
+      "grid": true,
+      "extraStreams": [
+        "hevc 320x240"
+      ],
+      "profile": "Main Still Picture"
+    },
+    {
+      "name": "exiv2-IMG_3578.heic",
+      "camera": {
+        "make": "Apple",
+        "model": "iPhone XR",
+        "software": "13.4.1",
+        "exifOrientation": 1
+      },
+      "bytes": 1122310,
+      "megapixels": 12.2,
+      "topLevelImages": 1,
+      "width": 4032,
+      "height": 3024,
+      "thumbnails": [
+        {
+          "width": 320,
+          "height": 240
+        }
+      ],
+      "auxiliaryImages": 0,
+      "depthImages": 0,
+      "lumaBits": 8,
+      "exifrThumbnail": "none",
+      "grid": true,
+      "extraStreams": [
+        "hevc 320x240"
+      ],
+      "profile": "Main Still Picture"
+    },
+    {
+      "name": "immich-10bit-HDR-Rec2020-HLG.hif",
+      "bytes": 2676399,
+      "megapixels": 24.4,
+      "topLevelImages": 1,
+      "width": 6048,
+      "height": 4032,
+      "thumbnails": [
+        {
+          "width": 320,
+          "height": 212
+        },
+        {
+          "width": 1620,
+          "height": 1080
+        },
+        {
+          "width": 160,
+          "height": 120
+        }
+      ],
+      "auxiliaryImages": 0,
+      "depthImages": 0,
+      "lumaBits": 10,
+      "exifrThumbnail": "error: Unknown file format",
+      "grid": true,
+      "extraStreams": [
+        "hevc 320x212",
+        "hevc 1620x1080",
+        "mjpeg 160x120"
+      ],
+      "profile": "Main 10"
+    },
+    {
+      "name": "immich-IMG_2682.heic",
+      "camera": {
+        "make": "Apple",
+        "model": "iPhone 7",
+        "software": "12.1.4",
+        "exifOrientation": 1
+      },
+      "bytes": 880703,
+      "megapixels": 12.2,
+      "topLevelImages": 1,
+      "width": 4032,
+      "height": 3024,
+      "thumbnails": [
+        {
+          "width": 320,
+          "height": 240
+        }
+      ],
+      "auxiliaryImages": 0,
+      "depthImages": 0,
+      "lumaBits": 8,
+      "exifrThumbnail": "none",
+      "grid": true,
+      "extraStreams": [
+        "hevc 320x240"
+      ],
+      "profile": "Main Still Picture"
+    },
+    {
+      "name": "immich-samsung-one-ui-6.heic",
+      "camera": {
+        "make": "samsung",
+        "model": "SM-S906U",
+        "software": "S906USQS3DWKA",
+        "exifOrientation": 6
+      },
+      "bytes": 3678952,
+      "megapixels": 12,
+      "topLevelImages": 1,
+      "width": 3000,
+      "height": 4000,
+      "thumbnails": [
+        {
+          "width": 384,
+          "height": 512
+        }
+      ],
+      "auxiliaryImages": 0,
+      "depthImages": 0,
+      "lumaBits": 8,
+      "exifrThumbnail": "none",
+      "grid": true,
+      "extraStreams": [
+        "hevc 512x384"
+      ],
+      "profile": "Main"
+    },
+    {
+      "name": "libheif-example.heic",
+      "bytes": 718114,
+      "megapixels": 1.1,
+      "topLevelImages": 2,
+      "width": 1280,
+      "height": 854,
+      "thumbnails": [
+        {
+          "width": 320,
+          "height": 212
+        }
+      ],
+      "auxiliaryImages": 0,
+      "depthImages": 0,
+      "lumaBits": 8,
+      "exifrThumbnail": "none",
+      "grid": false,
+      "streams": [
+        "hevc 1280x854",
+        "hevc 320x212",
+        "hevc 1280x854",
+        "hevc 320x212"
+      ],
+      "profile": "Main"
+    },
+    {
+      "name": "photoprism-iphone_15_pro.heic",
+      "camera": {
+        "make": "Apple",
+        "model": "iPhone 15 Pro",
+        "software": "17.1",
+        "exifOrientation": 6
+      },
+      "bytes": 886825,
+      "megapixels": 12.2,
+      "topLevelImages": 1,
+      "width": 3024,
+      "height": 4032,
+      "thumbnails": [
+        {
+          "width": 240,
+          "height": 320
+        }
+      ],
+      "auxiliaryImages": 1,
+      "depthImages": 0,
+      "lumaBits": 8,
+      "exifrThumbnail": "none",
+      "grid": true,
+      "extraStreams": [
+        "hevc 320x240",
+        "hevc 2016x1512"
+      ],
+      "profile": "Main Still Picture"
+    },
+    {
+      "name": "photoprism-iphone_7.heic",
+      "camera": {
+        "make": "Apple",
+        "model": "iPhone 7",
+        "software": "ProCam 10.5.8",
+        "exifOrientation": 6
+      },
+      "bytes": 785743,
+      "megapixels": 12.2,
+      "topLevelImages": 1,
+      "width": 4032,
+      "height": 3024,
+      "thumbnails": [],
+      "auxiliaryImages": 0,
+      "depthImages": 0,
+      "lumaBits": 8,
+      "exifrThumbnail": "none",
+      "grid": true,
+      "extraStreams": [],
+      "profile": "Main Still Picture"
+    },
+    {
+      "name": "pillowheif-image_large.heic",
+      "camera": {
+        "make": "DJI",
+        "model": "FC3170",
+        "software": "10.04.17.02",
+        "exifOrientation": 1
+      },
+      "bytes": 8664739,
+      "megapixels": 48,
+      "topLevelImages": 1,
+      "width": 8000,
+      "height": 6000,
+      "thumbnails": [],
+      "auxiliaryImages": 0,
+      "depthImages": 0,
+      "lumaBits": 8,
+      "exifrThumbnail": "none",
+      "grid": true,
+      "extraStreams": [],
+      "profile": "Main Still Picture"
+    },
+    {
+      "name": "pillowheif-pug.heic",
+      "camera": {
+        "make": "Apple",
+        "model": "iPhone 13 Pro",
+        "software": "16.2",
+        "exifOrientation": 1
+      },
+      "bytes": 1299081,
+      "megapixels": 12.2,
+      "topLevelImages": 1,
+      "width": 4032,
+      "height": 3024,
+      "thumbnails": [],
+      "auxiliaryImages": 2,
+      "depthImages": 1,
+      "lumaBits": 8,
+      "exifrThumbnail": "none",
+      "grid": true,
+      "extraStreams": [
+        "hevc 2016x1512",
+        "hevc 768x576"
+      ],
+      "profile": "Main Still Picture"
+    },
+    {
+      "name": "pillowheif-spatial_photo.heic",
+      "camera": {
+        "make": "Apple",
+        "model": "Apple Vision Pro",
+        "software": "1.1.2"
+      },
+      "bytes": 1274535,
+      "megapixels": 6.6,
+      "topLevelImages": 2,
+      "width": 2560,
+      "height": 2560,
+      "thumbnails": [],
+      "auxiliaryImages": 0,
+      "depthImages": 0,
+      "lumaBits": 8,
+      "exifrThumbnail": "none",
+      "grid": true,
+      "extraStreams": [],
+      "profile": "Main Still Picture"
+    },
+    {
+      "name": "pillowheif-xiaomi.heic",
+      "camera": {
+        "make": "Xiaomi",
+        "model": "M2012K11AG",
+        "exifOrientation": 1
+      },
+      "bytes": 896013,
+      "megapixels": 5,
+      "topLevelImages": 1,
+      "width": 2592,
+      "height": 1944,
+      "thumbnails": [],
+      "auxiliaryImages": 0,
+      "depthImages": 0,
+      "lumaBits": 8,
+      "exifrThumbnail": "none",
+      "grid": true,
+      "extraStreams": [],
+      "profile": "Main Still Picture"
+    }
+  ],
+  "routes": {
+    "exifr-thumbnail@320": {
+      "exiv2-2021-02-13-1929.heic": {
+        "ok": false,
+        "error": "none (exifr.thumbnail returned undefined)"
+      },
+      "exiv2-IMG_3578.heic": {
+        "ok": false,
+        "error": "none (exifr.thumbnail returned undefined)"
+      },
+      "immich-10bit-HDR-Rec2020-HLG.hif": {
+        "ok": false,
+        "error": "Unknown file format"
+      },
+      "immich-IMG_2682.heic": {
+        "ok": false,
+        "error": "none (exifr.thumbnail returned undefined)"
+      },
+      "immich-samsung-one-ui-6.heic": {
+        "ok": false,
+        "error": "none (exifr.thumbnail returned undefined)"
+      },
+      "libheif-example.heic": {
+        "ok": false,
+        "error": "none (exifr.thumbnail returned undefined)"
+      },
+      "photoprism-iphone_15_pro.heic": {
+        "ok": false,
+        "error": "none (exifr.thumbnail returned undefined)"
+      },
+      "photoprism-iphone_7.heic": {
+        "ok": false,
+        "error": "none (exifr.thumbnail returned undefined)"
+      },
+      "pillowheif-image_large.heic": {
+        "ok": false,
+        "error": "none (exifr.thumbnail returned undefined)"
+      },
+      "pillowheif-pug.heic": {
+        "ok": false,
+        "error": "none (exifr.thumbnail returned undefined)"
+      },
+      "pillowheif-spatial_photo.heic": {
+        "ok": false,
+        "error": "none (exifr.thumbnail returned undefined)"
+      },
+      "pillowheif-xiaomi.heic": {
+        "ok": false,
+        "error": "none (exifr.thumbnail returned undefined)"
+      }
+    },
+    "libheif-embedded-thmb@320": {
+      "exiv2-2021-02-13-1929.heic": {
+        "ok": true,
+        "medianMs": 7.7,
+        "minMs": 7.5,
+        "maxMs": 8.7,
+        "outWidth": 240,
+        "outHeight": 320,
+        "meanDiff": 1.6,
+        "aspectOk": true,
+        "correct": true,
+        "note": "thmb 240x320"
+      },
+      "exiv2-IMG_3578.heic": {
+        "ok": true,
+        "medianMs": 4.9,
+        "minMs": 4.7,
+        "maxMs": 5,
+        "outWidth": 320,
+        "outHeight": 240,
+        "meanDiff": 3,
+        "aspectOk": true,
+        "correct": true,
+        "note": "thmb 320x240"
+      },
+      "immich-10bit-HDR-Rec2020-HLG.hif": {
+        "ok": true,
+        "medianMs": 6.6,
+        "minMs": 6.4,
+        "maxMs": 7.9,
+        "outWidth": 320,
+        "outHeight": 212,
+        "meanDiff": 2.3,
+        "aspectOk": true,
+        "correct": true,
+        "note": "thmb 320x212"
+      },
+      "immich-IMG_2682.heic": {
+        "ok": true,
+        "medianMs": 6,
+        "minMs": 5.8,
+        "maxMs": 6.2,
+        "outWidth": 320,
+        "outHeight": 240,
+        "meanDiff": 3.4,
+        "aspectOk": true,
+        "correct": true,
+        "note": "thmb 320x240"
+      },
+      "immich-samsung-one-ui-6.heic": {
+        "ok": true,
+        "medianMs": 8.7,
+        "minMs": 8.2,
+        "maxMs": 9.2,
+        "outWidth": 240,
+        "outHeight": 320,
+        "meanDiff": 0.5,
+        "aspectOk": true,
+        "correct": true,
+        "note": "thmb 384x512"
+      },
+      "libheif-example.heic": {
+        "ok": true,
+        "medianMs": 6.5,
+        "minMs": 6.2,
+        "maxMs": 7.5,
+        "outWidth": 320,
+        "outHeight": 212,
+        "meanDiff": 5.4,
+        "aspectOk": true,
+        "correct": true,
+        "note": "thmb 320x212"
+      },
+      "photoprism-iphone_15_pro.heic": {
+        "ok": true,
+        "medianMs": 4.1,
+        "minMs": 4,
+        "maxMs": 4.7,
+        "outWidth": 240,
+        "outHeight": 320,
+        "meanDiff": 0.8,
+        "aspectOk": true,
+        "correct": true,
+        "note": "thmb 240x320"
+      },
+      "photoprism-iphone_7.heic": {
+        "ok": false,
+        "error": "none (no thmb item)"
+      },
+      "pillowheif-image_large.heic": {
+        "ok": false,
+        "error": "none (no thmb item)"
+      },
+      "pillowheif-pug.heic": {
+        "ok": false,
+        "error": "none (no thmb item)"
+      },
+      "pillowheif-spatial_photo.heic": {
+        "ok": false,
+        "error": "none (no thmb item)"
+      },
+      "pillowheif-xiaomi.heic": {
+        "ok": false,
+        "error": "none (no thmb item)"
+      }
+    },
+    "libheif-full@320": {
+      "exiv2-2021-02-13-1929.heic": {
+        "ok": true,
+        "medianMs": 531.3,
+        "minMs": 529.5,
+        "maxMs": 536.5,
+        "outWidth": 240,
+        "outHeight": 320,
+        "meanDiff": 1,
+        "aspectOk": true,
+        "correct": true
+      },
+      "exiv2-IMG_3578.heic": {
+        "ok": true,
+        "medianMs": 368.8,
+        "minMs": 368,
+        "maxMs": 375.6,
+        "outWidth": 320,
+        "outHeight": 240,
+        "meanDiff": 2.2,
+        "aspectOk": true,
+        "correct": true
+      },
+      "immich-10bit-HDR-Rec2020-HLG.hif": {
+        "ok": true,
+        "medianMs": 901.8,
+        "minMs": 894.7,
+        "maxMs": 918.9,
+        "outWidth": 320,
+        "outHeight": 213,
+        "meanDiff": 2.7,
+        "aspectOk": true,
+        "correct": true
+      },
+      "immich-IMG_2682.heic": {
+        "ok": true,
+        "medianMs": 368.5,
+        "minMs": 367.4,
+        "maxMs": 380,
+        "outWidth": 320,
+        "outHeight": 240,
+        "meanDiff": 2.5,
+        "aspectOk": true,
+        "correct": true
+      },
+      "immich-samsung-one-ui-6.heic": {
+        "ok": true,
+        "medianMs": 425.7,
+        "minMs": 424.3,
+        "maxMs": 437.9,
+        "outWidth": 240,
+        "outHeight": 320,
+        "meanDiff": 0.4,
+        "aspectOk": true,
+        "correct": true
+      },
+      "libheif-example.heic": {
+        "ok": true,
+        "medianMs": 62.4,
+        "minMs": 61.4,
+        "maxMs": 62.8,
+        "outWidth": 320,
+        "outHeight": 214,
+        "meanDiff": 7.7,
+        "aspectOk": true,
+        "correct": true
+      },
+      "photoprism-iphone_15_pro.heic": {
+        "ok": true,
+        "medianMs": 404.3,
+        "minMs": 402.2,
+        "maxMs": 412.5,
+        "outWidth": 240,
+        "outHeight": 320,
+        "meanDiff": 0.5,
+        "aspectOk": true,
+        "correct": true
+      },
+      "photoprism-iphone_7.heic": {
+        "ok": true,
+        "medianMs": 373.3,
+        "minMs": 370.1,
+        "maxMs": 375.2,
+        "outWidth": 320,
+        "outHeight": 240,
+        "meanDiff": 1.1,
+        "aspectOk": true,
+        "correct": true
+      },
+      "pillowheif-image_large.heic": {
+        "ok": true,
+        "medianMs": 2511.3,
+        "minMs": 2495.6,
+        "maxMs": 2518.8,
+        "outWidth": 320,
+        "outHeight": 240,
+        "meanDiff": 0.9,
+        "aspectOk": true,
+        "correct": true
+      },
+      "pillowheif-pug.heic": {
+        "ok": true,
+        "medianMs": 425.7,
+        "minMs": 424.4,
+        "maxMs": 430.5,
+        "outWidth": 320,
+        "outHeight": 240,
+        "meanDiff": 0.6,
+        "aspectOk": true,
+        "correct": true
+      },
+      "pillowheif-spatial_photo.heic": {
+        "ok": true,
+        "medianMs": 232,
+        "minMs": 230.9,
+        "maxMs": 233.3,
+        "outWidth": 320,
+        "outHeight": 320,
+        "meanDiff": 1,
+        "aspectOk": true,
+        "correct": true
+      },
+      "pillowheif-xiaomi.heic": {
+        "ok": true,
+        "medianMs": 226,
+        "minMs": 224,
+        "maxMs": 227,
+        "outWidth": 320,
+        "outHeight": 240,
+        "meanDiff": 0.6,
+        "aspectOk": true,
+        "correct": true
+      }
+    },
+    "libheif-full@2048": {
+      "exiv2-2021-02-13-1929.heic": {
+        "ok": true,
+        "medianMs": 547.7,
+        "minMs": 545.2,
+        "maxMs": 556.5,
+        "outWidth": 1536,
+        "outHeight": 2048,
+        "meanDiff": 0.4,
+        "aspectOk": true,
+        "correct": true
+      },
+      "exiv2-IMG_3578.heic": {
+        "ok": true,
+        "medianMs": 384.5,
+        "minMs": 383.6,
+        "maxMs": 385.5,
+        "outWidth": 2048,
+        "outHeight": 1536,
+        "meanDiff": 1,
+        "aspectOk": true,
+        "correct": true
+      },
+      "immich-10bit-HDR-Rec2020-HLG.hif": {
+        "ok": true,
+        "medianMs": 917.5,
+        "minMs": 916,
+        "maxMs": 927.6,
+        "outWidth": 2048,
+        "outHeight": 1365,
+        "meanDiff": 0.6,
+        "aspectOk": true,
+        "correct": true
+      },
+      "immich-IMG_2682.heic": {
+        "ok": true,
+        "medianMs": 383.3,
+        "minMs": 382.3,
+        "maxMs": 385.9,
+        "outWidth": 2048,
+        "outHeight": 1536,
+        "meanDiff": 1,
+        "aspectOk": true,
+        "correct": true
+      },
+      "immich-samsung-one-ui-6.heic": {
+        "ok": true,
+        "medianMs": 439,
+        "minMs": 438.3,
+        "maxMs": 441.6,
+        "outWidth": 1536,
+        "outHeight": 2048,
+        "meanDiff": 0.3,
+        "aspectOk": true,
+        "correct": true
+      },
+      "libheif-example.heic": {
+        "ok": true,
+        "medianMs": 68,
+        "minMs": 67.8,
+        "maxMs": 68.4,
+        "outWidth": 1280,
+        "outHeight": 854,
+        "meanDiff": 2.1,
+        "aspectOk": true,
+        "correct": true
+      },
+      "photoprism-iphone_15_pro.heic": {
+        "ok": true,
+        "medianMs": 416.7,
+        "minMs": 415.8,
+        "maxMs": 422,
+        "outWidth": 1536,
+        "outHeight": 2048,
+        "meanDiff": 0.3,
+        "aspectOk": true,
+        "correct": true
+      },
+      "photoprism-iphone_7.heic": {
+        "ok": true,
+        "medianMs": 389.3,
+        "minMs": 386.2,
+        "maxMs": 404.6,
+        "outWidth": 2048,
+        "outHeight": 1536,
+        "meanDiff": 0.3,
+        "aspectOk": true,
+        "correct": true
+      },
+      "pillowheif-image_large.heic": {
+        "ok": true,
+        "medianMs": 2532.8,
+        "minMs": 2527.1,
+        "maxMs": 2535.5,
+        "outWidth": 2048,
+        "outHeight": 1536,
+        "meanDiff": 0.3,
+        "aspectOk": true,
+        "correct": true
+      },
+      "pillowheif-pug.heic": {
+        "ok": true,
+        "medianMs": 436.8,
+        "minMs": 434.5,
+        "maxMs": 438.1,
+        "outWidth": 2048,
+        "outHeight": 1536,
+        "meanDiff": 0.3,
+        "aspectOk": true,
+        "correct": true
+      },
+      "pillowheif-spatial_photo.heic": {
+        "ok": true,
+        "medianMs": 251.5,
+        "minMs": 249.9,
+        "maxMs": 258.2,
+        "outWidth": 2048,
+        "outHeight": 2048,
+        "meanDiff": 0.3,
+        "aspectOk": true,
+        "correct": true
+      },
+      "pillowheif-xiaomi.heic": {
+        "ok": true,
+        "medianMs": 241.1,
+        "minMs": 240.6,
+        "maxMs": 243.5,
+        "outWidth": 2048,
+        "outHeight": 1536,
+        "meanDiff": 0.3,
+        "aspectOk": true,
+        "correct": true
+      }
+    },
+    "sharp-direct@320": {
+      "exiv2-2021-02-13-1929.heic": {
+        "ok": false,
+        "error": "<tmp>\\data\\heic\\exiv2-2021-02-13-1929.heic: bad seek to 1474486\n<tmp>\\data\\heic\\exiv2-2021-02-13-1929.heic: bad "
+      },
+      "exiv2-IMG_3578.heic": {
+        "ok": false,
+        "error": "<tmp>\\data\\heic\\exiv2-IMG_3578.heic: bad seek to 1122342\n<tmp>\\data\\heic\\exiv2-IMG_3578.heic: bad seek to 112232"
+      },
+      "immich-10bit-HDR-Rec2020-HLG.hif": {
+        "ok": false,
+        "error": "<tmp>\\data\\heic\\immich-10bit-HDR-Rec2020-HLG.hif: bad seek to 2676431\n<tmp>\\data\\heic\\immich-10bit-HDR-Rec2020-H"
+      },
+      "immich-IMG_2682.heic": {
+        "ok": false,
+        "error": "<tmp>\\data\\heic\\immich-IMG_2682.heic: bad seek to 880735\n<tmp>\\data\\heic\\immich-IMG_2682.heic: bad seek to 88070"
+      },
+      "immich-samsung-one-ui-6.heic": {
+        "ok": false,
+        "error": "<tmp>\\data\\heic\\immich-samsung-one-ui-6.heic: bad seek to 3678984\n<tmp>\\data\\heic\\immich-samsung-one-ui-6.heic: "
+      },
+      "libheif-example.heic": {
+        "ok": false,
+        "error": "<tmp>\\data\\heic\\libheif-example.heic: bad seek to 718130\n<tmp>\\data\\heic\\libheif-example.heic: bad seek to 71811"
+      },
+      "photoprism-iphone_15_pro.heic": {
+        "ok": false,
+        "error": "<tmp>\\data\\heic\\photoprism-iphone_15_pro.heic: bad seek to 886857\n<tmp>\\data\\heic\\photoprism-iphone_15_pro.heic:"
+      },
+      "photoprism-iphone_7.heic": {
+        "ok": false,
+        "error": "<tmp>\\data\\heic\\photoprism-iphone_7.heic: bad seek to 785775\n<tmp>\\data\\heic\\photoprism-iphone_7.heic: bad seek "
+      },
+      "pillowheif-image_large.heic": {
+        "ok": false,
+        "error": "<tmp>\\data\\heic\\pillowheif-image_large.heic: bad seek to 8664771\n<tmp>\\data\\heic\\pillowheif-image_large.heic: ba"
+      },
+      "pillowheif-pug.heic": {
+        "ok": false,
+        "error": "<tmp>\\data\\heic\\pillowheif-pug.heic: bad seek to 1299113\n<tmp>\\data\\heic\\pillowheif-pug.heic: bad seek to 129909"
+      },
+      "pillowheif-spatial_photo.heic": {
+        "ok": false,
+        "error": "<tmp>\\data\\heic\\pillowheif-spatial_photo.heic: bad seek to 1274567\n<tmp>\\data\\heic\\pillowheif-spatial_photo.heic"
+      },
+      "pillowheif-xiaomi.heic": {
+        "ok": false,
+        "error": "<tmp>\\data\\heic\\pillowheif-xiaomi.heic: bad seek to 896045\n<tmp>\\data\\heic\\pillowheif-xiaomi.heic: bad seek to 8"
+      }
+    },
+    "ffmpeg-static@320": {
+      "exiv2-2021-02-13-1929.heic": {
+        "ok": false,
+        "error": "Error opening input files: Invalid data found when processing input"
+      },
+      "exiv2-IMG_3578.heic": {
+        "ok": false,
+        "error": "Error opening input files: Invalid data found when processing input"
+      },
+      "immich-10bit-HDR-Rec2020-HLG.hif": {
+        "ok": false,
+        "error": "Error opening input files: Invalid data found when processing input"
+      },
+      "immich-IMG_2682.heic": {
+        "ok": false,
+        "error": "Error opening input files: Invalid data found when processing input"
+      },
+      "immich-samsung-one-ui-6.heic": {
+        "ok": false,
+        "error": "Error opening input files: Invalid data found when processing input"
+      },
+      "libheif-example.heic": {
+        "ok": false,
+        "error": "Error opening input files: Invalid data found when processing input"
+      },
+      "photoprism-iphone_15_pro.heic": {
+        "ok": false,
+        "error": "Error opening input files: Invalid data found when processing input"
+      },
+      "photoprism-iphone_7.heic": {
+        "ok": false,
+        "error": "Error opening input files: Invalid data found when processing input"
+      },
+      "pillowheif-image_large.heic": {
+        "ok": false,
+        "error": "Error opening input files: Invalid data found when processing input"
+      },
+      "pillowheif-pug.heic": {
+        "ok": false,
+        "error": "Error opening input files: Invalid data found when processing input"
+      },
+      "pillowheif-spatial_photo.heic": {
+        "ok": false,
+        "error": "Error opening input files: Invalid data found when processing input"
+      },
+      "pillowheif-xiaomi.heic": {
+        "ok": false,
+        "error": "Error opening input files: Invalid data found when processing input"
+      }
+    },
+    "ffmpeg-homebridge@320": {
+      "exiv2-2021-02-13-1929.heic": {
+        "ok": true,
+        "medianMs": 455,
+        "minMs": 444.4,
+        "maxMs": 460.5,
+        "outWidth": 320,
+        "outHeight": 320,
+        "meanDiff": 62.8,
+        "aspectOk": false,
+        "correct": false,
+        "note": "default stream"
+      },
+      "exiv2-IMG_3578.heic": {
+        "ok": true,
+        "medianMs": 450.5,
+        "minMs": 443.1,
+        "maxMs": 464.3,
+        "outWidth": 320,
+        "outHeight": 320,
+        "meanDiff": 87.1,
+        "aspectOk": false,
+        "correct": false,
+        "note": "default stream"
+      },
+      "immich-10bit-HDR-Rec2020-HLG.hif": {
+        "ok": true,
+        "medianMs": 456,
+        "minMs": 455.2,
+        "maxMs": 461.9,
+        "outWidth": 320,
+        "outHeight": 214,
+        "meanDiff": 3.7,
+        "aspectOk": true,
+        "correct": true,
+        "note": "default stream"
+      },
+      "immich-IMG_2682.heic": {
+        "ok": true,
+        "medianMs": 446.7,
+        "minMs": 444.5,
+        "maxMs": 458.8,
+        "outWidth": 320,
+        "outHeight": 320,
+        "meanDiff": 77.8,
+        "aspectOk": false,
+        "correct": false,
+        "note": "default stream"
+      },
+      "immich-samsung-one-ui-6.heic": {
+        "ok": true,
+        "medianMs": 447,
+        "minMs": 441.4,
+        "maxMs": 458.3,
+        "outWidth": 320,
+        "outHeight": 320,
+        "meanDiff": 22.9,
+        "aspectOk": false,
+        "correct": false,
+        "note": "default stream"
+      },
+      "libheif-example.heic": {
+        "ok": true,
+        "medianMs": 471.7,
+        "minMs": 460.2,
+        "maxMs": 474.7,
+        "outWidth": 320,
+        "outHeight": 214,
+        "meanDiff": 7.9,
+        "aspectOk": true,
+        "correct": true,
+        "note": "default stream"
+      },
+      "photoprism-iphone_15_pro.heic": {
+        "ok": true,
+        "medianMs": 464.6,
+        "minMs": 460.7,
+        "maxMs": 472,
+        "outWidth": 240,
+        "outHeight": 320,
+        "meanDiff": 49.9,
+        "aspectOk": true,
+        "correct": false,
+        "note": "default stream"
+      },
+      "photoprism-iphone_7.heic": {
+        "ok": true,
+        "medianMs": 448.9,
+        "minMs": 441.4,
+        "maxMs": 463.5,
+        "outWidth": 320,
+        "outHeight": 320,
+        "meanDiff": 51.1,
+        "aspectOk": false,
+        "correct": false,
+        "note": "default stream"
+      },
+      "pillowheif-image_large.heic": {
+        "ok": true,
+        "medianMs": 458,
+        "minMs": 452.5,
+        "maxMs": 470.6,
+        "outWidth": 320,
+        "outHeight": 320,
+        "meanDiff": 99.5,
+        "aspectOk": false,
+        "correct": false,
+        "note": "default stream"
+      },
+      "pillowheif-pug.heic": {
+        "ok": true,
+        "medianMs": 468.9,
+        "minMs": 460.7,
+        "maxMs": 473.4,
+        "outWidth": 320,
+        "outHeight": 240,
+        "meanDiff": 118.9,
+        "aspectOk": true,
+        "correct": false,
+        "note": "default stream"
+      },
+      "pillowheif-spatial_photo.heic": {
+        "ok": true,
+        "medianMs": 449.7,
+        "minMs": 448.4,
+        "maxMs": 458.9,
+        "outWidth": 320,
+        "outHeight": 320,
+        "meanDiff": 52.9,
+        "aspectOk": true,
+        "correct": false,
+        "note": "default stream"
+      },
+      "pillowheif-xiaomi.heic": {
+        "ok": true,
+        "medianMs": 444.4,
+        "minMs": 440.8,
+        "maxMs": 452.6,
+        "outWidth": 320,
+        "outHeight": 320,
+        "meanDiff": 74,
+        "aspectOk": false,
+        "correct": false,
+        "note": "default stream"
+      }
+    },
+    "ffmpeg-new@320": {
+      "exiv2-2021-02-13-1929.heic": {
+        "ok": true,
+        "medianMs": 737.3,
+        "minMs": 730,
+        "maxMs": 744.5,
+        "outWidth": 240,
+        "outHeight": 320,
+        "meanDiff": 4,
+        "aspectOk": true,
+        "correct": true,
+        "note": "stream group 0 (tile grid)"
+      },
+      "exiv2-IMG_3578.heic": {
+        "ok": true,
+        "medianMs": 729.7,
+        "minMs": 721.8,
+        "maxMs": 738.4,
+        "outWidth": 320,
+        "outHeight": 240,
+        "meanDiff": 5.2,
+        "aspectOk": true,
+        "correct": true,
+        "note": "stream group 0 (tile grid)"
+      },
+      "immich-10bit-HDR-Rec2020-HLG.hif": {
+        "ok": true,
+        "medianMs": 721.2,
+        "minMs": 714.3,
+        "maxMs": 725.9,
+        "outWidth": 320,
+        "outHeight": 214,
+        "meanDiff": 4.1,
+        "aspectOk": true,
+        "correct": true,
+        "note": "stream group 0 (tile grid)"
+      },
+      "immich-IMG_2682.heic": {
+        "ok": true,
+        "medianMs": 732.8,
+        "minMs": 725.3,
+        "maxMs": 739.7,
+        "outWidth": 320,
+        "outHeight": 240,
+        "meanDiff": 4,
+        "aspectOk": true,
+        "correct": true,
+        "note": "stream group 0 (tile grid)"
+      },
+      "immich-samsung-one-ui-6.heic": {
+        "ok": true,
+        "medianMs": 728.1,
+        "minMs": 716.4,
+        "maxMs": 740.5,
+        "outWidth": 240,
+        "outHeight": 320,
+        "meanDiff": 0.4,
+        "aspectOk": true,
+        "correct": true,
+        "note": "stream group 0 (tile grid)"
+      },
+      "libheif-example.heic": {
+        "ok": true,
+        "medianMs": 1275.4,
+        "minMs": 1268.6,
+        "maxMs": 1294.5,
+        "outWidth": 320,
+        "outHeight": 214,
+        "meanDiff": 7.9,
+        "aspectOk": true,
+        "correct": true,
+        "note": "no stream group; first video stream (second attempt)"
+      },
+      "photoprism-iphone_15_pro.heic": {
+        "ok": true,
+        "medianMs": 743.8,
+        "minMs": 728.4,
+        "maxMs": 751.8,
+        "outWidth": 240,
+        "outHeight": 320,
+        "meanDiff": 1.1,
+        "aspectOk": true,
+        "correct": true,
+        "note": "stream group 0 (tile grid)"
+      },
+      "photoprism-iphone_7.heic": {
+        "ok": true,
+        "medianMs": 744.2,
+        "minMs": 724.5,
+        "maxMs": 747.4,
+        "outWidth": 320,
+        "outHeight": 240,
+        "meanDiff": 3.5,
+        "aspectOk": true,
+        "correct": true,
+        "note": "stream group 0 (tile grid)"
+      },
+      "pillowheif-image_large.heic": {
+        "ok": true,
+        "medianMs": 810.1,
+        "minMs": 791,
+        "maxMs": 822.6,
+        "outWidth": 320,
+        "outHeight": 240,
+        "meanDiff": 1,
+        "aspectOk": true,
+        "correct": true,
+        "note": "stream group 0 (tile grid)"
+      },
+      "pillowheif-pug.heic": {
+        "ok": true,
+        "medianMs": 731.4,
+        "minMs": 726.4,
+        "maxMs": 734.7,
+        "outWidth": 320,
+        "outHeight": 240,
+        "meanDiff": 0.9,
+        "aspectOk": true,
+        "correct": true,
+        "note": "stream group 0 (tile grid)"
+      },
+      "pillowheif-spatial_photo.heic": {
+        "ok": true,
+        "medianMs": 686.1,
+        "minMs": 683.1,
+        "maxMs": 694.4,
+        "outWidth": 320,
+        "outHeight": 320,
+        "meanDiff": 1.3,
+        "aspectOk": true,
+        "correct": true,
+        "note": "stream group 0 (tile grid)"
+      },
+      "pillowheif-xiaomi.heic": {
+        "ok": true,
+        "medianMs": 680.3,
+        "minMs": 678.2,
+        "maxMs": 685.6,
+        "outWidth": 320,
+        "outHeight": 240,
+        "meanDiff": 0.6,
+        "aspectOk": true,
+        "correct": true,
+        "note": "stream group 0 (tile grid)"
+      }
+    },
+    "ffmpeg-new@2048": {
+      "exiv2-2021-02-13-1929.heic": {
+        "ok": true,
+        "medianMs": 743.3,
+        "minMs": 740.6,
+        "maxMs": 754.7,
+        "outWidth": 1536,
+        "outHeight": 2048,
+        "meanDiff": 3.9,
+        "aspectOk": true,
+        "correct": true,
+        "note": "stream group 0 (tile grid)"
+      },
+      "exiv2-IMG_3578.heic": {
+        "ok": true,
+        "medianMs": 739.5,
+        "minMs": 732.1,
+        "maxMs": 742,
+        "outWidth": 2048,
+        "outHeight": 1536,
+        "meanDiff": 4.5,
+        "aspectOk": true,
+        "correct": true,
+        "note": "stream group 0 (tile grid)"
+      },
+      "immich-10bit-HDR-Rec2020-HLG.hif": {
+        "ok": true,
+        "medianMs": 729.1,
+        "minMs": 714.7,
+        "maxMs": 740.5,
+        "outWidth": 2048,
+        "outHeight": 1366,
+        "meanDiff": 1.7,
+        "aspectOk": true,
+        "correct": true,
+        "note": "stream group 0 (tile grid)"
+      },
+      "immich-IMG_2682.heic": {
+        "ok": true,
+        "medianMs": 741.9,
+        "minMs": 731.8,
+        "maxMs": 746,
+        "outWidth": 2048,
+        "outHeight": 1536,
+        "meanDiff": 2.5,
+        "aspectOk": true,
+        "correct": true,
+        "note": "stream group 0 (tile grid)"
+      },
+      "immich-samsung-one-ui-6.heic": {
+        "ok": true,
+        "medianMs": 734.6,
+        "minMs": 729,
+        "maxMs": 744.1,
+        "outWidth": 1536,
+        "outHeight": 2048,
+        "meanDiff": 0.2,
+        "aspectOk": true,
+        "correct": true,
+        "note": "stream group 0 (tile grid)"
+      },
+      "libheif-example.heic": {
+        "ok": true,
+        "medianMs": 1296.9,
+        "minMs": 1287.4,
+        "maxMs": 1313.8,
+        "outWidth": 2048,
+        "outHeight": 1366,
+        "meanDiff": 1.9,
+        "aspectOk": true,
+        "correct": true,
+        "note": "no stream group; first video stream (second attempt)"
+      },
+      "photoprism-iphone_15_pro.heic": {
+        "ok": true,
+        "medianMs": 742.9,
+        "minMs": 737.6,
+        "maxMs": 749.2,
+        "outWidth": 1536,
+        "outHeight": 2048,
+        "meanDiff": 1,
+        "aspectOk": true,
+        "correct": true,
+        "note": "stream group 0 (tile grid)"
+      },
+      "photoprism-iphone_7.heic": {
+        "ok": true,
+        "medianMs": 738.7,
+        "minMs": 733.8,
+        "maxMs": 742.8,
+        "outWidth": 2048,
+        "outHeight": 1536,
+        "meanDiff": 3.1,
+        "aspectOk": true,
+        "correct": true,
+        "note": "stream group 0 (tile grid)"
+      },
+      "pillowheif-image_large.heic": {
+        "ok": true,
+        "medianMs": 819.5,
+        "minMs": 817.7,
+        "maxMs": 828,
+        "outWidth": 2048,
+        "outHeight": 1536,
+        "meanDiff": 0.3,
+        "aspectOk": true,
+        "correct": true,
+        "note": "stream group 0 (tile grid)"
+      },
+      "pillowheif-pug.heic": {
+        "ok": true,
+        "medianMs": 745.8,
+        "minMs": 735.5,
+        "maxMs": 750.6,
+        "outWidth": 2048,
+        "outHeight": 1536,
+        "meanDiff": 0.7,
+        "aspectOk": true,
+        "correct": true,
+        "note": "stream group 0 (tile grid)"
+      },
+      "pillowheif-spatial_photo.heic": {
+        "ok": true,
+        "medianMs": 707.8,
+        "minMs": 696.7,
+        "maxMs": 710.5,
+        "outWidth": 2048,
+        "outHeight": 2048,
+        "meanDiff": 0.8,
+        "aspectOk": true,
+        "correct": true,
+        "note": "stream group 0 (tile grid)"
+      },
+      "pillowheif-xiaomi.heic": {
+        "ok": true,
+        "medianMs": 694.4,
+        "minMs": 684.7,
+        "maxMs": 696.2,
+        "outWidth": 2048,
+        "outHeight": 1536,
+        "meanDiff": 0.2,
+        "aspectOk": true,
+        "correct": true,
+        "note": "stream group 0 (tile grid)"
+      }
+    }
+  },
+  "throughput": [
+    {
+      "route": "libheif-embedded-thmb",
+      "concurrency": 1,
+      "itemsPerSecond": 157.8,
+      "runs": [
+        149.8,
+        157.8,
+        158.2
+      ],
+      "minutesFor80k": 8.4,
+      "failures": 0,
+      "cpuBusyPercentBefore": 13.4
+    },
+    {
+      "route": "libheif-embedded-thmb",
+      "concurrency": 8,
+      "itemsPerSecond": 838.3,
+      "runs": [
+        851.2,
+        838.3,
+        832.2
+      ],
+      "minutesFor80k": 1.6,
+      "failures": 0,
+      "cpuBusyPercentBefore": 13.4
+    },
+    {
+      "route": "libheif-embedded-thmb",
+      "concurrency": 16,
+      "itemsPerSecond": 809.8,
+      "runs": [
+        1035.3,
+        774.7,
+        809.8
+      ],
+      "minutesFor80k": 1.6,
+      "failures": 0,
+      "cpuBusyPercentBefore": 12.1
+    },
+    {
+      "route": "libheif-full",
+      "concurrency": 1,
+      "itemsPerSecond": 2.4,
+      "runs": [
+        2.4,
+        2.4,
+        2.4
+      ],
+      "minutesFor80k": 554.2,
+      "failures": 0,
+      "cpuBusyPercentBefore": 11.3
+    },
+    {
+      "route": "libheif-full",
+      "concurrency": 8,
+      "itemsPerSecond": 14,
+      "runs": [
+        14,
+        13.9,
+        14.1
+      ],
+      "minutesFor80k": 95.4,
+      "failures": 0,
+      "cpuBusyPercentBefore": 12.8
+    },
+    {
+      "route": "libheif-full",
+      "concurrency": 16,
+      "itemsPerSecond": 18.3,
+      "runs": [
+        18.3,
+        18.3,
+        18.5
+      ],
+      "minutesFor80k": 72.8,
+      "failures": 0,
+      "cpuBusyPercentBefore": 14.9
+    },
+    {
+      "route": "ffmpeg-new",
+      "concurrency": 1,
+      "itemsPerSecond": 1.4,
+      "runs": [
+        1.4,
+        1.4,
+        1.4
+      ],
+      "minutesFor80k": 974.5,
+      "failures": 0,
+      "cpuBusyPercentBefore": 12.4
+    },
+    {
+      "route": "ffmpeg-new",
+      "concurrency": 8,
+      "itemsPerSecond": 18.2,
+      "runs": [
+        18.2,
+        17.4,
+        18.4
+      ],
+      "minutesFor80k": 73.2,
+      "failures": 0,
+      "cpuBusyPercentBefore": 14.3
+    },
+    {
+      "route": "ffmpeg-new",
+      "concurrency": 16,
+      "itemsPerSecond": 19.1,
+      "runs": [
+        19.2,
+        19.1,
+        19.1
+      ],
+      "minutesFor80k": 69.7,
+      "failures": 0,
+      "cpuBusyPercentBefore": 11.7
+    }
+  ],
+  "peakRssMb": 3748.8
+}
