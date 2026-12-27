@@ -559,14 +559,13 @@ test('a copy in a source that is being removed does not show what the others exc
   project.updateSource(await project.addSource(apple), { kind: 'icloud' })
   await scan(1)
   const plain = await project.addSource(folder('plain', { 'z.jpg': 'a' }))
-  // The first batch to be removed has only these.
+  await scan(plain)
+  // The first batch to be removed has only these. One transaction: on Windows, a thousand can take minutes.
   const addFile = project.db.prepare(`
     INSERT INTO files (source_id, path, role, size, modified_at, folder_version) VALUES (?, ?, 'other', 1, 0, 1)`)
-  for (let number = 0; number < 1000; number++) {
-    writeFileSync(join(root, 'plain', `${number}.txt`), '')
-    addFile.run(plain, `${number}.txt`)
-  }
-  await scan(plain)
+  project.db.transaction(() => {
+    for (let number = 0; number < 1000; number++) addFile.run(plain, `${number}.txt`)
+  })()
   const shown = seen('a.JPG')
   expect(names()).toEqual(['a.JPG', 'b.JPG'])
   expect(hiddenItems()).toBe(0)
