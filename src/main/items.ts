@@ -19,6 +19,7 @@ export function refreshItems(db: Database.Database, ids: Iterable<number>): void
       (SELECT min(taken_at) FROM current_files WHERE item_id = items.id),
       (SELECT min(taken_at) FROM current_files WHERE item_id IN (SELECT value FROM json_each(?))),
       exif_captured_at,
+      container_captured_at,
       (SELECT min(modified_at) FROM current_files WHERE item_id = items.id),
       captured_at
     ) AS best FROM items WHERE id = ?`)

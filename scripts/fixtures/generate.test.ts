@@ -325,14 +325,22 @@ describe('plain folder quirks', () => {
     expectPair('folder', '.MOV', '.HEIC')
   })
 
-  test('files are dated by EXIF, or by file time without it', () => {
-    const dated = { exif: 0, fileTime: 0 }
+  test('files are dated by EXIF, by the date in a video, or by file time without either', async () => {
+    const dated = { exif: 0, video: 0, fileTime: 0 }
     for (const { item, location } of files('folder')) {
       const exif = exifDate(location)
-      dated[exif ? 'exif' : 'fileTime'] += 1
-      expect(exif ?? statSync(locate(location)).mtime.toISOString()).toBe(item.capturedAt)
+      const inVideo = item.type === 'video' ? await videoDate(location) : undefined
+      dated[exif ? 'exif' : inVideo ? 'video' : 'fileTime'] += 1
+      expect(exif ?? inVideo ?? statSync(locate(location)).mtime.toISOString(), location.path).toBe(item.capturedAt)
     }
-    expect(dated).toEqual({ exif: 2, fileTime: 3 })
+    expect(dated).toEqual({ exif: 2, video: 3, fileTime: 2 })
+  })
+
+  test('an MP4 and a MOV have a date that differs from their file time', () => {
+    for (const path of ['2023/Camera/clip.mp4', '2023/Phone/trimmed.mov']) {
+      const { item, location } = find('folder', path)
+      expect(statSync(locate(location)).mtime.toISOString(), path).not.toBe(item.capturedAt)
+    }
   })
 })
 
@@ -416,6 +424,15 @@ interface TakeoutJson {
 
 function readJson(path: string): TakeoutJson {
   return JSON.parse(readFileSync(path, 'utf8')) as TakeoutJson
+}
+
+/** What ffmpeg finds in a video: Apple's date if there is one, else the one that all have. */
+async function videoDate(location: ExpectedLocation): Promise<string> {
+  // It fails, for lack of an output, after describing the input.
+  const failed = await run(ffmpegPath!, ['-hide_banner', '-i', locate(location)]).catch((error: unknown) => error)
+  const { stderr } = failed as { stderr: string }
+  const [date] = /(?<=quicktime\.creationdate *: )\S+/.exec(stderr) ?? /(?<=creation_time *: )\S+/.exec(stderr) ?? []
+  return new Date(date!).toISOString()
 }
 
 /** The fixtures' EXIF has one date, DateTimeOriginal, in UTC. */

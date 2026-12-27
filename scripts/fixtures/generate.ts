@@ -208,6 +208,13 @@ async function writeFolder(source: Source, lighthouse: Media): Promise<void> {
     partOf: live,
   })
 
+  // Only the videos themselves have their date. The second one was edited later, on a phone that was two hours ahead.
+  const clipAt = new Date('2023-04-20T16:05:10Z')
+  await source.media('2023/Camera/clip.mp4', await video('clip', 'mp4', clipAt), { takenAt: clipAt })
+  const editedAt = new Date('2023-06-30T12:00:00Z')
+  const trimmed = await video('trimmed', 'mov', editedAt, '2023-04-21T09:30:15+0200')
+  await source.media('2023/Phone/trimmed.mov', trimmed, { takenAt: new Date('2023-04-21T07:30:15Z') })
+
   // Nothing but the file time dates these.
   const pngAt = new Date('2023-05-01T10:00:00Z')
   await source.media('2023/screenshot.png', await png('screenshot'), { takenAt: pngAt, modifiedAt: pngAt })
