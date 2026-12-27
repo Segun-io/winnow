@@ -22,6 +22,38 @@ const MIGRATIONS = [
     label TEXT NOT NULL,
     media_files INTEGER NOT NULL
   ) STRICT`,
+  // Times are in milliseconds since 1970, UTC.
+  `-- When its last scan finished. NULL if that hasn't happened yet or a new scan has begun: the scan has to go on.
+  ALTER TABLE sources ADD COLUMN scanned_at INTEGER;
+
+  -- One per unique content. While a scan is unfinished some may have no file: theirs changed, moved or went away.
+  -- AUTOINCREMENT: what still refers to a deleted item must not find another one under its id.
+  CREATE TABLE items (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    hash TEXT NOT NULL UNIQUE, -- SHA-1, in hexadecimal
+    type TEXT NOT NULL CHECK (type IN ('photo', 'video')),
+    width INTEGER, -- As shown, so after rotation. NULL if it couldn't be read.
+    height INTEGER,
+    exif_captured_at INTEGER,
+    captured_at INTEGER NOT NULL, -- The best known. See refreshItems() in items.ts.
+    group_id INTEGER REFERENCES items -- The main item of those decided together, itself included. NULL if alone.
+  ) STRICT;
+  CREATE INDEX items_by_group ON items (group_id);
+
+  -- Every file in a source. Media with neither an item nor an error hasn't been read yet.
+  CREATE TABLE files (
+    id INTEGER PRIMARY KEY,
+    source_id INTEGER NOT NULL REFERENCES sources ON DELETE CASCADE,
+    path TEXT NOT NULL, -- Relative to the source, with forward slashes.
+    role TEXT NOT NULL CHECK (role IN ('media', 'metadata', 'other')),
+    size INTEGER NOT NULL,
+    modified_at INTEGER NOT NULL,
+    item_id INTEGER REFERENCES items,
+    error TEXT, -- Why it couldn't be read, in the last scan.
+    UNIQUE (source_id, path)
+  ) STRICT;
+  CREATE INDEX files_by_item ON files (item_id);
+  CREATE INDEX unreadable_files ON files (source_id) WHERE error IS NOT NULL`,
 ]
 
 export function createDatabase(file: string): Database.Database {

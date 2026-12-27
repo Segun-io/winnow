@@ -44,7 +44,7 @@ const sources = async () => (await project.info()).sources
 
 test('a new project has a database and a thumbnail folder, and needs an empty folder', async () => {
   expect(readdirSync(project.path).sort()).toEqual(['thumbs', 'winnow.db'])
-  expect(await project.info()).toEqual({ path: project.path, name: 'project', sources: [] })
+  expect(await project.info()).toEqual({ path: project.path, name: 'project', sources: [], items: 0 })
 
   await expect(Project.create(project.path)).rejects.toThrow('already is a project')
   const used = folder('used', 'photo.jpg')
@@ -58,7 +58,16 @@ test('sources and their changes are there when the project is opened again', asy
   await project.addSource(phone)
   await project.addSource(folder('b/Takeout'))
   const [first, second] = await sources()
-  expect(first).toEqual({ id: 1, kind: 'folder', path: phone, label: 'Takeout', mediaFiles: 2, missing: false })
+  expect(first).toEqual({
+    id: 1,
+    kind: 'folder',
+    path: phone,
+    label: 'Takeout',
+    mediaFiles: 2,
+    missing: false,
+    scan: { state: 'waiting' },
+    unreadable: [],
+  })
   expect(second).toMatchObject({ label: 'Takeout 2', mediaFiles: 0 })
 
   project.updateSource(1, { kind: 'google-takeout' })
@@ -76,6 +85,13 @@ test('sources and their changes are there when the project is opened again', asy
   expect(() => project.updateSource(2, { label: 'Gone' })).toThrow('no longer in the project')
 })
 
+test('can be closed while it is being looked at', async () => {
+  await project.addSource(folder('export', 'a.jpg'))
+  const info = project.info()
+  project.close()
+  expect((await info).sources).toMatchObject([{ label: 'export', missing: false }])
+})
+
 test('a source whose folder moved is missing until it is re-pointed, and keeps its kind and label', async () => {
   const before = folder('before', 'a.jpg')
   await project.addSource(before)
@@ -85,7 +101,7 @@ test('a source whose folder moved is missing until it is re-pointed, and keeps i
 
   const after = folder('after', 'b.jpg')
   await project.repointSource(1, after)
-  expect(await sources()).toEqual([
+  expect(await sources()).toMatchObject([
     { id: 1, kind: 'icloud', path: after, label: 'Mine', mediaFiles: 2, missing: false },
   ])
 })

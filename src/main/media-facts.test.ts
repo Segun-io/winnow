@@ -1,0 +1,79 @@
+import { mkdtempSync, rmSync, writeFileSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import sharp from 'sharp'
+import { afterAll, beforeAll, expect, test } from 'vitest'
+import { video } from '../../scripts/fixtures/media.ts'
+import { parseExifDate, parseVideoSize, readMediaFacts } from './media-facts'
+
+let dir: string
+
+beforeAll(() => {
+  dir = mkdtempSync(join(tmpdir(), 'winnow-facts-'))
+})
+
+afterAll(() => {
+  rmSync(dir, { recursive: true, force: true, maxRetries: 5 })
+})
+
+function file(name: string, content: string | Buffer): string {
+  writeFileSync(join(dir, name), content)
+  return join(dir, name)
+}
+
+const NOTHING = { width: null, height: null, exifCapturedAt: null }
+
+test('gives the size a rotated photo is shown in, and its date', async () => {
+  const image = sharp({ create: { width: 30, height: 20, channels: 3, background: 'red' } }).jpeg()
+  const exif = { IFD2: { DateTimeDigitized: '2021:02:03 04:05:06', OffsetTimeDigitized: '-05:00' } }
+  const bytes = await image.withMetadata({ orientation: 6 }).withExifMerge(exif).toBuffer()
+  expect(await readMediaFacts(file('portrait.jpg', bytes))).toEqual({
+    width: 20,
+    height: 30,
+    exifCapturedAt: Date.parse('2021-02-03T09:05:06Z'),
+  })
+})
+
+test('knows nothing about damaged files, RAW sizes and videos without a picture', async () => {
+  for (const name of ['damaged.jpg', 'damaged.heic', 'damaged.mp4', 'damaged.mov']) {
+    expect(await readMediaFacts(file(name, 'not media, whatever its name says')), name).toEqual(NOTHING)
+  }
+  // Many RAW files are TIFF inside, with the thumbnail first.
+  const thumbnail = await sharp({ create: { width: 30, height: 20, channels: 3, background: 'red' } }).tiff().toBuffer()
+  expect(await readMediaFacts(file('photo.dng', thumbnail))).toEqual(NOTHING)
+})
+
+test('fails for files that are not there', async () => {
+  for (const name of ['gone.jpg', 'gone.mp4']) {
+    await expect(readMediaFacts(join(dir, name)), name).rejects.toThrow('ENOENT')
+  }
+})
+
+test('reads the size of a video', async () => {
+  const { bytes, width, height } = await video('facts', 'mov', new Date('2020-01-01T00:00:00Z'))
+  expect(await readMediaFacts(file('clip.MOV', bytes))).toEqual({ width, height, exifCapturedAt: null })
+})
+
+test('reads EXIF dates with and without an offset, and not the ones a camera without a clock writes', () => {
+  expect(parseExifDate('2023:04:09 07:20:30', '+02:00')).toBe(Date.parse('2023-04-09T05:20:30Z'))
+  expect(parseExifDate('2023:04:09 07:20:30', undefined)).toBe(new Date(2023, 3, 9, 7, 20, 30).getTime())
+  expect(parseExifDate('2023:04:09 07:20:30', '   :  ')).toBe(new Date(2023, 3, 9, 7, 20, 30).getTime())
+  for (const date of ['0000:00:00 00:00:00', '    :  :     :  :  ', '', undefined, 5]) {
+    expect(parseExifDate(date, '+00:00')).toBeNull()
+  }
+})
+
+test('reads what ffmpeg says about a rotated video with cover art', () => {
+  // The layout of a phone's file, shortened.
+  const description = `Input #0, mov,mp4,m4a,3gp,3g2,mj2, from 'clip.mov':
+  Duration: 00:00:02.50, start: 0.000000, bitrate: 9000 kb/s
+  Stream #0:0[0x0]: Video: mjpeg (Baseline), yuvj420p(pc), 160x120, 90k tbr, 90k tbn (attached pic)
+  Stream #0:1[0x1](und): Audio: aac (LC) (mp4a / 0x6134706D), 48000 Hz, stereo, fltp, 96 kb/s (default)
+  Stream #0:2[0x2](und): Video: hevc (Main) (hvc1 / 0x31637668), yuv420p(tv, bt709), 1920x1080, 8900 kb/s, 30 fps (default)
+      Side data:
+        displaymatrix: rotation of -90.00 degrees
+At least one output file must be specified`
+  expect(parseVideoSize(description)).toEqual({ width: 1080, height: 1920 })
+  expect(parseVideoSize(description.replace('-90.00', '180.00'))).toEqual({ width: 1920, height: 1080 })
+  expect(parseVideoSize('clip.mov: Invalid data found when processing input')).toEqual({ width: null, height: null })
+})

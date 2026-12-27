@@ -1,0 +1,364 @@
+import { stat } from 'node:fs/promises'
+import { availableParallelism } from 'node:os'
+import { join, relative, sep } from 'node:path'
+import { setImmediate as nextTurn } from 'node:timers/promises'
+import type Database from 'better-sqlite3'
+import type { Scan, UnreadableFile } from '../shared/api'
+import { hashFile } from './hash-file'
+import { deleteUnusedItems, refreshItems } from './items'
+import { type MediaFacts, readMediaFacts } from './media-facts'
+import { fileRole, mediaType } from './media-types'
+import { walkFolder } from './source-folder'
+
+export interface ScanOptions {
+  /** Tests replace it to count and interrupt. */
+  hashFile?: typeof hashFile
+  packagedResourcesPath?: string
+}
+
+/** More would mostly wait for the disk. One processor core is left to the rest of the app. */
+const FILES_AT_ONCE = Math.max(1, Math.min(4, availableParallelism() - 1))
+/** The database is written on the main thread, so not too many rows at once. */
+const ROWS_AT_ONCE = 1000
+/** What a crash can lose of the files read. */
+const SAVE_EVERY_MS = 500
+/** Before it, the time left is a wild guess. */
+const ESTIMATE_AFTER_MS = 2000
+/** Opening a file and reading what is in it takes about as long as reading this much more of it. */
+const BYTES_PER_FILE = 500_000
+
+/**
+ * Scans the sources of an open project in the background, one after the other because they may be on one disk.
+ *
+ * `sources.scanned_at` is NULL from the moment a scan is asked for until it finishes. What was read before a scan
+ * stopped is in the database, so scanning again skips it.
+ */
+export class Scanner {
+  readonly #db: Database.Database
+  readonly #options: ScanOptions
+  readonly #waiting: number[] = []
+  #running: SourceScan | null = null
+  readonly #failures = new Map<number, string>()
+
+  constructor(db: Database.Database, options: ScanOptions = {}) {
+    this.#db = db
+    this.#options = options
+  }
+
+  /** The sources whose last scan didn't finish, or that never had one. */
+  unfinished(): number[] {
+    return this.#db.prepare('SELECT id FROM sources WHERE scanned_at IS NULL ORDER BY id').pluck().all() as number[]
+  }
+
+  status(id: number): { scan: Scan; unreadable: UnreadableFile[] } {
+    const unreadable = this.#db
+      .prepare('SELECT path, error FROM files WHERE source_id = ? AND error IS NOT NULL ORDER BY path')
+      .all(id) as UnreadableFile[]
+    return { scan: this.#scan(id), unreadable }
+  }
+
+  #scan(id: number): Scan {
+    if (this.#isRunning(id)) return this.#running!.progress()
+    const error = this.#failures.get(id)
+    if (error !== undefined) return { state: 'failed', error }
+    const at = this.#db.prepare('SELECT scanned_at FROM sources WHERE id = ?').pluck().get(id) as number | null
+    return at === null ? { state: 'waiting' } : { state: 'finished', at }
+  }
+
+  /** Does nothing if the source is being scanned or waiting for it. */
+  scan(id: number): void {
+    if (this.#isRunning(id) || this.#waiting.includes(id)) return
+    this.#db.prepare('UPDATE sources SET scanned_at = NULL WHERE id = ?').run(id)
+    this.#failures.delete(id)
+    this.#waiting.push(id)
+    void this.#work()
+  }
+
+  /** To be called before the source is removed or its path changes. */
+  cancel(id: number): void {
+    if (this.#waiting.includes(id)) this.#waiting.splice(this.#waiting.indexOf(id), 1)
+    this.#failures.delete(id)
+    if (this.#isRunning(id)) this.#running!.stop()
+  }
+
+  /** Saves what was read. The database isn't used after this, so it can be closed. */
+  stop(): void {
+    this.#waiting.length = 0
+    this.#running?.stop()
+  }
+
+  #isRunning(id: number): boolean {
+    return this.#running?.sourceId === id && !this.#running.stopped
+  }
+
+  async #work(): Promise<void> {
+    if (this.#running) return
+    for (let id = this.#waiting.shift(); id !== undefined; id = this.#waiting.shift()) {
+      const scan = new SourceScan(this.#db, id, this.#options)
+      this.#running = scan
+      try {
+        await scan.run()
+      } catch (error) {
+        if (!scan.stopped) this.#failures.set(id, error instanceof Error ? error.message : String(error))
+      }
+      this.#running = null
+    }
+  }
+}
+
+interface ListedFile {
+  path: string
+  size: number
+  modifiedAt: number
+}
+
+interface PendingFile extends ListedFile {
+  id: number
+}
+
+interface ReadFile {
+  file: PendingFile
+  /** `facts` is null if the item was known already. */
+  result: { hash: string; facts: MediaFacts | null } | { error: string }
+}
+
+/** One run over one source: lists its files, then reads the media that has no item yet. */
+class SourceScan {
+  readonly sourceId: number
+  /** Whether `stop` was called. A scan that fails isn't stopped. */
+  stopped = false
+  readonly #db: Database.Database
+  readonly #options: ScanOptions
+  readonly #root: string
+  /** Aborts when the scan is stopped, and when it fails. */
+  readonly #controller = new AbortController()
+  readonly #unsaved: ReadFile[] = []
+  #savedAt = 0
+  #reading: { startedAt: number; doneFiles: number; totalFiles: number; doneWork: number; totalWork: number } | null =
+    null
+
+  constructor(db: Database.Database, sourceId: number, options: ScanOptions) {
+    this.#db = db
+    this.sourceId = sourceId
+    this.#options = options
+    this.#root = db.prepare('SELECT path FROM sources WHERE id = ?').pluck().get(sourceId) as string
+  }
+
+  progress(): Scan {
+    if (!this.#reading) return { state: 'listing' }
+    const { startedAt, doneFiles, totalFiles, doneWork, totalWork } = this.#reading
+    const elapsed = performance.now() - startedAt
+    const canEstimate = elapsed > ESTIMATE_AFTER_MS && doneWork > 0
+    const secondsLeft = canEstimate ? Math.ceil(((totalWork - doneWork) / doneWork) * (elapsed / 1000)) : null
+    return { state: 'reading', doneFiles, totalFiles, secondsLeft }
+  }
+
+  stop(): void {
+    if (this.stopped) return
+    this.stopped = true
+    this.#save()
+    this.#controller.abort()
+  }
+
+  async run(): Promise<void> {
+    try {
+      await this.#list()
+      await this.#read()
+    } catch (error) {
+      if (!this.stopped) {
+        this.#save()
+        // For the files that are still being read.
+        this.#controller.abort()
+      }
+      throw error
+    }
+    this.#db.transaction(() => {
+      this.#db.prepare('UPDATE sources SET scanned_at = ? WHERE id = ?').run(Date.now(), this.sourceId)
+      deleteUnusedItems(this.#db)
+    })()
+  }
+
+  /** Brings the `files` table in line with the folder. Media that is new or changed is left without an item. */
+  async #list(): Promise<void> {
+    if (!(await isDirectory(this.#root))) throw new Error(`${this.#root} is not there.`)
+    const found = new Set<string>()
+    let mediaFiles = 0
+    let batch: ListedFile[] = []
+    for await (const { path: folder, fileNames } of walkFolder(this.#root)) {
+      const listed = await Promise.all(fileNames.map((name) => this.#stat(join(folder, name))))
+      this.#controller.signal.throwIfAborted()
+      for (const file of listed) {
+        if (!file) continue
+        found.add(file.path)
+        if (mediaType(file.path)) mediaFiles += 1
+        batch.push(file)
+        if (batch.length < ROWS_AT_ONCE) continue
+        this.#saveListed(batch)
+        batch = []
+        await this.#letOthersRun()
+      }
+    }
+    this.#controller.signal.throwIfAborted()
+    this.#saveListed(batch)
+    this.#db.prepare('UPDATE sources SET media_files = ? WHERE id = ?').run(mediaFiles, this.sourceId)
+
+    // Only now is it certain that the others are gone.
+    const known = this.#db.prepare('SELECT id, path, item_id AS itemId FROM files WHERE source_id = ?')
+    const gone = (known.all(this.sourceId) as FileRow[]).filter(({ path }) => !found.has(path))
+    for (let start = 0; start < gone.length; start += ROWS_AT_ONCE) {
+      this.#deleteFiles(gone.slice(start, start + ROWS_AT_ONCE))
+      await this.#letOthersRun()
+    }
+  }
+
+  /** Null if the file was deleted since its folder was listed. */
+  async #stat(file: string): Promise<ListedFile | null> {
+    try {
+      const { size, mtimeMs } = await stat(file)
+      return { path: relative(this.#root, file).replaceAll(sep, '/'), size, modifiedAt: Math.floor(mtimeMs) }
+    } catch (error) {
+      if ((error as NodeJS.ErrnoException).code === 'ENOENT') return null
+      throw error
+    }
+  }
+
+  #saveListed(files: ListedFile[]): void {
+    const find = this.#db.prepare(`
+      SELECT id, size, modified_at AS modifiedAt, role, item_id AS itemId FROM files WHERE source_id = ? AND path = ?`)
+    const add = this.#db.prepare('INSERT INTO files (source_id, path, role, size, modified_at) VALUES (?, ?, ?, ?, ?)')
+    const change = this.#db.prepare(`
+      UPDATE files SET role = ?, size = ?, modified_at = ?, item_id = NULL, error = NULL WHERE id = ?`)
+    this.#db.transaction(() => {
+      const items = new Set<number>()
+      for (const { path, size, modifiedAt } of files) {
+        const role = fileRole(path.slice(path.lastIndexOf('/') + 1))
+        const known = find.get(this.sourceId, path) as (FileRow & ListedFile & { role: string }) | undefined
+        if (!known) add.run(this.sourceId, path, role, size, modifiedAt)
+        else if (known.size !== size || known.modifiedAt !== modifiedAt || known.role !== role) {
+          change.run(role, size, modifiedAt, known.id)
+          if (known.itemId !== null) items.add(known.itemId)
+        }
+      }
+      refreshItems(this.#db, items)
+    })()
+  }
+
+  #deleteFiles(files: FileRow[]): void {
+    const remove = this.#db.prepare('DELETE FROM files WHERE id = ?')
+    this.#db.transaction(() => {
+      for (const { id } of files) remove.run(id)
+      refreshItems(this.#db, new Set(files.map(({ itemId }) => itemId).filter((id) => id !== null)))
+    })()
+  }
+
+  /** Reads the media that has no item, which includes what couldn't be read last time. */
+  async #read(): Promise<void> {
+    const pending = this.#db
+      .prepare(`
+        SELECT id, path, size, modified_at AS modifiedAt FROM files
+        WHERE source_id = ? AND role = 'media' AND item_id IS NULL ORDER BY path`)
+      .all(this.sourceId) as PendingFile[]
+    const totalFiles = this.#db
+      .prepare("SELECT count(*) FROM files WHERE source_id = ? AND role = 'media'")
+      .pluck()
+      .get(this.sourceId) as number
+    this.#savedAt = performance.now()
+    this.#reading = {
+      startedAt: performance.now(),
+      doneFiles: totalFiles - pending.length,
+      totalFiles,
+      doneWork: 0,
+      totalWork: pending.reduce((sum, file) => sum + work(file), 0),
+    }
+    const queue = pending.values()
+    const readFromQueue = async () => {
+      for (const file of queue) {
+        const reading = this.#reading!
+        let bytesRead = 0
+        const onRead = (bytes: number) => {
+          bytesRead += bytes
+          reading.doneWork += bytes
+        }
+        this.#unsaved.push({ file, result: await this.#readFile(file, onRead) })
+        reading.doneFiles += 1
+        reading.doneWork += work(file) - bytesRead
+        if (performance.now() - this.#savedAt > SAVE_EVERY_MS) this.#save()
+      }
+    }
+    await Promise.all(Array.from({ length: FILES_AT_ONCE }, readFromQueue))
+    this.#save()
+  }
+
+  async #readFile({ path, size }: PendingFile, onRead: (bytes: number) => void): Promise<ReadFile['result']> {
+    const { signal } = this.#controller
+    // All empty files have the same content, and as one item they would tie together photos that have nothing in common.
+    if (size === 0) return { error: 'The file is empty.' }
+    const file = join(this.#root, path)
+    try {
+      const hash = await (this.#options.hashFile ?? hashFile)(file, signal, onRead)
+      signal.throwIfAborted()
+      const isKnown = this.#db.prepare('SELECT 1 FROM items WHERE hash = ?').get(hash) !== undefined
+      const facts = isKnown ? null : await readMediaFacts(file, this.#options.packagedResourcesPath)
+      signal.throwIfAborted()
+      return { hash, facts }
+    } catch (error) {
+      signal.throwIfAborted()
+      // Not the file's fault if its drive was disconnected.
+      const isThere = await isDirectory(this.#root)
+      signal.throwIfAborted()
+      if (!isThere) throw new Error(`${this.#root} is no longer there.`, { cause: error })
+      return { error: error instanceof Error ? error.message : String(error) }
+    }
+  }
+
+  /** Writes what was read since the last time. */
+  #save(): void {
+    this.#savedAt = performance.now()
+    const results = this.#unsaved.splice(0)
+    if (results.length === 0) return
+    const findItem = this.#db.prepare('SELECT id FROM items WHERE hash = ?').pluck()
+    const addItem = this.#db.prepare(`
+      INSERT INTO items (hash, type, width, height, exif_captured_at, captured_at) VALUES (?, ?, ?, ?, ?, ?)`)
+    const setItem = this.#db.prepare('UPDATE files SET item_id = ?, error = NULL WHERE id = ?')
+    const setError = this.#db.prepare('UPDATE files SET error = ? WHERE id = ?')
+    this.#db.transaction(() => {
+      const items = new Set<number>()
+      for (const { file, result } of results) {
+        if ('error' in result) {
+          setError.run(result.error, file.id)
+          continue
+        }
+        const { hash, facts } = result
+        let id = findItem.get(hash) as number | undefined
+        if (id === undefined) {
+          const { width = null, height = null, exifCapturedAt = null } = facts ?? {}
+          const values = [mediaType(file.path), width, height, exifCapturedAt, exifCapturedAt ?? file.modifiedAt]
+          id = Number(addItem.run(hash, ...values).lastInsertRowid)
+        }
+        setItem.run(id, file.id)
+        items.add(id)
+      }
+      refreshItems(this.#db, items)
+    })()
+  }
+
+  /** Requests from the window, mostly. Rejects if the scan was stopped meanwhile. */
+  async #letOthersRun(): Promise<void> {
+    await nextTurn()
+    this.#controller.signal.throwIfAborted()
+  }
+}
+
+interface FileRow {
+  id: number
+  path: string
+  itemId: number | null
+}
+
+function work(file: ListedFile): number {
+  return file.size + BYTES_PER_FILE
+}
+
+async function isDirectory(path: string): Promise<boolean> {
+  return (await stat(path).catch(() => null))?.isDirectory() ?? false
+}

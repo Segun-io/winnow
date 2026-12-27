@@ -172,7 +172,7 @@ footer .quiet {
   flex-basis: 100%;
 }
 
-.sources li {
+.sources > li {
   display: grid;
   grid-template-columns: minmax(0, 1fr) auto 9rem auto;
   align-items: center;
@@ -190,18 +190,52 @@ footer .quiet {
 }
 
 .sources .path,
+.scan,
+.unreadable,
 .missing {
   grid-column: 1 / -1;
 }
 
+.scan,
 .missing {
   display: flex;
   align-items: center;
   gap: 0.75rem;
 }
 
+.scan button,
 .missing button {
   margin-left: auto;
+}
+
+.scan,
+.unreadable {
+  font-size: 0.85rem;
+  font-variant-numeric: tabular-nums;
+}
+
+.scan progress {
+  flex: 0 1 12rem;
+  accent-color: var(--accent);
+}
+
+.failure,
+.unreadable summary {
+  color: var(--bad);
+}
+
+.failure,
+.unreadable li {
+  overflow-wrap: anywhere;
+}
+
+.unreadable li {
+  border: 0;
+}
+
+.total {
+  padding-top: 0.75rem;
+  border-top: 1px solid var(--line);
 }
 
 dialog {

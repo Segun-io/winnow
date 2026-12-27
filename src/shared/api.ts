@@ -12,10 +12,30 @@ export interface Source {
   /** Absolute path of the export folder. */
   path: string
   label: string
-  /** As of when the source was added or last re-pointed. */
+  /** As of when its folder was last listed. */
   mediaFiles: number
+  scan: Scan
+  /** Media files that the last scan couldn't read. The next one tries again. */
+  unreadable: UnreadableFile[]
   /** Its folder isn't there right now: renamed, moved, or on a drive that isn't connected. */
   missing: boolean
+}
+
+/** Where a source's scan stands. Unless it finished, the scan goes on when the project is opened again. */
+export type Scan =
+  /** For the scan of another source to end. */
+  | { state: 'waiting' }
+  | { state: 'listing' }
+  /** Files read in earlier runs count as done. `secondsLeft` is null until there is something to go by. */
+  | { state: 'reading'; doneFiles: number; totalFiles: number; secondsLeft: number | null }
+  /** `at` is in milliseconds since 1970. */
+  | { state: 'finished'; at: number }
+  | { state: 'failed'; error: string }
+
+export interface UnreadableFile {
+  /** Relative to the source, with forward slashes. */
+  path: string
+  error: string
 }
 
 export interface ProjectInfo {
@@ -24,6 +44,8 @@ export interface ProjectInfo {
   name: string
   /** In the order they were added. */
   sources: Source[]
+  /** How many different photos and videos were found so far. The same content in several places counts once. */
+  items: number
 }
 
 export interface RecentProject {
@@ -50,11 +72,13 @@ export interface WinnowApi {
   openProject(path?: string): Promise<void>
   closeProject(): Promise<void>
 
-  /** Asks for an export folder, and adds it with the kind it looks like. */
+  /** Asks for an export folder, adds it with the kind it looks like, and starts scanning it in the background. */
   addSource(): Promise<void>
   updateSource(id: number, changes: { kind?: SourceKind; label?: string }): Promise<void>
-  /** Asks where the source's folder is now. */
+  /** Asks where the source's folder is now, and scans it for differences. */
   repointSource(id: number): Promise<void>
+  /** Starts looking for added, changed and removed files in the background. */
+  rescanSource(id: number): Promise<void>
   /** Deletes what Winnow recorded about the source, and nothing else on disk. */
   removeSource(id: number): Promise<void>
 }
@@ -70,5 +94,6 @@ export const API_CHANNELS: Record<keyof WinnowApi, string> = {
   addSource: 'source:add',
   updateSource: 'source:update',
   repointSource: 'source:repoint',
+  rescanSource: 'source:rescan',
   removeSource: 'source:remove',
 }

@@ -11,11 +11,24 @@ const TYPES = new Map<string, MediaType>([
   ...VIDEO.split(' ').map((extension) => [`.${extension}`, 'video'] as const),
 ])
 
+const RAW_EXTENSIONS = new Set(RAW.split(' ').map((extension) => `.${extension}`))
+const METADATA = new Set(['.json', '.csv', '.xmp', '.aae'])
+
 export type MediaType = 'photo' | 'video'
+export type FileRole = 'media' | 'metadata' | 'other'
 
 /** Goes by the file's extension only. Null if it isn't media. */
 export function mediaType(fileName: string): MediaType | null {
   // macOS keeps a file's extra attributes in `._<name>` on drives that can't store them.
   if (fileName.startsWith('._')) return null
   return TYPES.get(extname(fileName).toLowerCase()) ?? null
+}
+
+export function isRaw(fileName: string): boolean {
+  return RAW_EXTENSIONS.has(extname(fileName).toLowerCase())
+}
+
+export function fileRole(fileName: string): FileRole {
+  if (mediaType(fileName)) return 'media'
+  return !fileName.startsWith('._') && METADATA.has(extname(fileName).toLowerCase()) ? 'metadata' : 'other'
 }

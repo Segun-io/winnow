@@ -4,8 +4,8 @@ Cull a photo library before it goes into [Immich](https://immich.app). Point Win
 iCloud or plain-folder exports, review everything in a folder view or a swipe view, and export curated copies
 of each source, ready for [immich-go](https://github.com/simulot/immich-go).
 
-Status: you can create projects and add sources to them. Scanning, reviewing and exporting are still to come. See the
-spec in [docs/specs/winnow.md](docs/specs/winnow.md).
+Status: you can create projects and add sources to them, and they are scanned in the background. Reviewing and
+exporting are still to come. See the spec in [docs/specs/winnow.md](docs/specs/winnow.md).
 
 ## Development
 

@@ -1,11 +1,15 @@
 import { useRef, useState } from 'react'
-import type { ProjectInfo, Source, SourceKind } from '../../shared/api'
+import type { ProjectInfo, Scan, Source, SourceKind, UnreadableFile } from '../../shared/api'
 import type { Run } from './App'
 
 const KINDS: Record<SourceKind, string> = {
   'google-takeout': 'Google Takeout',
   icloud: 'iCloud export',
   folder: 'Plain folder',
+}
+
+export function isScanning({ scan }: Source): boolean {
+  return scan.state !== 'finished' && scan.state !== 'failed'
 }
 
 export function SourcesScreen({ project, run }: { project: ProjectInfo; run: Run }) {
@@ -57,6 +61,13 @@ export function SourcesScreen({ project, run }: { project: ProjectInfo; run: Run
             ))}
           </ul>
         )}
+        {project.sources.length > 0 && (
+          <p className="total">
+            <strong>{project.items.toLocaleString()}</strong> different {project.items === 1 ? 'item' : 'items'}
+            {project.sources.some(isScanning) && ' so far'}
+            <span className="hint"> (the same photo or video in several places counts once)</span>
+          </p>
+        )}
       </section>
     </>
   )
@@ -71,7 +82,7 @@ interface RowProps {
 
 function SourceRow({ source, run, listing, onRepoint }: RowProps) {
   const confirmation = useRef<HTMLDialogElement>(null)
-  const { id, kind, label, mediaFiles, missing, path } = source
+  const { id, kind, label, mediaFiles, missing, path, scan, unreadable } = source
   const update = (changes: { kind?: SourceKind; label?: string }) =>
     void run(() => window.winnow.updateSource(id, changes))
 
@@ -92,6 +103,19 @@ function SourceRow({ source, run, listing, onRepoint }: RowProps) {
         Remove
       </button>
       <span className="path">{path}</span>
+      {!(missing && scan.state === 'failed') && (
+        <div className="scan">
+          <ScanStatus scan={scan} />
+          <button
+            className="quiet"
+            disabled={listing || missing || isScanning(source)}
+            onClick={() => void run(() => window.winnow.rescanSource(id))}
+          >
+            Rescan
+          </button>
+        </div>
+      )}
+      {unreadable.length > 0 && <UnreadableFiles files={unreadable} />}
       {missing && (
         <div className="missing">
           <span className="badge">Missing</span>
@@ -115,6 +139,59 @@ function SourceRow({ source, run, listing, onRepoint }: RowProps) {
         </form>
       </dialog>
     </li>
+  )
+}
+
+function ScanStatus({ scan }: { scan: Scan }) {
+  switch (scan.state) {
+    case 'waiting':
+      return <span>Waiting to be scanned</span>
+    case 'listing':
+      return <span>Looking for files…</span>
+    case 'reading': {
+      const { doneFiles, totalFiles, secondsLeft } = scan
+      return (
+        <>
+          <progress aria-label="Scan progress" value={doneFiles} max={totalFiles} />
+          <span>
+            {doneFiles.toLocaleString()} of {totalFiles.toLocaleString()} scanned
+            {secondsLeft !== null && `, ${timeLeft(secondsLeft)} left`}
+          </span>
+        </>
+      )
+    }
+    case 'finished':
+      return (
+        <span>Scanned {new Date(scan.at).toLocaleString(undefined, { dateStyle: 'medium', timeStyle: 'short' })}</span>
+      )
+    case 'failed':
+      return <span className="failure">The scan stopped: {scan.error}</span>
+  }
+}
+
+function timeLeft(seconds: number): string {
+  const minutes = Math.round(seconds / 60)
+  if (minutes < 1) return 'less than a minute'
+  if (minutes < 60) return `about ${minutes} min`
+  return `about ${Math.floor(minutes / 60)} h ${minutes % 60} min`
+}
+
+function UnreadableFiles({ files }: { files: UnreadableFile[] }) {
+  const shown = files.slice(0, 100)
+  return (
+    <details className="unreadable">
+      <summary>
+        {files.length.toLocaleString()} {files.length === 1 ? 'file' : 'files'} could not be read
+      </summary>
+      <ul>
+        {shown.map(({ path, error }) => (
+          <li key={path}>
+            {path}: {error}
+          </li>
+        ))}
+        {files.length > shown.length && <li>And {(files.length - shown.length).toLocaleString()} more.</li>}
+      </ul>
+    </details>
   )
 }
 

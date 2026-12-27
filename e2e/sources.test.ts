@@ -1,4 +1,4 @@
-import { mkdirSync, renameSync, writeFileSync } from 'node:fs'
+import { mkdirSync, renameSync, truncateSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { DatabaseSync } from 'node:sqlite'
 import { expect, type Page } from '@playwright/test'
@@ -74,6 +74,40 @@ test('keeps removed sources, kinds and labels as they were left after a restart'
   await expect(source(app.page, 'takeout-1')).toContainText('27 media files')
   await expect(source(app.page, 'Old laptop').getByLabel('Kind')).toHaveValue('google-takeout')
   expect(snapshot(exports.dir)).toEqual(before)
+})
+
+test('scans sources in the background, goes on after a restart, and picks up new files', async ({ launch, exports }, testInfo) => {
+  test.setTimeout(120_000)
+  const { expected, dir } = exports
+  // Takes seconds to hash, and no room on most disks.
+  const large = join(dir, 'folder/2023/large.mp4')
+  writeFileSync(large, '')
+  truncateSync(large, 3 * 1024 ** 3)
+  const { mediaFiles } = expected.sources.find(({ name }) => name === 'folder')!
+
+  let app = await launch()
+  await createProject(app, testInfo.outputPath('project'))
+  await addSource(app, join(dir, 'folder'))
+  const progress = () => source(app.page, 'folder').getByRole('progressbar', { name: 'Scan progress' })
+  await expect(source(app.page, 'folder')).toContainText(`${mediaFiles} of ${mediaFiles + 1} scanned`)
+  await expect(progress()).toBeVisible()
+  await addSource(app, join(dir, 'takeout-1'))
+  await expect(source(app.page, 'takeout-1')).toContainText('Waiting to be scanned')
+
+  await app.close()
+  app = await launch()
+  await expect(progress()).toBeVisible()
+  await expect(source(app.page, 'folder')).toContainText('Scanned', { timeout: 60_000 })
+  await expect(source(app.page, 'takeout-1')).toContainText('Scanned')
+  const inEither = expected.items.filter(({ locations }) =>
+    locations.some(({ source }) => source === 'folder' || source === 'takeout-1'),
+  )
+  await expect(app.page.getByText(`${inEither.length + 1} different items`)).toBeVisible()
+
+  writeFileSync(join(dir, 'folder/2023/new.jpg'), 'new')
+  await source(app.page, 'folder').getByRole('button', { name: 'Rescan' }).click()
+  await expect(app.page.getByText(`${inEither.length + 2} different items`)).toBeVisible()
+  await expect(source(app.page, 'folder')).toContainText(`${mediaFiles + 2} media files`)
 })
 
 test('marks a source missing when its folder is renamed, until it is re-pointed', async ({ launch, exports }, testInfo) => {
