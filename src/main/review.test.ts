@@ -69,8 +69,8 @@ test('undo takes back one action at a time, also after a restart, and only what 
   decideOn(['b.jpg'], 'discarded')
   decideOn(['a.jpg', 'b.jpg', 'c.jpg'], 'staged')
   // Changes nothing, so there is nothing to undo either.
-  decideOn(['a.jpg'], 'staged')
-  decideOn(['a.jpg', 'c.jpg'], 'unreviewed')
+  expect(decideOn(['a.jpg'], 'staged')).toBe(false)
+  expect(decideOn(['a.jpg', 'c.jpg'], 'unreviewed')).toBe(true)
   expect(decisions()).toEqual({ 'a.jpg': 'unreviewed', 'b.jpg': 'staged', 'c.jpg': 'unreviewed' })
   expect(project.review(ALL).counts).toEqual({ unreviewed: 2, staged: 1, discarded: 0 })
 
@@ -387,6 +387,11 @@ test('what one source excludes is shown if any file of its group is wanted', asy
   expect(items).toHaveLength(5)
   expect(items.filter(({ groupSize }) => groupSize === 2)).toHaveLength(2)
   expect(hidden).toEqual({ unreviewed: 1, staged: 0, discarded: 0 })
+  // Who decides about it has to see all of it, so also the still that one source excludes.
+  const pair = items.find(({ name }) => name === 'e.HEIC')!
+  expect(await project.itemDetails(pair.hash)).toMatchObject({
+    members: pair.members, parts: [{ name: 'e.HEIC' }, { type: 'video' }], sources: ['apple', 'plain'],
+  })
   await project.removeSource(plain)
   expect(names()).toEqual(alone)
   expect(hiddenItems()).toBe(3)
@@ -576,4 +581,42 @@ test('a copy in a source that is being removed does not show what the others exc
   await removing
   expect(names()).toEqual(['b.JPG'])
   expect(project.review(ALL).hidden).toEqual({ unreviewed: 1, staged: 0, discarded: 0 })
+})
+
+test('the details of an item are about all of its group, wherever it is', async () => {
+  const details = 'imgName,fileChecksum,favorite,hidden,deleted,originalCreationDate,viewCount,importDate\n'
+  const icloud = await addAndScan(
+    folder('icloud', {
+      'Photos/Photo Details.csv': details,
+      'Photos/IMG_1.HEIC': 'still',
+      'Photos/IMG_1.MOV': 'moving',
+      'Photos/IMG_2.JPG': 'other',
+      'Albums/Trip 10.csv': 'imgName\nIMG_1.HEIC\n',
+      'Albums/Trip 9.csv': 'imgName\nIMG_1.HEIC\nIMG_2.JPG\n',
+      'Albums/Other.csv': 'imgName\nIMG_2.JPG\n',
+    }),
+  )
+  await addAndScan(folder('copies', { 'a/copy.mov': 'moving' }))
+  const { hash, members } = seen('IMG_1.HEIC')
+  const about = await project.itemDetails(hash)
+  expect(about).toMatchObject({
+    members,
+    parts: [
+      { hash, name: 'IMG_1.HEIC', type: 'photo', isHevc: false },
+      { name: 'IMG_1.MOV', type: 'video', isHevc: false },
+    ],
+    sources: ['icloud', 'copies'],
+    albums: ['Trip 9', 'Trip 10'],
+  })
+  expect(await project.itemDetails(hashOf('IMG_2.JPG'))).toMatchObject({
+    parts: [{ name: 'IMG_2.JPG' }],
+    sources: ['icloud'],
+    albums: ['Other', 'Trip 9'],
+  })
+
+  // The source is out of the project from the start.
+  const removing = project.removeSource(icloud)
+  expect(await project.itemDetails(hashOf('copy.mov'))).toMatchObject({ sources: ['copies'], albums: [] })
+  await removing
+  expect(await project.itemDetails('f'.repeat(40))).toBeNull()
 })

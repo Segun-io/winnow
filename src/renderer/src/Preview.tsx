@@ -1,5 +1,6 @@
-import { useLayoutEffect, useRef, useState } from 'react'
-import { mediaUrl, type ReviewItem } from '../../shared/api'
+import { useLayoutEffect, useRef } from 'react'
+import type { ReviewItem } from '../../shared/api'
+import { dateOf, Photo, Video } from './Media'
 
 /** Shows an item as large as the window allows. Escape, Space and a click next to it close it. */
 export function Preview({ item, onClose }: { item: ReviewItem; onClose: () => void }) {
@@ -12,8 +13,7 @@ export function Preview({ item, onClose }: { item: ReviewItem; onClose: () => vo
     // Gives the focus back to the grid, but only as long as the dialog is in the page.
     return () => element.close()
   }, [])
-  const { name, type, capturedAt, groupSize } = item
-  const date = new Date(capturedAt).toLocaleString(undefined, { dateStyle: 'medium', timeStyle: 'short' })
+  const { hash, name, type, groupSize } = item
 
   return (
     <dialog
@@ -35,48 +35,14 @@ export function Preview({ item, onClose }: { item: ReviewItem; onClose: () => vo
       }}
       tabIndex={-1}
     >
-      {type === 'video' ? <PreviewVideo item={item} /> : <PreviewPhoto item={item} />}
+      {type === 'video' ? <Video hash={hash} name={name} /> : <Photo hash={hash} name={name} />}
       <footer>
         <p>
-          <strong>{name}</strong> <span className="hint">{date}</span>
+          <strong>{name}</strong> <span className="hint">{dateOf(item)}</span>
           {groupSize > 1 && <span className="hint">, decided together with {groupSize - 1} more</span>}
         </p>
         <button onClick={onClose}>Close</button>
       </footer>
     </dialog>
-  )
-}
-
-function PreviewPhoto({ item: { hash, name } }: { item: ReviewItem }) {
-  const [isLoaded, setIsLoaded] = useState(false)
-  return (
-    <div className="picture">
-      {/* A large HEIC takes up to a second. */}
-      {!isLoaded && <img src={mediaUrl('thumb', hash)} alt="" />}
-      <img src={mediaUrl('media', hash)} alt={name} hidden={!isLoaded} onLoad={() => setIsLoaded(true)} />
-    </div>
-  )
-}
-
-function PreviewVideo({ item: { hash, name } }: { item: ReviewItem }) {
-  const [kind, setKind] = useState<'media' | 'preview' | 'none'>('media')
-  if (kind === 'none') return <p className="picture">This video can’t be played. Its file may be damaged or not there right now.</p>
-  const tryNext = () => setKind(kind === 'media' ? 'preview' : 'none')
-  return (
-    <div className="picture">
-      <video
-        key={kind}
-        src={mediaUrl(kind, hash)}
-        aria-label={name}
-        controls
-        autoPlay
-        muted
-        onError={tryNext}
-        // Without support for its format, there can be sound and no picture, and no error.
-        onLoadedMetadata={({ currentTarget }) => {
-          if (currentTarget.videoWidth === 0) tryNext()
-        }}
-      />
-    </div>
   )
 }

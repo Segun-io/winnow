@@ -590,6 +590,7 @@ kbd {
 }
 
 .picture {
+  position: relative;
   display: flex;
   flex: 1;
   align-items: center;
@@ -597,12 +598,136 @@ kbd {
   min-height: 0;
 }
 
+/* On top of each other: the thumbnail stands in until the rest is there. */
 .picture > :is(img, video) {
+  position: absolute;
+  inset: 0;
   width: 100%;
   height: 100%;
   object-fit: contain;
 }
 
-.picture > [hidden] {
+/* The tree keeps what is open in it. */
+.swipe-view {
+  grid-template-columns: minmax(0, 1fr);
+}
+
+.swipe-view nav {
   display: none;
+}
+
+.position {
+  margin-left: auto;
+  font-variant-numeric: tabular-nums;
+}
+
+.item {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-height: 0;
+  overflow: hidden;
+}
+
+.item[hidden] {
+  display: none;
+}
+
+.card {
+  position: relative;
+  display: flex;
+  flex: 1;
+  gap: 0.75rem;
+  min-height: 0;
+  padding: 0.75rem;
+  cursor: grab;
+  touch-action: none;
+  transition: transform 0.15s;
+  user-select: none;
+}
+
+.card[data-dragging] {
+  cursor: grabbing;
+  transition: none;
+}
+
+.card figure {
+  position: relative;
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-width: 0;
+  margin: 0;
+}
+
+.card figcaption {
+  overflow: hidden;
+  padding-top: 0.25rem;
+  font-size: 0.85rem;
+  text-align: center;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.live {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+}
+
+.live-problem {
+  position: absolute;
+  inset: auto 0 1rem;
+  width: fit-content;
+  margin: 0 auto;
+  padding: 0.25rem 0.75rem;
+  border-radius: 6px;
+  background: rgb(0 0 0 / 65%);
+  color: #fff;
+}
+
+.verdict {
+  position: absolute;
+  top: 1.5rem;
+  left: 50%;
+  padding: 0.25rem 1rem;
+  border-radius: 6px;
+  background: #1a7f37;
+  color: #fff;
+  font-size: 1.1rem;
+  font-weight: 600;
+  transform: translateX(-50%);
+}
+
+.verdict[data-decision='discarded'] {
+  background: #b42318;
+}
+
+.about {
+  padding: 0.25rem 0.75rem 0.5rem;
+  text-align: center;
+  overflow-wrap: anywhere;
+}
+
+/* Only if it takes long, or every new item would make the buttons flash. */
+.toolbar [aria-disabled='true'] {
+  opacity: 0.55;
+  transition: opacity 0.1s 0.4s;
+}
+
+.summary h2 {
+  color: CanvasText;
+}
+
+.summary .buttons {
+  justify-content: center;
+  margin-top: 1rem;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .card {
+    transition: none;
+  }
 }

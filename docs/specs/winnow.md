@@ -165,6 +165,11 @@ Chosen by the user over the alternatives:
   A file that can't be read, or not yet, never makes something else look wanted: the video of a hidden Live Photo stays
   left out without its still, and flags stay as they were while the metadata file they are from can't be read. Nor does a
   copy in a source that is being removed.
+- **The swipe view's queue** starts with what the folder and filter have, by default the unreviewed items. What is on
+  the screen changes only when the user acts, whatever a scan finds. Each time an item comes up, also after an undo,
+  nothing is decided before all of its group is visible, nor by a key or button that was pressed before that. Whatever is
+  held down when another item comes up, or the same one anew, does nothing when it is let go. A skipped item goes to the
+  end and doesn't count in the position. Undo takes back a skip as well, which isn't part of the project's history.
 - **Undo** is a per-project history of decisions, so the swipe view's undo and a future "undo bulk action" share it.
 
 ## How it is verified

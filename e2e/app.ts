@@ -9,6 +9,10 @@ export interface RunningApp {
   willPick: (path: string) => Promise<void>
   /** Keeps the answers to these requests from the window, though they are carried out, until the result is called. */
   hold: (channel: string) => Promise<() => Promise<void>>
+  /** Nothing covers the window from now on. Windows doesn't play videos in one that is covered. */
+  keepOnTop: () => Promise<void>
+  /** Lets the window wait for all pictures and videos that it asks for, until the result is called. */
+  holdMedia: () => Promise<() => Promise<void>>
   close: () => Promise<void>
 }
 
@@ -31,8 +35,14 @@ export const test = base.extend<Fixtures>({
         env: { ...(process.env as Record<string, string>), ...appEnv },
       })
       running.add(app)
+      const page = await app.firstWindow()
+      // On macOS, the real pointer over the window would come between what a test does with the mouse, and end its drags.
+      // The tests don't go through the window for theirs.
+      if (process.platform === 'darwin') {
+        await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0]!.setIgnoreMouseEvents(true))
+      }
       return {
-        page: await app.firstWindow(),
+        page,
         willPick: (path) =>
           app.evaluate(({ dialog }, filePath) => {
             dialog.showOpenDialog = () => Promise.resolve({ canceled: false, filePaths: [filePath] })
@@ -60,6 +70,20 @@ export const test = base.extend<Fixtures>({
             app.evaluate((_, channel) => {
               ;(globalThis as unknown as Record<string, () => void>)[`release ${channel}`]!()
             }, channel)
+        },
+        keepOnTop: () => app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0]!.setAlwaysOnTop(true)),
+        holdMedia: async () => {
+          await app.evaluate(({ session }) => {
+            const held: (() => void)[] = []
+            session.defaultSession.webRequest.onBeforeRequest({ urls: ['winnow://*/*'] }, (_, answer) => {
+              held.push(() => answer({}))
+            })
+            ;(globalThis as unknown as Record<string, () => void>)['release media'] = () => {
+              session.defaultSession.webRequest.onBeforeRequest(null)
+              for (const release of held) release()
+            }
+          })
+          return () => app.evaluate(() => (globalThis as unknown as Record<string, () => void>)['release media']!())
         },
         close: async () => {
           running.delete(app)

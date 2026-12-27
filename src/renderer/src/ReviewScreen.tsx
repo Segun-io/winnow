@@ -1,16 +1,24 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
-import type { Counts, Decision, Library, Place, ProjectInfo, Review, ReviewItem, Undone } from '../../shared/api'
+import type { Counts, Decision, Library, Place, ProjectInfo, Review, ReviewItem, SeenItem, Undone } from '../../shared/api'
 import { FolderTree } from './FolderTree'
 import { isSelected, PhotoGrid, type Selection, selectionOf } from './PhotoGrid'
 import { Preview } from './Preview'
+import { type Filter, matches } from './queue'
 import { isScanning } from './SourcesScreen'
-
-export type Filter = 'all' | Decision
+import { SwipeView } from './SwipeView'
 
 /** What the review screen shows. Kept while the user is on another screen. */
 export interface ReviewState {
   place: Place
-  filter: Filter
+  view: View
+  /** Null until the user picks one. Each view starts with its own. */
+  filter: Filter | null
+}
+
+type View = 'folder' | 'swipe'
+const VIEWS: Record<View, { name: string; filter: Filter }> = {
+  folder: { name: 'Folders', filter: 'all' },
+  swipe: { name: 'Swipe', filter: 'unreviewed' },
 }
 
 const FILTERS: Record<Filter, string> = {
@@ -39,7 +47,8 @@ interface Props {
 }
 
 export function ReviewScreen({ project, state, onChange, onError, onShowSources }: Props) {
-  const { place, filter } = state
+  const { place, view } = state
+  const filter = state.filter ?? VIEWS[view].filter
   const [library, setLibrary] = useState<Library>()
   const [loaded, setLoaded] = useState<{ place: Place; review: Review }>()
   const [selection, setSelection] = useState<Selection>(() => selectionOf([]))
@@ -54,9 +63,14 @@ export function ReviewScreen({ project, state, onChange, onError, onShowSources 
   const pending = useRef<Promise<boolean>>(null)
   /** What an undo was about, by hash, to be selected once it is shown again. Null if the user went on since. */
   const undone = useRef<Set<string>>(null)
+  /** Those who asked for what is shown again. */
+  const waiting = useRef<((review: Review | null) => void)[]>([])
 
   const refresh = useCallback(async () => {
     const id = ++lastRefresh.current
+    const answer = (review: Review | null) => {
+      for (const resolve of waiting.current.splice(0)) resolve(review)
+    }
     try {
       for (;;) {
         const before = decisions.current
@@ -70,12 +84,21 @@ export function ReviewScreen({ project, state, onChange, onError, onShowSources 
           undone.current = null
           setSelection(selectionOf(items, items[0]?.hash))
         }
+        answer(review)
         return
       }
     } catch (reason) {
       onError(reason)
+      if (id === lastRefresh.current) answer(null)
     }
   }, [place, onError])
+
+  /** Asks again for what is shown. Resolves to it, or to null if that failed. */
+  const reload = () =>
+    new Promise<Review | null>((resolve) => {
+      waiting.current.push(resolve)
+      setVersion((version) => version + 1)
+    })
 
   const scanning = project.sources.some(isScanning)
   useEffect(() => {
@@ -96,7 +119,7 @@ export function ReviewScreen({ project, state, onChange, onError, onShowSources 
 
   const review = loaded?.place === place ? loaded.review : undefined
   const items = useMemo(
-    () => review?.items.filter(({ decision }) => filter === 'all' || decision === filter) ?? [],
+    () => review?.items.filter((item) => matches(filter, item)) ?? [],
     [review, filter],
   )
   // Only what is shown is ever decided about, and only as it was when it was selected.
@@ -120,7 +143,7 @@ export function ReviewScreen({ project, state, onChange, onError, onShowSources 
 
   /**
    * Carries out a decision or an undo after those before it. With `afterFailure` false, it is dropped if the one that
-   * was pending when the user asked for this one fails.
+   * was pending when the user asked for this one fails. Resolves to whether it worked.
    */
   const act = async (action: () => Promise<void>, { afterFailure }: { afterFailure: boolean }) => {
     const previous = pending.current
@@ -139,21 +162,38 @@ export function ReviewScreen({ project, state, onChange, onError, onShowSources 
       }
     }
     const current = (pending.current = run())
-    await current
+    const hasWorked = await current
     if (pending.current === current) pending.current = null
+    return hasWorked
+  }
+
+  /** Resolves to whether there is something to undo now. */
+  const carryOut = async (items: ReviewItem[], decision: Decision, name = numberOf(items.length)) => {
+    const seen = items.map(({ hash, members, decision }): SeenItem => ({ hash, members, decision }))
+    const hashes = new Set(items.map(({ hash }) => hash))
+    const hasChanged = await window.winnow.decide(seen, decision)
+    setLoaded((current) => current && { ...current, review: withDecision(current.review, hashes, decision) })
+    const { done } = ACTIONS.find((action) => action.decision === decision)!
+    setMessage(`${name} ${done}.`)
+    return hasChanged
+  }
+
+  const takeBack = async (): Promise<Undone | null> => {
+    const result = await window.winnow.undo()
+    if (result) {
+      const { undone: name } = ACTIONS.find(({ decision }) => decision === result.decision)!
+      setMessage(`Undid ${name} ${numberOf(result.hashes.length)}${hiddenOf(result)}.`)
+    } else setMessage('There is nothing to undo.')
+    return result
   }
 
   const decide = async (decision: Decision) => {
     if (selected.length === 0) return
     undone.current = null
-    const seen = selected.map(({ hash, members, decision }) => ({ hash, members, decision }))
     const hashes = new Set(selected.map(({ hash }) => hash))
     await act(
       async () => {
-        await window.winnow.decide(seen, decision)
-        setLoaded((current) => current && { ...current, review: withDecision(current.review, hashes, decision) })
-        const { done } = ACTIONS.find((action) => action.decision === decision)!
-        setMessage(`${numberOf(selected.length)} ${done}.`)
+        await carryOut(selected, decision)
         if (filter === 'all' || filter === decision) return
         // They are no longer shown. Someone going through them one by one goes on with the next.
         const last = items.lastIndexOf(selected.at(-1)!)
@@ -174,14 +214,9 @@ export function ReviewScreen({ project, state, onChange, onError, onShowSources 
     // It is meant for the decision just made. If nothing was decided, it would take back an earlier one.
     await act(
       async () => {
-        const result = await window.winnow.undo()
-        if (!result) {
-          setMessage('There is nothing to undo.')
-          return
-        }
+        const result = await takeBack()
+        if (!result) return
         for (const hash of result.hashes) hashes.add(hash)
-        const { undone: name } = ACTIONS.find(({ decision }) => decision === result.decision)!
-        setMessage(`Undid ${name} ${numberOf(hashes.size)}${hiddenOf(result)}.`)
         setVersion((version) => version + 1)
       },
       { afterFailure: false },
@@ -190,7 +225,7 @@ export function ReviewScreen({ project, state, onChange, onError, onShowSources 
 
   useEffect(() => {
     const onKeyDown = (event: KeyboardEvent) => {
-      if (previewed || event.altKey) return
+      if (view !== 'folder' || previewed || event.altKey) return
       const key = event.key.toLowerCase()
       const action = ACTIONS.find((action) => action.key === key)
       if (event.metaKey || event.ctrlKey) {
@@ -210,8 +245,28 @@ export function ReviewScreen({ project, state, onChange, onError, onShowSources 
     return () => window.removeEventListener('keydown', onKeyDown)
   })
 
+  const toolbar = (
+    <>
+      <div className="filters" role="group" aria-label="View">
+        {(Object.keys(VIEWS) as View[]).map((name) => (
+          <button key={name} aria-pressed={name === view} onClick={() => name !== view && show({ view: name })}>
+            {VIEWS[name].name}
+          </button>
+        ))}
+      </div>
+      <div className="filters" role="group" aria-label="Filter">
+        {(Object.keys(FILTERS) as Filter[]).map((name) => (
+          <button key={name} aria-pressed={name === filter} onClick={() => show({ filter: name })}>
+            {FILTERS[name]} <span className="number">{(name === 'all' ? total(counts) : counts[name]).toLocaleString()}</span>
+          </button>
+        ))}
+      </div>
+    </>
+  )
+  const nothing = <p className="empty">{emptyText(filter, total(counts), scanning)}</p>
+
   return (
-    <div className="review">
+    <div className={`review ${view}-view`}>
       <header>
         <h1>{project.name}</h1>
         {review && <Progress review={review} scanning={scanning} />}
@@ -219,41 +274,79 @@ export function ReviewScreen({ project, state, onChange, onError, onShowSources 
       </header>
       {library && <FolderTree library={library} place={place} onChange={(place) => show({ place })} />}
       <section aria-label="Photos and videos">
-        {/* Clicking a button here leaves the focus in the grid, for the keys. */}
-        <div className="toolbar" onMouseDown={(event) => event.preventDefault()}>
-          <div className="filters" role="group" aria-label="Filter">
-            {(Object.keys(FILTERS) as Filter[]).map((name) => (
-              <button key={name} aria-pressed={name === filter} onClick={() => show({ filter: name })}>
-                {FILTERS[name]} <span className="number">{(name === 'all' ? total(counts) : counts[name]).toLocaleString()}</span>
+        {view === 'folder' && (
+          <>
+            {/* Clicking a button here leaves the focus in the grid, for the keys. */}
+            <div className="toolbar" onMouseDown={(event) => event.preventDefault()}>
+              {toolbar}
+              <div className="filters" role="group" aria-label="Decide">
+                {ACTIONS.map(({ decision, name, key }) => (
+                  <button
+                    key={decision}
+                    disabled={selected.length === 0}
+                    aria-keyshortcuts={key}
+                    onClick={() => void decide(decision)}
+                  >
+                    {name} <kbd>{key.toUpperCase()}</kbd>
+                  </button>
+                ))}
+              </div>
+              <button aria-keyshortcuts="Control+Z Meta+Z" onClick={() => void undo()}>
+                Undo
               </button>
-            ))}
-          </div>
-          <div className="filters" role="group" aria-label="Decide">
-            {ACTIONS.map(({ decision, name, key }) => (
-              <button
-                key={decision}
-                disabled={selected.length === 0}
-                aria-keyshortcuts={key}
-                onClick={() => void decide(decision)}
-              >
-                {name} <kbd>{key.toUpperCase()}</kbd>
-              </button>
-            ))}
-          </div>
-          <button aria-keyshortcuts="Control+Z Meta+Z" onClick={() => void undo()}>
-            Undo
-          </button>
-        </div>
-        {items.length > 0 ? (
-          <PhotoGrid
+            </div>
+            {items.length > 0 ? (
+              <PhotoGrid
+                key={JSON.stringify([place, filter])}
+                items={items}
+                selection={selection}
+                onSelect={select}
+                onOpen={setPreviewed}
+              />
+            ) : (
+              review && nothing
+            )}
+          </>
+        )}
+        {view === 'swipe' && review && (
+          <SwipeView
             key={JSON.stringify([place, filter])}
-            items={items}
-            selection={selection}
-            onSelect={select}
-            onOpen={setPreviewed}
+            items={review.items}
+            filter={filter}
+            placeName={nameOf(place, project)}
+            toolbar={toolbar}
+            onDecide={async (item, decision) => {
+              let hasChanged = false
+              const decideOne = async () => {
+                hasChanged = await carryOut([item], decision, item.name)
+              }
+              return (await act(decideOne, { afterFailure: true })) ? hasChanged : null
+            }}
+            onUndo={async () => {
+              let hashes: string[] = []
+              const undoLast = async () => {
+                hashes = (await takeBack())?.hashes ?? []
+              }
+              return (await act(undoLast, { afterFailure: false })) ? hashes : null
+            }}
+            onReload={async () => (await reload())?.items ?? null}
+            onMessage={setMessage}
+            onError={onError}
+            summary={(done) =>
+              done.length === 0 ? (
+                nothing
+              ) : (
+                <Summary
+                  done={countItems(done)}
+                  left={filter === 'unreviewed' ? 0 : counts.unreviewed}
+                  scanning={scanning}
+                  placeName={nameOf(place, project)}
+                  onReview={() => show({ filter: 'unreviewed' })}
+                  onShowFolders={() => show({ view: 'folder' })}
+                />
+              )
+            }
           />
-        ) : (
-          review && <p className="empty">{emptyText(filter, total(counts), scanning)}</p>
         )}
         <footer className="hint">
           <p>{selected.length > 0 && `${selected.length.toLocaleString()} selected`}</p>
@@ -263,6 +356,42 @@ export function ReviewScreen({ project, state, onChange, onError, onShowSources 
       {previewed && <Preview item={previewed} onClose={() => setPreviewed(undefined)} />}
     </div>
   )
+}
+
+interface SummaryProps {
+  /** What was decided about since the user began. */
+  done: Counts
+  /** How many are unreviewed here, but weren't part of it. */
+  left: number
+  scanning: boolean
+  placeName: string
+  onReview: () => void
+  onShowFolders: () => void
+}
+
+function Summary({ done, left, scanning, placeName, onReview, onShowFolders }: SummaryProps) {
+  return (
+    <div className="empty summary">
+      <h2>You went through {numberOf(total(done))}</h2>
+      <p>
+        {done.staged.toLocaleString()} staged, {done.discarded.toLocaleString()} discarded in {placeName}
+        {scanning && '. The scan is still running, and what it finds appears here.'}
+      </p>
+      <div className="buttons">
+        {left > 0 && <button onClick={onReview}>Review {left.toLocaleString()} unreviewed</button>}
+        <button className="primary" onClick={onShowFolders}>
+          Back to the folders
+        </button>
+      </div>
+    </div>
+  )
+}
+
+function nameOf(place: Place, { sources }: ProjectInfo): string {
+  if (place.kind === 'all') return 'all items'
+  if (place.kind === 'album') return place.title
+  const label = sources.find(({ id }) => id === place.sourceId)?.label ?? ''
+  return [label, ...place.path.split('/').filter(Boolean)].join(' / ')
 }
 
 function Progress({ review: { counts, hidden }, scanning }: { review: Review; scanning: boolean }) {
