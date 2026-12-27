@@ -25,6 +25,13 @@ import { snapshot } from '../../scripts/fixtures/snapshot.ts'
 import { hashFile } from './hash-file'
 import { Project, type ProjectOptions } from './project'
 
+/**
+ * For tests with thousands of rows, or with many scans, each of which starts ffmpeg for every new video and waits for the
+ * disk at every save. They take a second or two, but Windows runners in CI are sometimes 10 times slower than usual.
+ * It is longer than `settled` waits, so a scan that hangs still fails there.
+ */
+const SLOW = { timeout: 60_000 }
+
 let fixtures: string
 let expected: Expected
 let root: string
@@ -287,7 +294,7 @@ test('the video of a Live Photo is dated by the entry of its still, and one with
   expect(groups()).toEqual([pairs[0], ['Photos/IMG_2.HEIC', 'Photos/IMG_2.MOV'], pairs[1]])
 })
 
-/** Scans the sources in the given order and in reverse, each in a project of its own. */
+/** Scans the sources in the given order and in reverse, each in a project of its own. Tests that use it are `SLOW`. */
 async function inBothOrders(sources: string[], check: () => void | Promise<void>): Promise<void> {
   for (const [index, order] of [sources, sources.toReversed()].entries()) {
     project.close()
@@ -299,7 +306,7 @@ async function inBothOrders(sources: string[], check: () => void | Promise<void>
   }
 }
 
-test('a video in several Live Photos gets the date an export has for one of its stills, whatever is scanned first', async () => {
+test('a video in several Live Photos gets the date an export has for one of its stills, whatever is scanned first', SLOW, async () => {
   const plain = folder('plain', { 'a.JPG': 'converted', 'a.MOV': 'moving', 'b.JPG': 'converted', 'b.MOV': 'other moving' })
   const icloud = folder('icloud', {
     'Photos/1.HEIC': 'original', 'Photos/1.MOV': 'moving', 'Photos/Photo Details.csv': details(['1.HEIC', JUNE]),
@@ -316,7 +323,7 @@ test('a video in several Live Photos gets the date an export has for one of its 
   expect([...mains]).toEqual([expect.any(String)])
 })
 
-test('a still and a video that an export tells apart stay apart in other sources', async () => {
+test('a still and a video that an export tells apart stay apart in other sources', SLOW, async () => {
   const icloud = folder('icloud', {
     // The photo is there twice, once with the date of the video.
     'Photos/1.HEIC': 'photo', 'Photos/1.MOV': 'old video', 'Photos/9.HEIC': 'photo',
@@ -346,7 +353,7 @@ test.each([
   ['with an unreadable date', ['unreadable']],
   ['with two dates', ['contradicted']],
   ['of every kind', ['blank', 'unreadable', 'contradicted', 'video']],
-])('a copy without a known date changes neither dates nor groups, whatever is scanned first: %s', async (_kind, extra) => {
+])('a copy without a known date changes neither dates nor groups, whatever is scanned first: %s', SLOW, async (_kind, extra) => {
   const icloud = folder('icloud', {
     'Photos/1.HEIC': 'live', 'Photos/1.MOV': 'live moving',
     'Photos/2.HEIC': 'photo', 'Photos/2.MOV': 'old video',
@@ -536,7 +543,7 @@ function forgetContainerDates(): void {
   for (const column of ['container_captured_at', 'container_read']) project.db.exec(`ALTER TABLE items DROP COLUMN ${column}`)
 }
 
-test('an export knows the date of a video better than the video, which changes no group', async () => {
+test('an export knows the date of a video better than the video, which changes no group', SLOW, async () => {
   const [inLive, inOther] = [new Date('2020-01-01T00:00:00Z'), new Date('2021-01-01T00:00:00Z')]
   const [live, other] = [await video('live', 'mov', inLive), await video('other', 'mp4', inOther)]
   const icloud = folder('icloud', {
@@ -1215,10 +1222,7 @@ function transactions(): number {
   }
 }
 
-/** The next two have enough rows to see that they are written in batches, which takes seconds on a slow computer. */
-const LARGE = { timeout: 60_000 }
-
-test('the app stays usable while a source that shares many items is re-pointed, scanned and removed', LARGE, async () => {
+test('the app stays usable while a source that shares many items is re-pointed, scanned and removed', SLOW, async () => {
   const count = 20_000
   const [first, second] = await addSharing(count)
   const elsewhere = folder('elsewhere', { 'c.jpg': 'c' })
@@ -1236,7 +1240,7 @@ test('the app stays usable while a source that shares many items is re-pointed, 
   expect(transactions() - transactionsBefore).toBeLessThan(count / 100)
 })
 
-test('a source is out of the project while it is being removed, and back if that is interrupted', LARGE, async () => {
+test('a source is out of the project while it is being removed, and back if that is interrupted', SLOW, async () => {
   const [first, second] = await addSharing(20_000)
   // The others are in the first one only, and most are still there after the first batch.
   const shared = 1000
