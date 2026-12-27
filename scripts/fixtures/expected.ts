@@ -18,8 +18,8 @@ export interface ExpectedItem {
   width: number | null
   height: number | null
   /**
-   * From the best source there is: Takeout JSON, then iCloud CSV, then EXIF, then the date in an MP4 or MOV, then the
-   * file's modification time.
+   * From the best source there is: Takeout JSON, then iCloud CSV, then EXIF, then the date in an MP4, MOV, M4V or 3GP,
+   * then the file's modification time.
    */
   capturedAt: string
   /** What its sources say about it. All but `archived` and `favorite` exclude it from review by default. */

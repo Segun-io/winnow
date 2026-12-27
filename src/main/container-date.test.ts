@@ -63,8 +63,9 @@ const MVHD_DATE = '2023-06-30T12:00:00Z'
 const MVHD = mvhd(secondsAt(MVHD_DATE))
 
 test('goes by the extension', () => {
-  const names = ['a.mp4', 'b/A.MOV', 'a.m4v', 'a.avi', 'mov', 'a.mov.jpg']
-  expect(names.filter(hasContainerDate)).toEqual(['a.mp4', 'b/A.MOV'])
+  const videos = ['a.mp4', 'b/A.MOV', 'a.m4v', 'A.M4V', 'a.3gp', 'A.3GP', 'a.3gpp', 'A.3gPP']
+  const others = ['a.avi', 'a.mkv', 'a.mts', 'a.insv', 'a.3g', 'mov', '3gp', 'a.mov.jpg']
+  expect([...videos, ...others].filter(hasContainerDate)).toEqual(videos)
 })
 
 test('reads the date in mvhd, of both versions', async () => {
@@ -73,6 +74,16 @@ test('reads the date in mvhd, of both versions', async () => {
   expect(await dateIn(FTYP, box('moov', long))).toBe(Date.parse(MVHD_DATE))
   // Past what fits in a signed number, from 1972 on.
   expect(await dateIn(FTYP, box('moov', mvhd(secondsAt('2024-02-29T23:59:59Z'))))).toBe(Date.parse('2024-02-29T23:59:59Z'))
+})
+
+test.each([
+  { name: 'phone.3gp', brand: '3gp4' },
+  { name: 'film.m4v', brand: 'M4V ' },
+])('reads the date in mvhd of $name, of brand "$brand"', async ({ name, brand }) => {
+  const file = join(dir, name)
+  const ftyp = box('ftyp', text(brand), u32(0), text(brand), text('isom'))
+  writeFileSync(file, Buffer.concat([ftyp, box('mdat', Buffer.alloc(10)), box('moov', MVHD)]))
+  expect(await readContainerDate(file)).toBe(Date.parse(MVHD_DATE))
 })
 
 test("prefers Apple's date, with its offset", async () => {
@@ -97,6 +108,13 @@ test.each(['mp4', 'mov'] as const)('reads both dates as ffmpeg writes them, in a
   expect(await dateIn((await video('one', container, createdAt)).bytes)).toBe(createdAt.getTime())
   const both = await video('both', container, createdAt, '2023-04-09T09:20:30+0200')
   expect(await dateIn(both.bytes)).toBe(Date.parse('2023-04-09T07:20:30Z'))
+})
+
+test.each([['m4v', /^M4V $/], ['3gp', /^3gp\d$/]] as const)('reads the date as ffmpeg writes it, in an %s', async (extension, brand) => {
+  const { bytes } = await video('one', extension, new Date(MVHD_DATE))
+  expect(bytes.toString('latin1', 4, 8)).toBe('ftyp')
+  expect(bytes.toString('latin1', 8, 12)).toMatch(brand)
+  expect(await dateIn(bytes)).toBe(Date.parse(MVHD_DATE))
 })
 
 test('ignores placeholders and dates in the future', async () => {

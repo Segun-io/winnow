@@ -55,8 +55,9 @@ test('reads the size and date of a video', async () => {
   const { bytes, width, height } = await video('facts', 'mov', takenAt)
   const size = { width, height, exifCapturedAt: null }
   expect(await readMediaFacts(file('clip.MOV', bytes))).toEqual({ ...size, containerCapturedAt: takenAt.getTime() })
-  // Only the dates of MP4 and MOV files are read.
-  expect(await readMediaFacts(file('clip.3gp', bytes))).toEqual({ ...size, containerCapturedAt: null })
+  expect(await readMediaFacts(file('clip.3GP', bytes))).toEqual({ ...size, containerCapturedAt: takenAt.getTime() })
+  // Not looked for in other formats.
+  expect(await readMediaFacts(file('clip.mkv', bytes))).toEqual({ ...size, containerCapturedAt: null })
 })
 
 test('reads EXIF dates with and without an offset, and not the ones a camera without a clock writes', () => {

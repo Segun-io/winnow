@@ -595,7 +595,7 @@ test('videos scanned before their own date was read get it when the project is o
     project.db.pragma('user_version = 3')
     const fromFile = project.db.prepare(`
       UPDATE items SET captured_at = (SELECT min(modified_at) FROM files WHERE item_id = items.id) WHERE id = ?`)
-    for (const path of [clip, '2023/Phone/trimmed.mov']) fromFile.run(itemAt(path))
+    for (const path of [clip, '2023/Phone/trimmed.mov', '2009/VIDEO_0001.3gp']) fromFile.run(itemAt(path))
   }
   goBack()
   await reopen()
@@ -623,6 +623,37 @@ test('videos scanned before their own date was read get it when the project is o
   await rescan((await project.info()).sources[1]!.id)
   expect(hashed).toEqual([join(plain, clip)])
   expect(items().find(({ id }) => id === itemAt(clip))).toEqual(found.items.find(({ id }) => id === itemAt(clip)))
+})
+
+test('M4V and 3GP videos scanned when only MP4 and MOV were read get their date, without being hashed', SLOW, async () => {
+  const takenAt = new Date('2009-08-15T13:20:40Z')
+  const [m4v, old] = [await video('film', 'm4v', takenAt), await video('old phone', '3gp', takenAt)]
+  const mp4 = await video('clip', 'mp4', takenAt)
+  const sources: Record<string, string | Buffer>[] = [
+    { 'a.M4V': m4v.bytes }, { 'b.3gp': old.bytes }, { 'c.3gpp': old.bytes },
+    { 'd.mp4': mp4.bytes, 'd.jpg': 'd' },
+  ]
+  for (const [index, content] of sources.entries()) await addAndScan(folder(`source ${index}`, content))
+  const found = items()
+  expect(dateOf('a.M4V')).toBe(takenAt.getTime())
+  expect(dateOf('c.3gpp')).toBe(takenAt.getTime())
+
+  // As the version before left it.
+  for (const path of ['a.M4V', 'b.3gp']) {
+    project.db.prepare('UPDATE items SET container_captured_at = NULL, container_read = 0, captured_at = 1000 WHERE id = ?').run(itemAt(path))
+  }
+  project.db.pragma('user_version = 4')
+  await reopen()
+  expect((await project.info()).sources.map(({ scan }) => scan.state)).toEqual(['waiting', 'waiting', 'waiting', 'finished'])
+  project.resumeScans()
+  await settled()
+  expect(hashed).toEqual([])
+  expect(items()).toEqual(found)
+
+  // Once is enough.
+  await reopen()
+  expect(project.db.pragma('user_version', { simple: true })).toBe(5)
+  expect((await project.info()).sources.map(({ scan }) => scan.state)).toEqual(Array(4).fill('finished'))
 })
 
 test('a stored video that cannot be read for its date stays as it is, and is tried again', async () => {
