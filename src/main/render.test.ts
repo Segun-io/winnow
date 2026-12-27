@@ -200,7 +200,10 @@ test('reads videos in all formats, under any name', SLOW, async () => {
       const path = join(root, `${format}.mp4`)
       await promisify(execFile)(ffmpeg, ['-loglevel', 'error', '-i', clip.path, ...args, '-f', format, path])
       const { size, mtimeMs } = statSync(path)
-      const thumbnail = await makeThumbnail({ root, path, size, modifiedAt: Math.floor(mtimeMs) }, 'video')
+      const file = { root, path, size, modifiedAt: Math.floor(mtimeMs) }
+      const thumbnail = await makeThumbnail(file, 'video').catch((error: unknown) => {
+        throw new Error(`Failed for ${format}`, { cause: error })
+      })
       expect((await sharp(thumbnail).metadata()).format, format).toBe('jpeg')
       expect((await readMediaFacts(path)).width, format).toBe(format === 'mxf' ? 720 : 48)
     }),

@@ -20,11 +20,11 @@ const QUIET = ['-hide_banner', '-loglevel', 'error', '-nostdin']
 export async function videoFrame(file: ItemFile, longEdge: number, packagedResourcesPath?: string): Promise<Buffer> {
   const ffmpeg = await findFfmpeg(packagedResourcesPath)
   const scale = `scale=w='min(${longEdge},iw)':h='min(${longEdge},ih)':force_original_aspect_ratio=decrease:force_divisible_by=2`
-  const frameAt = async (seconds: number) => {
+  const frameAfter = async (seek: string[]) => {
     const args = [
       ...QUIET,
       // Several videos are read at once already, and each thread needs memory for frames of its own.
-      ...['-threads', '1', '-ss', String(seconds), ...FFMPEG_INPUT, '-map', '0:V:0', '-frames:v', '1'],
+      ...['-threads', '1', ...seek, ...FFMPEG_INPUT, '-map', '0:V:0', '-frames:v', '1'],
       ...['-vf', scale, '-q:v', '4', '-f', 'image2pipe', '-c:v', 'mjpeg', 'pipe:1'],
     ]
     const input = await openItemFile(file)
@@ -36,9 +36,9 @@ export async function videoFrame(file: ItemFile, longEdge: number, packagedResou
       await input.close()
     }
   }
-  let frame = await frameAt(FRAME_AT_SECONDS)
-  // There is nothing at that time in a shorter one.
-  if (frame.length === 0) frame = await frameAt(0)
+  let frame = await frameAfter(['-ss', String(FRAME_AT_SECONDS)])
+  // There is nothing at that time in a shorter one. Not `-ss 0`: that seeks too, and can skip all of a very short one.
+  if (frame.length === 0) frame = await frameAfter([])
   if (frame.length === 0) throw new Error('ffmpeg found no picture in the video.')
   return frame
 }
