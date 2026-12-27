@@ -153,7 +153,8 @@ Chosen by the user over the alternatives:
 - **immich-go does the import.** Winnow writes folders in each format's native layout and the immich-go commands
   (`upload from-google-photos`, `upload from-icloud`, `upload from-folder`) to run on them. It does not call Immich.
 - **Decisions are made on items, not files.** Discarding an item drops all of its files from all sources' exports;
-  staging it keeps all of them, so every source's albums survive.
+  staging it keeps all of them, so every source's albums survive. A group has one decision, which also holds for an item
+  that joins it later. If items that were decided differently turn out to be a group, it counts as unreviewed.
 - **Undo** is a per-project history of decisions, so the swipe view's undo and a future "undo bulk action" share it.
 
 ## How it is verified

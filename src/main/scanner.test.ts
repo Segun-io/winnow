@@ -555,10 +555,17 @@ test('a project from before metadata was read gets it when it is opened', async 
 
 /**
  * Leaves the open project as that version did, but for what the versions from 3 to 5 added. Returns the version it was.
+ * What was decided is lost.
  */
 function goBackTo(version: number): number {
   const current = project.db.pragma('user_version', { simple: true }) as number
-  project.db.exec('ALTER TABLE items DROP COLUMN thumbnail_error')
+  project.db.exec(`
+    DROP VIEW item_decisions;
+    DROP TABLE action_items;
+    DROP TABLE actions;
+    ALTER TABLE items DROP COLUMN decision;
+    ALTER TABLE items DROP COLUMN decided_at;
+    ALTER TABLE items DROP COLUMN thumbnail_error`)
   project.db.pragma(`user_version = ${version}`)
   return current
 }

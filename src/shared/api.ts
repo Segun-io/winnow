@@ -48,6 +48,66 @@ export interface ProjectInfo {
   items: number
 }
 
+/** `unreviewed` is what everything starts as, and what a reset goes back to. */
+export type Decision = 'unreviewed' | 'staged' | 'discarded'
+
+/**
+ * What is reviewed as one: an item, or a group of items that are decided together, such as the still and the video of a
+ * Live Photo. It goes by its main item.
+ */
+export interface ReviewItem {
+  /** Of the main item. For `mediaUrl`, `setVisibleItems` and `decide`. */
+  hash: string
+  /** The name of one of its files, from the folder or album that was asked for. */
+  name: string
+  type: 'photo' | 'video'
+  /** In milliseconds since 1970. */
+  capturedAt: number
+  decision: Decision
+  /** How many items are in the group. 1 if it isn't one. */
+  groupSize: number
+}
+
+/** What can be looked at. An item is in every folder and album that has one of its files. */
+export type Place =
+  | { kind: 'all' }
+  /** With the folders in it. The path is relative to the source, with forward slashes, and empty for all of it. */
+  | { kind: 'folder'; sourceId: number; path: string }
+  /** From all sources: Immich has one album of each title too. */
+  | { kind: 'album'; title: string }
+
+export type Counts = Record<Decision, number>
+
+export interface Review {
+  /** By capture date, the oldest first. */
+  items: ReviewItem[]
+  /** Of the whole project. */
+  counts: Counts
+}
+
+/** What there is to look at. `items` is how many `ReviewItem`s each place has. */
+export interface Library {
+  items: number
+  sources: { id: number; label: string; root: Folder }[]
+  albums: { title: string; items: number }[]
+}
+
+/** Only those with photos or videos are listed. */
+export interface Folder {
+  /** Its last part is the folder's name. Empty for the source itself. */
+  path: string
+  /** Those in the folders below count too, each once. */
+  items: number
+  folders: Folder[]
+}
+
+export interface Undone {
+  /** What the action that was undone had decided. */
+  decision: Decision
+  /** The items it was about, by the hashes of today's main items. */
+  hashes: string[]
+}
+
 export interface RecentProject {
   path: string
   name: string
@@ -56,7 +116,7 @@ export interface RecentProject {
 
 /**
  * What the preload script exposes to the renderer as `window.winnow`. Every method is a request to the main process.
- * Those that change the project return nothing: read the result with `getProject`. Those that ask for a folder do
+ * Those that change the project's sources return nothing: read the result with `getProject`. Those that ask for a folder do
  * nothing if the user cancels.
  */
 export interface WinnowApi {
@@ -87,6 +147,13 @@ export interface WinnowApi {
 
   /** Tells which items are on the screen, by their hash. Their thumbnails are made before all others, in this order. */
   setVisibleItems(hashes: string[]): Promise<void>
+
+  getLibrary(): Promise<Library>
+  getReview(place: Place): Promise<Review>
+  /** Decides about these items and all others in their groups, as one action. It is on the disk when this resolves. */
+  decide(hashes: string[], decision: Decision): Promise<void>
+  /** Takes back the last action, also one from before a restart. Null if there is none left. */
+  undo(): Promise<Undone | null>
 }
 
 /**
@@ -123,4 +190,8 @@ export const API_CHANNELS: Record<keyof WinnowApi, string> = {
   rescanSource: 'source:rescan',
   removeSource: 'source:remove',
   setVisibleItems: 'items:visible',
+  getLibrary: 'review:library',
+  getReview: 'review:get',
+  decide: 'review:decide',
+  undo: 'review:undo',
 }

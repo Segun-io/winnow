@@ -5,8 +5,8 @@ iCloud or plain-folder exports, review everything in a folder view or a swipe vi
 of each source, ready for [immich-go](https://github.com/simulot/immich-go).
 
 Status: you can create projects and add sources to them, and they are scanned in the background, with the dates, albums
-and flags of iCloud exports. Thumbnails are made in the background too, but nothing shows them yet: reviewing and exporting
-are still to come. See the spec in [docs/specs/winnow.md](docs/specs/winnow.md).
+and flags of iCloud exports. In the folder view you go through the photos and videos, and stage or discard them. The swipe
+view and exporting are still to come. See the spec in [docs/specs/winnow.md](docs/specs/winnow.md).
 
 ## Development
 

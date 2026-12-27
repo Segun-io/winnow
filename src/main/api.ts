@@ -1,7 +1,8 @@
 import { dirname } from 'node:path'
-import type { Diagnostic, WinnowApi } from '../shared/api'
+import type { Decision, Diagnostic, Library, Place, Review, Undone, WinnowApi } from '../shared/api'
 import { Project, type ProjectOptions } from './project'
 import type { RecentProjects } from './recent-projects'
+import { decide, undo } from './review'
 import { serve } from './serve'
 
 export interface FolderPrompt {
@@ -116,6 +117,27 @@ export class Api implements WinnowApi {
 
   async setVisibleItems(hashes: string[]): Promise<void> {
     await Promise.resolve(this.#project?.pictures.setVisible(hashes))
+  }
+
+  // `async`, so that what these throw rejects.
+  // eslint-disable-next-line @typescript-eslint/require-await
+  async getLibrary(): Promise<Library> {
+    return this.#current().library()
+  }
+
+  // eslint-disable-next-line @typescript-eslint/require-await
+  async getReview(place: Place): Promise<Review> {
+    return this.#current().review(place)
+  }
+
+  // eslint-disable-next-line @typescript-eslint/require-await
+  async decide(hashes: string[], decision: Decision): Promise<void> {
+    decide(this.#current().db, hashes, decision)
+  }
+
+  // eslint-disable-next-line @typescript-eslint/require-await
+  async undo(): Promise<Undone | null> {
+    return undo(this.#current().db)
   }
 
   async #show(project: Project): Promise<void> {
