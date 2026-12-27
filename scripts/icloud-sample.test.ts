@@ -4,10 +4,10 @@
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { afterEach, beforeEach, expect, test, vi } from 'vitest'
-import { Project } from '../src/main/project'
+import { afterEach, beforeEach, expect, test } from 'vitest'
 import { generateFixtures } from './fixtures/generate.ts'
 import { reportICloud } from './icloud-report'
+import { printReport, SAMPLE_TIMEOUT, scanSample } from './sample'
 
 const sample = process.env.WINNOW_ICLOUD_SAMPLE
 let root: string
@@ -19,25 +19,7 @@ beforeEach(() => {
 
 afterEach(() => rmSync(root, { recursive: true, force: true, maxRetries: 5 }))
 
-async function scanAndReport(folder: string): Promise<Record<string, number>> {
-  const project = await Project.create(join(root, 'project'))
-  try {
-    const id = await project.addSource(folder)
-    project.updateSource(id, { kind: 'icloud' })
-    project.scan(id)
-    const state = await vi.waitUntil(
-      async () => {
-        const { scan } = (await project.info()).sources[0]!
-        return (scan.state === 'finished' || scan.state === 'failed') && scan.state
-      },
-      { timeout: 24 * 3600_000, interval: 200 },
-    )
-    if (state === 'failed') throw new Error('The scan failed')
-    return await reportICloud(project.db, folder)
-  } finally {
-    project.close()
-  }
-}
+const scanAndReport = (folder: string) => scanSample(join(root, 'project'), folder, 'icloud', reportICloud)
 
 test('counts what the iCloud fixture has', async () => {
   await generateFixtures(join(root, 'fixtures'))
@@ -83,16 +65,6 @@ test('counts MOV files without a row apart from other videos', async () => {
   })
 }, 60_000)
 
-test.skipIf(!sample || process.env.CI)('reports on the sample', { timeout: 24 * 3600_000 }, async () => {
-  let report: Record<string, number>
-  try {
-    report = await scanAndReport(sample!)
-  } catch (error) {
-    const { code, name } = error as NodeJS.ErrnoException
-    // Not its message or cause.
-    // eslint-disable-next-line preserve-caught-error
-    throw new Error(`The sample could not be scanned (${code ?? name}). Open it in the app to see why.`)
-  }
-  const width = Math.max(...Object.values(report).map((count) => String(count).length))
-  console.log(Object.entries(report).map(([what, count]) => `${String(count).padStart(width)}  ${what}`).join('\n'))
-})
+test.skipIf(!sample || process.env.CI)('reports on the sample', { timeout: SAMPLE_TIMEOUT }, () =>
+  printReport(() => scanAndReport(sample!)),
+)

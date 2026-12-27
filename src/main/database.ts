@@ -144,6 +144,37 @@ const MIGRATIONS = [
       FROM items AS member WHERE member.group_id = items.group_id AND member.decision <> 'unreviewed'
     ) END AS decision
   FROM items`,
+  `-- What a Google Takeout says besides the date and whether it is a favorite.
+  ALTER TABLE files ADD COLUMN archived INTEGER NOT NULL DEFAULT 0;
+  ALTER TABLE files ADD COLUMN trashed INTEGER NOT NULL DEFAULT 0;
+  ALTER TABLE files ADD COLUMN partner_shared INTEGER NOT NULL DEFAULT 0;
+  ALTER TABLE files ADD COLUMN description TEXT;
+  -- If the entry for this file is that of another one: its path in the same source. That is the still of this video, the
+  -- photo this one is an edited copy of, or one with the same name. NULL if the file has its own, or none.
+  ALTER TABLE files ADD COLUMN metadata_from TEXT;
+  ALTER TABLE files ADD COLUMN edited_copy INTEGER NOT NULL DEFAULT 0; -- Of that file. They are decided together.
+  -- Whether any source shows that the two don't belong together after all. See refreshItems() in items.ts.
+  ALTER TABLE files ADD COLUMN metadata_disproved INTEGER NOT NULL DEFAULT 0;
+  CREATE INDEX files_by_metadata_from ON files (source_id, metadata_from) WHERE metadata_from IS NOT NULL;
+
+  -- Now without what is said about another file. A new column of files has to be added here too.
+  DROP VIEW current_files;
+  CREATE VIEW current_files AS SELECT
+    files.id, source_id, files.path, role, size, modified_at, files.folder_version, item_id, error,
+    iif(metadata_disproved, 0, has_metadata) AS has_metadata,
+    iif(metadata_disproved, NULL, taken_at) AS taken_at,
+    iif(metadata_disproved, 0, favorite) AS favorite,
+    iif(metadata_disproved, 0, hidden) AS hidden,
+    iif(metadata_disproved, 0, deleted) AS deleted,
+    iif(metadata_disproved, 0, archived) AS archived,
+    iif(metadata_disproved, 0, trashed) AS trashed,
+    iif(metadata_disproved, 0, partner_shared) AS partner_shared,
+    iif(metadata_disproved, NULL, description) AS description,
+    metadata_from, edited_copy
+  FROM files JOIN sources ON sources.id = files.source_id AND sources.folder_version = files.folder_version;
+
+  -- Scanned before Winnow read their metadata.
+  UPDATE sources SET scanned_at = NULL WHERE kind = 'google-takeout'`,
 ]
 
 export function createDatabase(file: string): Database.Database {
