@@ -2,7 +2,7 @@ import { createHash } from 'node:crypto'
 import { mkdir, readdir, utimes, writeFile } from 'node:fs/promises'
 import { dirname, join, posix } from 'node:path'
 import type { Expected, ExpectedItem, ExpectedSource, Flag } from './expected.ts'
-import { heic, jpeg, png, rawStandIn, video, type Media } from './media.ts'
+import { heic, heicWithThumbnail, hevcVideo, jpeg, png, rawStandIn, tiledHeic, video, type Media } from './media.ts'
 import { NAMED_FILES, ORPHAN_SIDECARS, type SidecarRule } from './takeout-names.ts'
 
 /** The modification time of every file, except those whose capture date can only come from it. */
@@ -16,6 +16,7 @@ interface MediaFacts {
   sidecar?: string | null
   sidecarRule?: SidecarRule
   modifiedAt?: Date
+  heic?: ExpectedItem['heic']
 }
 
 export interface Generated {
@@ -266,6 +267,13 @@ async function writeFolder(source: Source, lighthouse: Media): Promise<void> {
     partOf: live,
   })
 
+  // As iPhones write them: HEICs with a thumbnail or in tiles, and HEVC.
+  const iPhoneAt = new Date('2023-04-10T08:00:00Z')
+  const withThumbnail = await heicWithThumbnail('with thumbnail', 'thumbnail', iPhoneAt)
+  await source.media('2023/Phone/IMG_0102.HEIC', withThumbnail, { takenAt: iPhoneAt, heic: 'thumbnail' })
+  await source.media('2023/Phone/IMG_0103.HEIC', await tiledHeic('tiled', iPhoneAt), { takenAt: iPhoneAt, heic: 'tiled' })
+  await source.media('2023/Phone/hevc.mov', await hevcVideo('hevc', iPhoneAt), { takenAt: iPhoneAt })
+
   // Only the videos themselves have their date. The MOV was edited later, on a phone that was two hours ahead.
   const clipAt = new Date('2023-04-20T16:05:10Z')
   await source.media('2023/Camera/clip.mp4', await video('clip', 'mp4', clipAt), { takenAt: clipAt })
@@ -298,7 +306,7 @@ class Fixtures {
     return new Source(this, source)
   }
 
-  item(media: Media, { takenAt, flags = [], partOf }: MediaFacts): ExpectedItem {
+  item(media: Media, { takenAt, flags = [], partOf, heic }: MediaFacts): ExpectedItem {
     const hash = sha1(media)
     const existing = this.expected.items.find((item) => item.sha1 === hash)
     if (existing) return existing
@@ -307,7 +315,8 @@ class Fixtures {
     // The main file joins its group when the first other file does.
     for (const item of this.expected.items) if (item.sha1 === group) item.group = group
     const capturedAt = takenAt.toISOString()
-    const item = { sha1: hash, type, width, height, capturedAt, flags, albums: [], group, locations: [] }
+    const structure = heic && { heic }
+    const item = { sha1: hash, type, width, height, ...structure, capturedAt, flags, albums: [], group, locations: [] }
     this.expected.items.push(item)
     return item
   }

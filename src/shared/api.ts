@@ -84,7 +84,29 @@ export interface WinnowApi {
    * content is kept, for when it is added again.
    */
   removeSource(id: number): Promise<void>
+
+  /** Tells which items are on the screen, by their hash. Their thumbnails are made before all others, in this order. */
+  setVisibleItems(hashes: string[]): Promise<void>
 }
+
+/**
+ * Where the window gets the pictures and videos of the open project, by an item's hash.
+ *
+ * - `thumb`: a JPEG of at most 320 pixels, once it is made.
+ * - `media`: a photo at full size, or a JPEG of at most 2048 pixels if the browser can't show its format. Or the video,
+ *   as it is.
+ * - `preview`: an H.264 version of a video, for one that can't be played as it is. It can't be seeked in.
+ *
+ * For a photo or thumbnail that can't be made, the answer is a placeholder image, with the reason in `REASON_HEADER`.
+ */
+export function mediaUrl(kind: MediaKind, hash: string): string {
+  return `${MEDIA_SCHEME}://${kind}/${hash}`
+}
+
+export type MediaKind = 'thumb' | 'media' | 'preview'
+export const MEDIA_SCHEME = 'winnow'
+/** Encoded with `encodeURIComponent`. */
+export const REASON_HEADER = 'x-winnow-reason'
 
 /** The IPC channel of each method. The preload script and the main process both go by this list. */
 export const API_CHANNELS: Record<keyof WinnowApi, string> = {
@@ -99,4 +121,5 @@ export const API_CHANNELS: Record<keyof WinnowApi, string> = {
   repointSource: 'source:repoint',
   rescanSource: 'source:rescan',
   removeSource: 'source:remove',
+  setVisibleItems: 'items:visible',
 }

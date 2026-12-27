@@ -544,7 +544,7 @@ test('a project from before metadata was read gets it when it is opened', async 
   db.exec('DROP TABLE album_files; DROP TABLE albums')
   for (const column of ['has_metadata', 'taken_at', 'favorite', 'hidden', 'deleted']) db.exec(`ALTER TABLE files DROP COLUMN ${column}`)
   forgetContainerDates()
-  db.pragma('user_version = 2')
+  goBackTo(2)
   await reopen()
   expect((await project.info()).sources.map(({ scan }) => scan.state)).toEqual(['waiting', 'finished'])
   project.resumeScans()
@@ -553,6 +553,16 @@ test('a project from before metadata was read gets it when it is opened', async 
   expect(hashed).toEqual([])
   expect(metadata()).toEqual(found)
 })
+
+/**
+ * Leaves the open project as that version did, but for what the versions from 3 to 5 added. Returns the version it was.
+ */
+function goBackTo(version: number): number {
+  const current = project.db.pragma('user_version', { simple: true }) as number
+  project.db.exec('ALTER TABLE items DROP COLUMN thumbnail_error')
+  project.db.pragma(`user_version = ${version}`)
+  return current
+}
 
 /** Leaves the open project as it was before the dates in videos were read, but for its version. */
 function forgetContainerDates(): void {
@@ -592,7 +602,7 @@ test('videos scanned before their own date was read get it when the project is o
   /** As the version before left it. */
   const goBack = () => {
     forgetContainerDates()
-    project.db.pragma('user_version = 3')
+    goBackTo(3)
     const fromFile = project.db.prepare(`
       UPDATE items SET captured_at = (SELECT min(modified_at) FROM files WHERE item_id = items.id) WHERE id = ?`)
     for (const path of [clip, '2023/Phone/trimmed.mov', '2009/VIDEO_0001.3gp']) fromFile.run(itemAt(path))
@@ -642,7 +652,7 @@ test('M4V and 3GP videos scanned when only MP4 and MOV were read get their date,
   for (const path of ['a.M4V', 'b.3gp']) {
     project.db.prepare('UPDATE items SET container_captured_at = NULL, container_read = 0, captured_at = 1000 WHERE id = ?').run(itemAt(path))
   }
-  project.db.pragma('user_version = 4')
+  const version = goBackTo(4)
   await reopen()
   expect((await project.info()).sources.map(({ scan }) => scan.state)).toEqual(['waiting', 'waiting', 'waiting', 'finished'])
   project.resumeScans()
@@ -652,7 +662,7 @@ test('M4V and 3GP videos scanned when only MP4 and MOV were read get their date,
 
   // Once is enough.
   await reopen()
-  expect(project.db.pragma('user_version', { simple: true })).toBe(5)
+  expect(project.db.pragma('user_version', { simple: true })).toBe(version)
   expect((await project.info()).sources.map(({ scan }) => scan.state)).toEqual(Array(4).fill('finished'))
 })
 

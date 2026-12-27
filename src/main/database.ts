@@ -110,6 +110,8 @@ const MIGRATIONS = [
   UPDATE sources SET scanned_at = NULL WHERE id IN (
     SELECT source_id FROM files
     WHERE item_id IS NOT NULL AND (path LIKE '%.m4v' OR path LIKE '%.3gp' OR path LIKE '%.3gpp'))`,
+  `-- Why there can't be a thumbnail of it. NULL if there is one, or it wasn't tried. See pictures.ts.
+  ALTER TABLE items ADD COLUMN thumbnail_error TEXT`,
 ]
 
 export function createDatabase(file: string): Database.Database {

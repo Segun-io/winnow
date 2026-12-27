@@ -5,8 +5,10 @@ import type Database from 'better-sqlite3'
 import type { ProjectInfo, Source, SourceKind } from '../shared/api'
 import { checkDatabaseFiles, createDatabase, openDatabase, readCopy, ROWS_AT_ONCE } from './database'
 import { countItems, deleteFiles } from './items'
+import { Pictures, type PictureOptions } from './pictures'
 import { Scanner, type ScanOptions } from './scanner'
 import { inspectSource } from './source-folder'
+import { Previews } from './video'
 
 const DATABASE = 'winnow.db'
 const THUMBNAILS = 'thumbs'
@@ -15,12 +17,14 @@ const SYSTEM_FILES = new Set(['.DS_Store', 'Thumbs.db', 'desktop.ini'])
 
 type SourceRow = Omit<Source, 'missing' | 'scan' | 'unreadable'>
 
-export type ProjectOptions = ScanOptions
+export type ProjectOptions = ScanOptions & PictureOptions
 
 /** An open project: a folder with a database and a thumbnail cache. */
 export class Project {
   readonly path: string
   readonly db: Database.Database
+  readonly pictures: Pictures
+  readonly previews: Previews
   readonly #scanner: Scanner
   /** Sources whose files are being deleted. */
   readonly #removing = new Set<number>()
@@ -28,7 +32,9 @@ export class Project {
   private constructor(path: string, db: Database.Database, options?: ProjectOptions) {
     this.path = path
     this.db = db
-    this.#scanner = new Scanner(db, options)
+    this.pictures = new Pictures(db, join(path, THUMBNAILS), () => this.#scanner.isScanning(), options)
+    this.previews = new Previews(options?.packagedResourcesPath)
+    this.#scanner = new Scanner(db, options, this.pictures)
   }
 
   static async create(folder: string, options?: ProjectOptions): Promise<Project> {
@@ -65,9 +71,11 @@ export class Project {
     }
   }
 
-  /** Pauses the scan, if one is running. */
+  /** Pauses the scan, if one is running, and the making of thumbnails. */
   close(): void {
     this.#scanner.stop()
+    this.pictures.stop()
+    this.previews.stop()
     this.db.close()
   }
 
@@ -93,6 +101,7 @@ export class Project {
   /** Starts looking for new, changed and removed files in the background. Does nothing if that is going on already. */
   scan(id: number): void {
     this.#scanner.scan(this.source(id).id)
+    this.pictures.retryErrors(id)
   }
 
   /** Returns its id. */

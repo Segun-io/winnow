@@ -1,38 +1,11 @@
 import { mkdirSync, renameSync, truncateSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { DatabaseSync } from 'node:sqlite'
-import { expect, type Page } from '@playwright/test'
-import type { Expected } from '../scripts/fixtures/expected.ts'
-import { generateFixtures } from '../scripts/fixtures/generate.ts'
+import { expect } from '@playwright/test'
 import { snapshot } from '../scripts/fixtures/snapshot.ts'
-import { test as base, type RunningApp } from './app'
+import { addSource, createProject, source, test } from './project'
 
 const KIND_NAMES = { 'google-takeout': 'Google Takeout', icloud: 'iCloud export', folder: 'Plain folder' }
-
-/** The folder with the generated sources, and what is true of them. */
-const test = base.extend<{ exports: { dir: string; expected: Expected } }>({
-  // eslint-disable-next-line no-empty-pattern -- Playwright requires the destructuring
-  exports: async ({}, use, testInfo) => {
-    const dir = testInfo.outputPath('exports')
-    await use({ dir, expected: (await generateFixtures(dir)).expected })
-  },
-})
-
-async function createProject({ page, willPick }: RunningApp, path: string): Promise<void> {
-  mkdirSync(path)
-  await willPick(path)
-  await page.getByRole('button', { name: 'New project…' }).click()
-  await expect(page.getByRole('heading', { name: 'Sources' })).toBeVisible()
-}
-
-async function addSource({ page, willPick }: RunningApp, path: string): Promise<void> {
-  const count = await page.getByRole('listitem').count()
-  await willPick(path)
-  await page.getByRole('button', { name: 'Add source…' }).click()
-  await expect(page.getByRole('listitem')).toHaveCount(count + 1)
-}
-
-const source = (page: Page, label: string) => page.getByRole('listitem', { name: label, exact: true })
 
 test('adds a source of each kind, detected, with its media count', async ({ launch, exports }, testInfo) => {
   const app = await launch()

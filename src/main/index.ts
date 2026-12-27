@@ -1,7 +1,7 @@
 import { join } from 'node:path'
-import { app, BrowserWindow, dialog, ipcMain } from 'electron'
+import { app, BrowserWindow, dialog, ipcMain, protocol } from 'electron'
 import testImagePath from '../../resources/diagnostics.jpg?asset'
-import { API_CHANNELS, type WinnowApi } from '../shared/api'
+import { API_CHANNELS, MEDIA_SCHEME, type WinnowApi } from '../shared/api'
 import { Api, type FolderPrompt } from './api'
 import { runDiagnostics } from './diagnostics'
 import { RecentProjects } from './recent-projects'
@@ -60,6 +60,11 @@ async function openWindow(): Promise<void> {
   }
 }
 
+// Only possible before the app is ready. `stream` is for videos.
+protocol.registerSchemesAsPrivileged([
+  { scheme: MEDIA_SCHEME, privileges: { standard: true, secure: true, supportFetchAPI: true, corsEnabled: true, stream: true } },
+])
+
 async function start(): Promise<void> {
   await app.whenReady()
   if (process.argv.includes('--smoke')) return smoke()
@@ -68,6 +73,7 @@ async function start(): Promise<void> {
   const api = new Api({ recentProjects, runDiagnostics: diagnose, pickFolder, projectOptions: { packagedResourcesPath } })
   await api.reopenLastProject()
   handleRequests(api)
+  protocol.handle(MEDIA_SCHEME, (request) => api.serve(request))
   app.on('will-quit', () => api.dispose())
   app.on('window-all-closed', () => app.quit())
   await openWindow()
