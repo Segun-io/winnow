@@ -22,9 +22,11 @@ const test = base.extend<{ appEnv: Record<string, string>; userDataDir: string }
 })
 
 function smoke(userDataDir: string, env: Record<string, string> = {}) {
+  const childEnv = { ...process.env, ...env }
+  delete childEnv.ELECTRON_RUN_AS_NODE
   return spawnSync(electronPath as unknown as string, [appDir, '--smoke', `--user-data-dir=${userDataDir}`], {
     encoding: 'utf8',
-    env: { ...process.env, ...env },
+    env: childEnv,
     timeout: 25_000,
   })
 }
@@ -55,8 +57,8 @@ test.describe('with a broken ffmpeg', () => {
   })
 })
 
-test('--smoke exits 0 when every check passes', ({ userDataDir }) => {
-  const { status, stdout } = smoke(userDataDir)
+test('--smoke exits 0 when every check passes, even with Electron Node mode inherited', ({ userDataDir }) => {
+  const { status, stdout } = smoke(userDataDir, { ELECTRON_RUN_AS_NODE: '1' })
   expect(stdout).toMatch(/SQLite: OK[^]*sharp: OK[^]*ffmpeg: OK/)
   expect(status).toBe(0)
 })

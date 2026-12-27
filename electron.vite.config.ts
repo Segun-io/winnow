@@ -15,13 +15,18 @@ const contentSecurityPolicy: Plugin = {
   ],
 }
 
-export default defineConfig({
-  main: {},
-  preload: {
-    build: {
-      // A sandboxed preload script has to be CommonJS.
-      rollupOptions: { output: { format: 'cjs', entryFileNames: '[name].cjs' } },
+export default defineConfig(({ command }) => {
+  // electron-vite starts Electron with the CLI's environment, including on restarts.
+  if (command === 'serve') delete process.env.ELECTRON_RUN_AS_NODE
+
+  return {
+    main: {},
+    preload: {
+      build: {
+        // A sandboxed preload script has to be CommonJS.
+        rollupOptions: { output: { format: 'cjs', entryFileNames: '[name].cjs' } },
+      },
     },
-  },
-  renderer: { plugins: [react(), contentSecurityPolicy] },
+    renderer: { plugins: [react(), contentSecurityPolicy] },
+  }
 })

@@ -1,6 +1,5 @@
 import { execFile } from 'node:child_process'
-import { rmSync } from 'node:fs'
-import { readFile } from 'node:fs/promises'
+import { mkdtemp, readFile, rm } from 'node:fs/promises'
 import { join } from 'node:path'
 import { promisify } from 'node:util'
 import type { Diagnostic, DiagnosticName } from '../shared/api'
@@ -8,6 +7,7 @@ import type { Diagnostic, DiagnosticName } from '../shared/api'
 export interface DiagnosticsOptions {
   userDataDir: string
   testImagePath: string
+  packagedResourcesPath?: string
 }
 
 /** Checks that the native and bundled pieces load and work. Never rejects: each failure is in its result. */
@@ -15,7 +15,7 @@ export function runDiagnostics(options: DiagnosticsOptions): Promise<Diagnostic[
   return Promise.all([
     diagnose('SQLite', () => checkSqlite(options.userDataDir)),
     diagnose('sharp', () => checkSharp(options.testImagePath)),
-    diagnose('ffmpeg', checkFfmpeg),
+    diagnose('ffmpeg', () => checkFfmpeg(options.packagedResourcesPath)),
   ])
 }
 
@@ -31,14 +31,17 @@ async function diagnose(name: DiagnosticName, check: () => Promise<string>): Pro
 
 async function checkSqlite(userDataDir: string): Promise<string> {
   const { default: Database } = await import('better-sqlite3')
-  const file = join(userDataDir, 'diagnostics.db')
-  const db = new Database(file)
+  const probeDir = await mkdtemp(join(userDataDir, 'diagnostics-'))
   try {
-    db.exec('CREATE TABLE IF NOT EXISTS probe (version TEXT); INSERT INTO probe SELECT sqlite_version()')
-    return `SQLite ${String(db.prepare('SELECT version FROM probe').pluck().get())}`
+    const db = new Database(join(probeDir, 'probe.db'))
+    try {
+      db.exec('CREATE TABLE probe (version TEXT); INSERT INTO probe SELECT sqlite_version()')
+      return `SQLite ${String(db.prepare('SELECT version FROM probe').pluck().get())}`
+    } finally {
+      db.close()
+    }
   } finally {
-    db.close()
-    rmSync(file, { force: true })
+    await rm(probeDir, { recursive: true, force: true, maxRetries: 5 })
   }
 }
 
@@ -51,11 +54,13 @@ async function checkSharp(testImagePath: string): Promise<string> {
   return `sharp ${sharp.versions.sharp}, libvips ${sharp.versions.vips}`
 }
 
-async function checkFfmpeg(): Promise<string> {
-  const { default: ffmpegPath } = await import('ffmpeg-static')
-  if (!ffmpegPath) throw new Error(`No ffmpeg binary for ${process.platform} ${process.arch}`)
-  // A binary can't run from inside app.asar; electron-builder unpacks it next to it.
-  const executable = ffmpegPath.replace(/app\.asar(?=[\\/])/, 'app.asar.unpacked')
+async function checkFfmpeg(packagedResourcesPath?: string): Promise<string> {
+  const binaryName = process.platform === 'win32' ? 'ffmpeg.exe' : 'ffmpeg'
+  // Match electron-builder.yml's asarUnpack layout. ffmpeg-static honors FFMPEG_BIN in development.
+  const executable = packagedResourcesPath
+    ? join(packagedResourcesPath, 'app.asar.unpacked', 'node_modules', 'ffmpeg-static', binaryName)
+    : (await import('ffmpeg-static')).default
+  if (!executable) throw new Error(`No ffmpeg binary for ${process.platform} ${process.arch}`)
   const { stdout } = await promisify(execFile)(executable, ['-version'], { timeout: 30_000 })
   const version = /^ffmpeg version \S+/.exec(stdout)?.[0]
   if (!version) throw new Error(`Unexpected output from ffmpeg -version: ${stdout.slice(0, 200)}`)

@@ -35,7 +35,9 @@ if (!install) throw new Error(`No packaged app for ${process.platform}`)
 const dir = mkdtempSync(join(tmpdir(), 'winnow-smoke-'))
 const executable = install(dir)
 console.log(`Running ${executable} --smoke`)
-const { status, signal, error } = spawnSync(executable, ['--smoke'], { stdio: 'inherit', timeout: 120_000 })
+const env = { ...process.env }
+delete env.ELECTRON_RUN_AS_NODE
+const { status, signal, error } = spawnSync(executable, ['--smoke'], { env, stdio: 'inherit', timeout: 120_000 })
 if (status !== 0) console.error(`Smoke test failed: ${error?.message ?? `exit code ${status}, signal ${signal}`}`)
 rmSync(dir, { recursive: true, force: true, maxRetries: 5 })
 process.exit(status === 0 ? 0 : 1)

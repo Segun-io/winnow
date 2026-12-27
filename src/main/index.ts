@@ -4,7 +4,11 @@ import testImagePath from '../../resources/diagnostics.jpg?asset'
 import { DIAGNOSTICS_CHANNEL } from '../shared/api'
 import { runDiagnostics } from './diagnostics'
 
-const diagnose = () => runDiagnostics({ userDataDir: app.getPath('userData'), testImagePath })
+const diagnose = () => runDiagnostics({
+  userDataDir: app.getPath('userData'),
+  testImagePath,
+  packagedResourcesPath: app.isPackaged ? process.resourcesPath : undefined,
+})
 
 /** `--smoke`: run the diagnostics without a window, and exit 0 only if all of them pass. */
 async function smoke(): Promise<void> {
