@@ -62,7 +62,8 @@ test('counts what the iCloud fixture has', async () => {
     'Photo Details rows that contradict another': 0,
     'Photo Details rows with an unknown date': 0,
     'Album rows without a file': 0,
-    'Album rows that fit several files': 0,
+    'Album rows that may mean another file': 0,
+    'CSV rows that are damaged': 0,
     'CSV files that are damaged or lack a column': 0,
   })
 }, 60_000)

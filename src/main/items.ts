@@ -61,11 +61,11 @@ interface MediaFile {
   sourceId: number
   path: string
   itemId: number
-  hasMetadata: number
+  /** What an export says. Null if there is none, or it doesn't say. */
   takenAt: number | null
 }
 
-const MEDIA_FILE = 'source_id AS sourceId, path, item_id AS itemId, has_metadata AS hasMetadata, taken_at AS takenAt'
+const MEDIA_FILE = 'source_id AS sourceId, path, item_id AS itemId, taken_at AS takenAt'
 
 /**
  * Groups the still and the video of Live Photos and Motion Photos: files in one folder with the same name but for the
@@ -100,12 +100,13 @@ function regroup(db: Database.Database, changed: Set<number>): Map<number, Set<n
   /**
    * iPhones number their photos from 1 again after 9999, so an iCloud export can have a video with the name of a Live
    * Photo from years later. Unlike the video half of a Live Photo, it has an entry of its own, with another date. That
-   * holds for copies of the two as well, wherever they are and whether or not anything is said about those.
+   * holds for copies of the two as well, wherever they are and whether or not anything is said about those. A file
+   * without a known date says nothing either way, even if it has an entry.
    */
   const areUnrelated = memoize(
     (pair: { still: number; video: number }) => `${pair.still}/${pair.video}`,
     ({ still, video }) => {
-      const [stills, videos] = [still, video].map((id) => filesOf(id).filter((file) => file.hasMetadata)) as [MediaFile[], MediaFile[]]
+      const [stills, videos] = [still, video].map((id) => filesOf(id).filter(({ takenAt }) => takenAt !== null)) as [MediaFile[], MediaFile[]]
       if (stills.length === 0 || videos.length === 0) return false
       const datesOfStills = new Set(stills.map(({ takenAt }) => takenAt))
       const stillsByName = Map.groupBy(stills, nameOf)

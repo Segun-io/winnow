@@ -48,7 +48,8 @@ export async function reportICloud(db: Database.Database, folder: string): Promi
     'Photo Details rows that contradict another': sum(details, ({ ambiguous }) => ambiguous),
     'Photo Details rows with an unknown date': sum(details, ({ unknownDates }) => unknownDates),
     'Album rows without a file': sum(albums, ({ missing }) => missing),
-    'Album rows that fit several files': sum(albums, ({ ambiguous }) => ambiguous),
+    'Album rows that may mean another file': sum(albums, ({ ambiguous }) => ambiguous),
+    'CSV rows that are damaged': sum([...details, ...albums], ({ damaged }) => damaged),
     'CSV files that are damaged or lack a column': sum([...details, ...albums], ({ error }) => Number(error !== null)),
   }
 }
