@@ -47,7 +47,7 @@ test('adds a source of each kind, detected, with its media count', async ({ laun
   await app.willPick(join(exports.dir, 'icloud'))
   await app.page.getByRole('button', { name: 'Add source…' }).click()
   await expect(app.page.getByRole('alert')).toHaveText(/icloud already is the source “icloud”\.$/)
-  await expect(app.page.getByRole('listitem')).toHaveCount(4)
+  await expect(app.page.getByRole('listitem')).toHaveCount(exports.expected.sources.length)
 })
 
 test('keeps removed sources, kinds and labels as they were left after a restart', async ({ launch, exports }, testInfo) => {

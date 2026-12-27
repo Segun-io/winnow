@@ -171,7 +171,7 @@ test('groups the halves of the Live Photos and Motion Photos in the fixtures', a
   // Edited copies take Takeout's own rules.
   const isPair = (group: string) => expected.items.some((item) => item.group === group && item.type === 'video')
   const paired = expected.items.filter(({ group }) => group !== null && isPair(group))
-  expect(paired).toHaveLength(6)
+  expect(paired).toHaveLength(12)
   const byHash = (a: { hash: string }, b: { hash: string }) => a.hash.localeCompare(b.hash)
   expect(items().filter(({ group }) => group !== null).map(({ hash, group }) => ({ hash, group })).sort(byHash)).toEqual(
     paired.map(({ sha1, group }) => ({ hash: sha1, group })).sort(byHash),
