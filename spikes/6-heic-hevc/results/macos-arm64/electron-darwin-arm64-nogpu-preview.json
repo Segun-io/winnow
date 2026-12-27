@@ -1,0 +1,865 @@
+{
+  "machine": {
+    "platform": "darwin",
+    "arch": "arm64",
+    "osRelease": "27.0.0",
+    "osVersion": "Darwin Kernel Version 27.0.0: Tue Aug 11 21:02:57 PDT 2026; root:xnu-13432.1.9~1/RELEASE_ARM64_T8132",
+    "cpu": "Apple M4",
+    "electron": "45.8.2",
+    "chrome": "156.0.8078.159",
+    "node": "24.24.0",
+    "hardwareAcceleration": false,
+    "when": "2026-12-27T18:28:02.210Z"
+  },
+  "gpuFeatureStatus": {
+    "2d_canvas": "disabled_software",
+    "direct_rendering_display_compositor": "disabled_off_ok",
+    "gpu_compositing": "disabled_software",
+    "multiple_raster_threads": "disabled_off",
+    "opengl": "disabled_off",
+    "rasterization": "disabled_software",
+    "raw_draw": "disabled_off_ok",
+    "skia_graphite": "disabled_off",
+    "trees_in_viz": "disabled_off",
+    "video_decode": "disabled_software",
+    "video_encode": "disabled_software",
+    "webgl": "disabled_off",
+    "webgpu": "disabled_off",
+    "webnn": "disabled_off"
+  },
+  "videos": [
+    {
+      "file": "h264-1080p30.mp4",
+      "transport": "video/mp4",
+      "played": "3/3",
+      "size": "1920x1080",
+      "duration": 30,
+      "firstFrameMs": 57.1,
+      "loadedMetadataMs": 7.7,
+      "seekMs": 114.7,
+      "framesIn2s": 78,
+      "dropped": 0,
+      "pixelSpread": 136.7,
+      "runs": [
+        {
+          "played": true,
+          "loadedMetadataMs": 6,
+          "videoWidth": 1920,
+          "videoHeight": 1080,
+          "duration": 30,
+          "firstFrameMs": 137.4000005722046,
+          "playedAfterMs": 2393,
+          "seekMs": 114.69999980926514,
+          "seekLandedAt": 18.03,
+          "totalVideoFrames": 76,
+          "droppedVideoFrames": 0,
+          "currentTime": 18.03,
+          "pixelSpread": 136.66666666666666
+        },
+        {
+          "played": true,
+          "loadedMetadataMs": 7.699999809265137,
+          "videoWidth": 1920,
+          "videoHeight": 1080,
+          "duration": 30,
+          "firstFrameMs": 56.90000057220459,
+          "playedAfterMs": 2395.699999809265,
+          "seekMs": 113.90000057220459,
+          "seekLandedAt": 18.02,
+          "totalVideoFrames": 78,
+          "droppedVideoFrames": 0,
+          "currentTime": 18.02,
+          "pixelSpread": 136.66666666666666
+        },
+        {
+          "played": true,
+          "loadedMetadataMs": 8.40000057220459,
+          "videoWidth": 1920,
+          "videoHeight": 1080,
+          "duration": 30,
+          "firstFrameMs": 57.10000038146973,
+          "playedAfterMs": 2398.5,
+          "seekMs": 119.30000019073486,
+          "seekLandedAt": 18.03,
+          "totalVideoFrames": 78,
+          "droppedVideoFrames": 0,
+          "currentTime": 18.03,
+          "pixelSpread": 136.66666666666666
+        }
+      ]
+    },
+    {
+      "file": "hevc10-hlg-1080p30.mov",
+      "transport": "video/mp4",
+      "played": "0/3",
+      "runs": [
+        {
+          "played": false,
+          "loadedMetadataMs": 2.90000057220459,
+          "videoWidth": 0,
+          "videoHeight": 0,
+          "duration": 30,
+          "playedAfterMs": 2126.5,
+          "seeking": true,
+          "totalVideoFrames": 0,
+          "droppedVideoFrames": 0,
+          "currentTime": 30,
+          "pixelSpread": 0
+        },
+        {
+          "played": false,
+          "loadedMetadataMs": 10.59999942779541,
+          "videoWidth": 0,
+          "videoHeight": 0,
+          "duration": 30,
+          "playedAfterMs": 2125.2999992370605,
+          "seeking": true,
+          "totalVideoFrames": 0,
+          "droppedVideoFrames": 0,
+          "currentTime": 30,
+          "pixelSpread": 0
+        },
+        {
+          "played": false,
+          "loadedMetadataMs": 7.199999809265137,
+          "videoWidth": 0,
+          "videoHeight": 0,
+          "duration": 30,
+          "playedAfterMs": 2118.8999996185303,
+          "seeking": true,
+          "totalVideoFrames": 0,
+          "droppedVideoFrames": 0,
+          "currentTime": 30,
+          "pixelSpread": 0
+        }
+      ]
+    },
+    {
+      "file": "hevc10-hlg-1080p30.mov",
+      "transport": "ffmpeg preview",
+      "played": "3/3",
+      "size": "960x540",
+      "duration": 1.1,
+      "firstFrameMs": 211.6,
+      "loadedMetadataMs": 203.8,
+      "seekMs": 12.3,
+      "framesIn2s": 69,
+      "dropped": 0,
+      "pixelSpread": 142,
+      "runs": [
+        {
+          "played": true,
+          "loadedMetadataMs": 211.60000038146973,
+          "videoWidth": 960,
+          "videoHeight": 540,
+          "duration": 1.066667,
+          "firstFrameMs": 220.30000019073486,
+          "playedAfterMs": 2339,
+          "seekMs": 128.5,
+          "seekLandedAt": 0.08,
+          "totalVideoFrames": 70,
+          "droppedVideoFrames": 0,
+          "currentTime": 0.08,
+          "pixelSpread": 142.33333333333331
+        },
+        {
+          "played": true,
+          "loadedMetadataMs": 203.79999923706055,
+          "videoWidth": 960,
+          "videoHeight": 540,
+          "duration": 1.066667,
+          "firstFrameMs": 211.5999994277954,
+          "playedAfterMs": 2328.5999994277954,
+          "seekMs": 11.800000190734863,
+          "seekLandedAt": 0.01,
+          "totalVideoFrames": 69,
+          "droppedVideoFrames": 0,
+          "currentTime": 0.01,
+          "pixelSpread": 142
+        },
+        {
+          "played": true,
+          "loadedMetadataMs": 192,
+          "videoWidth": 960,
+          "videoHeight": 540,
+          "duration": 1.066667,
+          "firstFrameMs": 199,
+          "playedAfterMs": 2312.1000003814697,
+          "seekMs": 12.299999237060547,
+          "seekLandedAt": 0.01,
+          "totalVideoFrames": 69,
+          "droppedVideoFrames": 0,
+          "currentTime": 0.01,
+          "pixelSpread": 142
+        }
+      ]
+    },
+    {
+      "file": "hevc10-hlg-1080p30.mov",
+      "transport": "video/quicktime",
+      "played": "0/3",
+      "runs": [
+        {
+          "played": false,
+          "loadedMetadataMs": 2.8999996185302734,
+          "videoWidth": 0,
+          "videoHeight": 0,
+          "duration": 30,
+          "playedAfterMs": 2128,
+          "seeking": true,
+          "totalVideoFrames": 0,
+          "droppedVideoFrames": 0,
+          "currentTime": 30,
+          "pixelSpread": 0
+        },
+        {
+          "played": false,
+          "loadedMetadataMs": 7.300000190734863,
+          "videoWidth": 0,
+          "videoHeight": 0,
+          "duration": 30,
+          "playedAfterMs": 2119.199999809265,
+          "seeking": true,
+          "totalVideoFrames": 0,
+          "droppedVideoFrames": 0,
+          "currentTime": 30,
+          "pixelSpread": 0
+        },
+        {
+          "played": false,
+          "loadedMetadataMs": 8.300000190734863,
+          "videoWidth": 0,
+          "videoHeight": 0,
+          "duration": 30,
+          "playedAfterMs": 2134.699999809265,
+          "seeking": true,
+          "totalVideoFrames": 0,
+          "droppedVideoFrames": 0,
+          "currentTime": 30,
+          "pixelSpread": 0
+        }
+      ]
+    },
+    {
+      "file": "hevc8-1080p30.mov",
+      "transport": "video/mp4",
+      "played": "0/3",
+      "runs": [
+        {
+          "played": false,
+          "loadedMetadataMs": 7.299999237060547,
+          "videoWidth": 0,
+          "videoHeight": 0,
+          "duration": 30,
+          "playedAfterMs": 2119.8999996185303,
+          "seeking": true,
+          "totalVideoFrames": 0,
+          "droppedVideoFrames": 0,
+          "currentTime": 30,
+          "pixelSpread": 0
+        },
+        {
+          "played": false,
+          "loadedMetadataMs": 8.59999942779541,
+          "videoWidth": 0,
+          "videoHeight": 0,
+          "duration": 30,
+          "playedAfterMs": 2135.5,
+          "seeking": true,
+          "totalVideoFrames": 0,
+          "droppedVideoFrames": 0,
+          "currentTime": 30,
+          "pixelSpread": 0
+        },
+        {
+          "played": false,
+          "loadedMetadataMs": 8.299999237060547,
+          "videoWidth": 0,
+          "videoHeight": 0,
+          "duration": 30,
+          "playedAfterMs": 2134.2999992370605,
+          "seeking": true,
+          "totalVideoFrames": 0,
+          "droppedVideoFrames": 0,
+          "currentTime": 30,
+          "pixelSpread": 0
+        }
+      ]
+    },
+    {
+      "file": "hevc8-1080p30.mov",
+      "transport": "ffmpeg preview",
+      "played": "3/3",
+      "size": "960x540",
+      "duration": 1.1,
+      "firstFrameMs": 288.4,
+      "loadedMetadataMs": 279.4,
+      "seekMs": 6.7,
+      "framesIn2s": 69,
+      "dropped": 0,
+      "pixelSpread": 128,
+      "runs": [
+        {
+          "played": true,
+          "loadedMetadataMs": 286,
+          "videoWidth": 960,
+          "videoHeight": 540,
+          "duration": 1.066667,
+          "firstFrameMs": 293.19999980926514,
+          "playedAfterMs": 2401.800000190735,
+          "seekMs": 126.80000019073486,
+          "seekLandedAt": 0.08,
+          "totalVideoFrames": 69,
+          "droppedVideoFrames": 0,
+          "currentTime": 0.08,
+          "pixelSpread": 129.33333333333331
+        },
+        {
+          "played": true,
+          "loadedMetadataMs": 279.4000005722046,
+          "videoWidth": 960,
+          "videoHeight": 540,
+          "duration": 1.066667,
+          "firstFrameMs": 288.4000005722046,
+          "playedAfterMs": 2401.199999809265,
+          "seekMs": 6.700000762939453,
+          "seekLandedAt": 0,
+          "totalVideoFrames": 69,
+          "droppedVideoFrames": 0,
+          "currentTime": 0,
+          "pixelSpread": 128
+        },
+        {
+          "played": true,
+          "loadedMetadataMs": 269.80000019073486,
+          "videoWidth": 960,
+          "videoHeight": 540,
+          "duration": 1.066667,
+          "firstFrameMs": 282.6000003814697,
+          "playedAfterMs": 2382.5,
+          "seekMs": 6.600000381469727,
+          "seekLandedAt": 0,
+          "totalVideoFrames": 68,
+          "droppedVideoFrames": 0,
+          "currentTime": 0,
+          "pixelSpread": 128
+        }
+      ]
+    },
+    {
+      "file": "hevc8-1080p30.mov",
+      "transport": "video/quicktime",
+      "played": "0/3",
+      "runs": [
+        {
+          "played": false,
+          "loadedMetadataMs": 2.5,
+          "videoWidth": 0,
+          "videoHeight": 0,
+          "duration": 30,
+          "playedAfterMs": 2117.5,
+          "seeking": true,
+          "totalVideoFrames": 0,
+          "droppedVideoFrames": 0,
+          "currentTime": 30,
+          "pixelSpread": 0
+        },
+        {
+          "played": false,
+          "loadedMetadataMs": 10.299999237060547,
+          "videoWidth": 0,
+          "videoHeight": 0,
+          "duration": 30,
+          "playedAfterMs": 2134.8999996185303,
+          "seeking": true,
+          "totalVideoFrames": 0,
+          "droppedVideoFrames": 0,
+          "currentTime": 30,
+          "pixelSpread": 0
+        },
+        {
+          "played": false,
+          "loadedMetadataMs": 8.90000057220459,
+          "videoWidth": 0,
+          "videoHeight": 0,
+          "duration": 30,
+          "playedAfterMs": 2134.4000005722046,
+          "seeking": true,
+          "totalVideoFrames": 0,
+          "droppedVideoFrames": 0,
+          "currentTime": 30,
+          "pixelSpread": 0
+        }
+      ]
+    },
+    {
+      "file": "hevc8-2160p30.mov",
+      "transport": "video/mp4",
+      "played": "0/3",
+      "runs": [
+        {
+          "played": false,
+          "loadedMetadataMs": 8.300000190734863,
+          "videoWidth": 0,
+          "videoHeight": 0,
+          "duration": 30,
+          "playedAfterMs": 2133,
+          "seeking": true,
+          "totalVideoFrames": 0,
+          "droppedVideoFrames": 0,
+          "currentTime": 30,
+          "pixelSpread": 0
+        },
+        {
+          "played": false,
+          "loadedMetadataMs": 8.800000190734863,
+          "videoWidth": 0,
+          "videoHeight": 0,
+          "duration": 30,
+          "playedAfterMs": 2131.0999994277954,
+          "seeking": true,
+          "totalVideoFrames": 0,
+          "droppedVideoFrames": 0,
+          "currentTime": 30,
+          "pixelSpread": 0
+        },
+        {
+          "played": false,
+          "loadedMetadataMs": 13,
+          "videoWidth": 0,
+          "videoHeight": 0,
+          "duration": 30,
+          "playedAfterMs": 2134.300000190735,
+          "seeking": true,
+          "totalVideoFrames": 0,
+          "droppedVideoFrames": 0,
+          "currentTime": 30,
+          "pixelSpread": 0
+        }
+      ]
+    },
+    {
+      "file": "hevc8-2160p30.mov",
+      "transport": "ffmpeg preview",
+      "played": "3/3",
+      "size": "960x540",
+      "duration": 1.1,
+      "firstFrameMs": 403.5,
+      "loadedMetadataMs": 395.4,
+      "seekMs": 128.8,
+      "framesIn2s": 74,
+      "dropped": 0,
+      "pixelSpread": 114.3,
+      "runs": [
+        {
+          "played": true,
+          "loadedMetadataMs": 395.3999996185303,
+          "videoWidth": 960,
+          "videoHeight": 540,
+          "duration": 1.066667,
+          "firstFrameMs": 403.5,
+          "playedAfterMs": 2787.5,
+          "seekMs": 128.80000019073486,
+          "seekLandedAt": 0.08,
+          "totalVideoFrames": 74,
+          "droppedVideoFrames": 0,
+          "currentTime": 0.08,
+          "pixelSpread": 114.33333333333334
+        },
+        {
+          "played": true,
+          "loadedMetadataMs": 418.5,
+          "videoWidth": 960,
+          "videoHeight": 540,
+          "duration": 1.066667,
+          "firstFrameMs": 427.5,
+          "playedAfterMs": 2806.1000003814697,
+          "seekMs": 129.60000038146973,
+          "seekLandedAt": 0.08,
+          "totalVideoFrames": 74,
+          "droppedVideoFrames": 0,
+          "currentTime": 0.08,
+          "pixelSpread": 114.33333333333334
+        },
+        {
+          "played": true,
+          "loadedMetadataMs": 380.19999980926514,
+          "videoWidth": 960,
+          "videoHeight": 540,
+          "duration": 1.066667,
+          "firstFrameMs": 386.80000019073486,
+          "playedAfterMs": 2760.300000190735,
+          "seekMs": 128.0999994277954,
+          "seekLandedAt": 0.08,
+          "totalVideoFrames": 74,
+          "droppedVideoFrames": 0,
+          "currentTime": 0.08,
+          "pixelSpread": 114.33333333333334
+        }
+      ]
+    },
+    {
+      "file": "hevc8-2160p30.mov",
+      "transport": "video/quicktime",
+      "played": "0/3",
+      "runs": [
+        {
+          "played": false,
+          "loadedMetadataMs": 14.600000381469727,
+          "videoWidth": 0,
+          "videoHeight": 0,
+          "duration": 30,
+          "playedAfterMs": 2137.800000190735,
+          "seeking": true,
+          "totalVideoFrames": 0,
+          "droppedVideoFrames": 0,
+          "currentTime": 30,
+          "pixelSpread": 0
+        },
+        {
+          "played": false,
+          "loadedMetadataMs": 10.5,
+          "videoWidth": 0,
+          "videoHeight": 0,
+          "duration": 30,
+          "playedAfterMs": 2130.2999992370605,
+          "seeking": true,
+          "totalVideoFrames": 0,
+          "droppedVideoFrames": 0,
+          "currentTime": 30,
+          "pixelSpread": 0
+        },
+        {
+          "played": false,
+          "loadedMetadataMs": 10.699999809265137,
+          "videoWidth": 0,
+          "videoHeight": 0,
+          "duration": 30,
+          "playedAfterMs": 2126.8999996185303,
+          "seeking": true,
+          "totalVideoFrames": 0,
+          "droppedVideoFrames": 0,
+          "currentTime": 30,
+          "pixelSpread": 0
+        }
+      ]
+    },
+    {
+      "file": "video/immich-train.mov",
+      "transport": "video/mp4",
+      "played": "0/3",
+      "runs": [
+        {
+          "played": false,
+          "loadedMetadataMs": 8.09999942779541,
+          "videoWidth": 0,
+          "videoHeight": 0,
+          "duration": 21.738333,
+          "playedAfterMs": 2128,
+          "seeking": true,
+          "totalVideoFrames": 0,
+          "droppedVideoFrames": 0,
+          "currentTime": 21.74,
+          "pixelSpread": 0
+        },
+        {
+          "played": false,
+          "loadedMetadataMs": 9.59999942779541,
+          "videoWidth": 0,
+          "videoHeight": 0,
+          "duration": 21.738333,
+          "playedAfterMs": 2128.5999994277954,
+          "seeking": true,
+          "totalVideoFrames": 0,
+          "droppedVideoFrames": 0,
+          "currentTime": 21.74,
+          "pixelSpread": 0
+        },
+        {
+          "played": false,
+          "loadedMetadataMs": 7.800000190734863,
+          "videoWidth": 0,
+          "videoHeight": 0,
+          "duration": 21.738333,
+          "playedAfterMs": 2127.7000007629395,
+          "seeking": true,
+          "totalVideoFrames": 0,
+          "droppedVideoFrames": 0,
+          "currentTime": 21.74,
+          "pixelSpread": 0
+        }
+      ]
+    },
+    {
+      "file": "video/immich-train.mov",
+      "transport": "ffmpeg preview",
+      "played": "3/3",
+      "size": "304x540",
+      "duration": 0.5,
+      "firstFrameMs": 352.7,
+      "loadedMetadataMs": 344.2,
+      "framesIn2s": 127,
+      "dropped": 0,
+      "pixelSpread": 226.7,
+      "runs": [
+        {
+          "played": true,
+          "loadedMetadataMs": 326.9000005722046,
+          "videoWidth": 304,
+          "videoHeight": 540,
+          "duration": 0.533867,
+          "firstFrameMs": 333.4000005722046,
+          "playedAfterMs": 2440.5,
+          "totalVideoFrames": 127,
+          "droppedVideoFrames": 0,
+          "currentTime": 2.07,
+          "pixelSpread": 225
+        },
+        {
+          "played": true,
+          "loadedMetadataMs": 348.30000019073486,
+          "videoWidth": 304,
+          "videoHeight": 540,
+          "duration": 0.533867,
+          "firstFrameMs": 357.5,
+          "playedAfterMs": 2468.6000003814697,
+          "totalVideoFrames": 127,
+          "droppedVideoFrames": 0,
+          "currentTime": 2.07,
+          "pixelSpread": 226.66666666666666
+        },
+        {
+          "played": true,
+          "loadedMetadataMs": 344.20000076293945,
+          "videoWidth": 304,
+          "videoHeight": 540,
+          "duration": 0.533867,
+          "firstFrameMs": 352.70000076293945,
+          "playedAfterMs": 2467.4000005722046,
+          "totalVideoFrames": 127,
+          "droppedVideoFrames": 0,
+          "currentTime": 2.08,
+          "pixelSpread": 226.66666666666666
+        }
+      ]
+    },
+    {
+      "file": "video/immich-train.mov",
+      "transport": "video/quicktime",
+      "played": "0/3",
+      "runs": [
+        {
+          "played": false,
+          "loadedMetadataMs": 5.5,
+          "videoWidth": 0,
+          "videoHeight": 0,
+          "duration": 21.738333,
+          "playedAfterMs": 2123.7999992370605,
+          "seeking": true,
+          "totalVideoFrames": 0,
+          "droppedVideoFrames": 0,
+          "currentTime": 21.74,
+          "pixelSpread": 0
+        },
+        {
+          "played": false,
+          "loadedMetadataMs": 9.100000381469727,
+          "videoWidth": 0,
+          "videoHeight": 0,
+          "duration": 21.738333,
+          "playedAfterMs": 2127,
+          "seeking": true,
+          "totalVideoFrames": 0,
+          "droppedVideoFrames": 0,
+          "currentTime": 21.74,
+          "pixelSpread": 0
+        },
+        {
+          "played": false,
+          "loadedMetadataMs": 10.199999809265137,
+          "videoWidth": 0,
+          "videoHeight": 0,
+          "duration": 21.738333,
+          "playedAfterMs": 2127.699999809265,
+          "seeking": true,
+          "totalVideoFrames": 0,
+          "droppedVideoFrames": 0,
+          "currentTime": 21.74,
+          "pixelSpread": 0
+        }
+      ]
+    },
+    {
+      "file": "video/photoprism-quicktime-hvc1.mov",
+      "transport": "video/mp4",
+      "played": "0/3",
+      "runs": [
+        {
+          "played": false,
+          "loadedMetadataMs": 5.40000057220459,
+          "videoWidth": 0,
+          "videoHeight": 0,
+          "duration": 1.166667,
+          "totalVideoFrames": 0,
+          "droppedVideoFrames": 0,
+          "currentTime": 1.17,
+          "pixelSpread": 0
+        },
+        {
+          "played": false,
+          "loadedMetadataMs": 5.699999809265137,
+          "videoWidth": 0,
+          "videoHeight": 0,
+          "duration": 1.166667,
+          "totalVideoFrames": 0,
+          "droppedVideoFrames": 0,
+          "currentTime": 1.17,
+          "pixelSpread": 0
+        },
+        {
+          "played": false,
+          "loadedMetadataMs": 6.40000057220459,
+          "videoWidth": 0,
+          "videoHeight": 0,
+          "duration": 1.166667,
+          "totalVideoFrames": 0,
+          "droppedVideoFrames": 0,
+          "currentTime": 1.17,
+          "pixelSpread": 0
+        }
+      ]
+    },
+    {
+      "file": "video/photoprism-quicktime-hvc1.mov",
+      "transport": "ffmpeg preview",
+      "played": "3/3",
+      "size": "304x540",
+      "duration": 1.1,
+      "firstFrameMs": 125.3,
+      "loadedMetadataMs": 118.9,
+      "framesIn2s": 35,
+      "dropped": 0,
+      "pixelSpread": 211,
+      "runs": [
+        {
+          "played": true,
+          "loadedMetadataMs": 118.90000057220459,
+          "videoWidth": 304,
+          "videoHeight": 540,
+          "duration": 1.069638,
+          "firstFrameMs": 125.30000019073486,
+          "totalVideoFrames": 35,
+          "droppedVideoFrames": 0,
+          "currentTime": 1.23,
+          "pixelSpread": 211
+        },
+        {
+          "played": true,
+          "loadedMetadataMs": 116,
+          "videoWidth": 304,
+          "videoHeight": 540,
+          "duration": 1.069638,
+          "firstFrameMs": 117.89999961853027,
+          "totalVideoFrames": 35,
+          "droppedVideoFrames": 0,
+          "currentTime": 1.23,
+          "pixelSpread": 211
+        },
+        {
+          "played": true,
+          "loadedMetadataMs": 121.29999923706055,
+          "videoWidth": 304,
+          "videoHeight": 540,
+          "duration": 1.069638,
+          "firstFrameMs": 128.89999961853027,
+          "totalVideoFrames": 35,
+          "droppedVideoFrames": 0,
+          "currentTime": 1.23,
+          "pixelSpread": 211
+        }
+      ]
+    },
+    {
+      "file": "video/photoprism-quicktime-hvc1.mov",
+      "transport": "video/quicktime",
+      "played": "0/3",
+      "runs": [
+        {
+          "played": false,
+          "loadedMetadataMs": 7.100000381469727,
+          "videoWidth": 0,
+          "videoHeight": 0,
+          "duration": 1.166667,
+          "totalVideoFrames": 0,
+          "droppedVideoFrames": 0,
+          "currentTime": 1.17,
+          "pixelSpread": 0
+        },
+        {
+          "played": false,
+          "loadedMetadataMs": 7,
+          "videoWidth": 0,
+          "videoHeight": 0,
+          "duration": 1.166667,
+          "totalVideoFrames": 0,
+          "droppedVideoFrames": 0,
+          "currentTime": 1.17,
+          "pixelSpread": 0
+        },
+        {
+          "played": false,
+          "loadedMetadataMs": 8.600000381469727,
+          "videoWidth": 0,
+          "videoHeight": 0,
+          "duration": 1.166667,
+          "totalVideoFrames": 0,
+          "droppedVideoFrames": 0,
+          "currentTime": 1.17,
+          "pixelSpread": 0
+        }
+      ]
+    }
+  ],
+  "heic": [],
+  "gpu": {
+    "error": "Error: GPU access not allowed. Reason: GPU access is disabled through commandline switch --disable-gpu and --disable-software-rasterizer."
+  },
+  "support": {
+    "canPlayType": {
+      "H.264 High (avc1.640028) mp4": "probably",
+      "HEVC Main 8-bit (hvc1.1.6.L120.90) mp4": "(empty = no)",
+      "HEVC Main10 (hvc1.2.4.L120.90) mp4": "(empty = no)",
+      "HEVC Main 4K (hvc1.1.6.L153.90) mp4": "(empty = no)",
+      "HEVC hev1 (hev1.1.6.L120.90) mp4": "(empty = no)",
+      "video/quicktime (no codecs)": "(empty = no)",
+      "video/quicktime + hvc1": "(empty = no)"
+    },
+    "mediaCapabilities": {
+      "HEVC Main 1080p30": {
+        "supported": false,
+        "smooth": false,
+        "powerEfficient": false
+      },
+      "HEVC Main10 1080p60": {
+        "supported": false,
+        "smooth": false,
+        "powerEfficient": false
+      },
+      "HEVC Main 2160p30": {
+        "supported": false,
+        "smooth": false,
+        "powerEfficient": false
+      },
+      "H.264 1080p30": {
+        "supported": true,
+        "smooth": true,
+        "powerEfficient": false
+      }
+    },
+    "webCodecs": {
+      "HEVC Main, prefer-hardware": false,
+      "HEVC Main, prefer-software": false
+    },
+    "imageDecoderHeic": false
+  }
+}

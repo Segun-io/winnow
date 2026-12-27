@@ -8,6 +8,7 @@ const path = require('node:path')
 const os = require('node:os')
 const { pathToFileURL } = require('node:url')
 const { Readable } = require('node:stream')
+const { spawn } = require('node:child_process')
 
 function parseArgs(argv) {
   const args = {}
@@ -21,7 +22,7 @@ function parseArgs(argv) {
 }
 const args = parseArgs(process.argv.slice(2))
 if (!args.data || !args.gen || !args.out) {
-  console.error('usage: electron electron-test/main.cjs --data <dataDir> --gen <genDir> --out <outDir> [--no-gpu]')
+  console.error('usage: electron electron-test/main.cjs --data <dataDir> --gen <genDir> --out <outDir> [--no-gpu] [--preview-ffmpeg <ffmpeg>] [--videos-only]')
   process.exit(2)
 }
 const RUNS = Number(args.runs ?? 3)
@@ -36,7 +37,20 @@ const roots = { data: path.resolve(args.data), gen: path.resolve(args.gen), app:
 /** spike://app/<root>/<relative path>?mime=<override>, with Range support, the way the app's winnow://media would serve. */
 async function serve(request) {
   const url = new URL(request.url)
-  const [, rootName, ...rest] = decodeURIComponent(url.pathname).split('/')
+  let [, rootName, ...rest] = decodeURIComponent(url.pathname).split('/')
+  if (rootName === 'preview') {
+    // The fallback: a 540p H.264 fragmented MP4 made by ffmpeg while it is being played.
+    const source = path.join(roots[rest[0]], ...rest.slice(1))
+    const child = spawn(
+      args['preview-ffmpeg'],
+      ['-hide_banner', '-loglevel', 'error', '-nostdin', '-i', source, '-map', '0:v:0', '-map', '0:a:0?', '-vf', 'scale=-2:540', '-pix_fmt', 'yuv420p',
+        '-c:v', 'libx264', '-preset', 'veryfast', '-crf', '28', '-g', '30', '-c:a', 'aac', '-b:a', '96k', '-ac', '2',
+        '-movflags', 'frag_keyframe+empty_moov+default_base_moof', '-f', 'mp4', 'pipe:1'],
+      { stdio: ['ignore', 'pipe', 'ignore'], windowsHide: true },
+    )
+    request.signal?.addEventListener('abort', () => child.kill())
+    return new Response(Readable.toWeb(child.stdout), { status: 200, headers: { 'content-type': 'video/mp4' } })
+  }
   const root = roots[rootName]
   if (!root) return new Response('unknown root', { status: 404 })
   const file = path.join(root, ...rest)
@@ -126,6 +140,8 @@ async function main() {
     // The page is on the custom protocol, like the app's renderer; file:// media is refused from there
     // ("Media load rejected by URL safety check"), so only the custom protocol is tested.
     const transports = [{ label: 'video/mp4', url: `spike://app/${video.root}/${video.name}?mime=video/mp4` }]
+    // Optional: play the ffmpeg-made H.264 preview stream instead (pass --preview-ffmpeg <binary>).
+    if (args['preview-ffmpeg'] && !/h264/.test(video.name)) transports.push({ label: 'ffmpeg preview', url: `spike://app/preview/${video.root}/${video.name}?mime=video/mp4` })
     if (/\.mov$/i.test(file)) transports.push({ label: 'video/quicktime', url: `spike://app/${video.root}/${video.name}?mime=video/quicktime` })
     for (const transport of transports) {
       const runs = []
@@ -158,7 +174,7 @@ async function main() {
   }
 
   // ---- HEIC: <img>, nativeImage.createFromPath, nativeImage.createThumbnailFromPath -----------------------------
-  const heics = await listFiles(path.join(roots.data, 'heic'), /\.(heic|heif|hif)$/i)
+  const heics = args['videos-only'] ? [] : await listFiles(path.join(roots.data, 'heic'), /\.(heic|heif|hif)$/i)
   const outDir = path.resolve(args.out)
   await fsp.mkdir(outDir, { recursive: true })
   const copyDir = path.join(outDir, 'tmp-native')
@@ -196,7 +212,7 @@ async function main() {
   }
 
   await fsp.rm(copyDir, { recursive: true, force: true })
-  const reportPath = path.join(outDir, `electron-${process.platform}-${process.arch}${args['no-gpu'] ? '-nogpu' : ''}.json`)
+  const reportPath = path.join(outDir, `electron-${process.platform}-${process.arch}${args['no-gpu'] ? '-nogpu' : ''}${args['preview-ffmpeg'] ? '-preview' : ''}.json`)
   await fsp.writeFile(reportPath, JSON.stringify(report, null, 2))
   console.log(`report: ${reportPath}`)
   app.quit()
