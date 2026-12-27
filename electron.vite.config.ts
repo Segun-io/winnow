@@ -1,0 +1,32 @@
+import react from '@vitejs/plugin-react'
+import { defineConfig } from 'electron-vite'
+import type { Plugin } from 'vite'
+
+/** Build only: the dev server needs inline scripts and a websocket for hot reload. */
+const contentSecurityPolicy: Plugin = {
+  name: 'content-security-policy',
+  apply: 'build',
+  transformIndexHtml: () => [
+    {
+      tag: 'meta',
+      attrs: { 'http-equiv': 'Content-Security-Policy', content: "default-src 'self'" },
+      injectTo: 'head-prepend',
+    },
+  ],
+}
+
+export default defineConfig(({ command }) => {
+  // electron-vite starts Electron with the CLI's environment, including on restarts.
+  if (command === 'serve') delete process.env.ELECTRON_RUN_AS_NODE
+
+  return {
+    main: {},
+    preload: {
+      build: {
+        // A sandboxed preload script has to be CommonJS.
+        rollupOptions: { output: { format: 'cjs', entryFileNames: '[name].cjs' } },
+      },
+    },
+    renderer: { plugins: [react(), contentSecurityPolicy] },
+  }
+})

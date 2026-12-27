@@ -1,0 +1,42 @@
+:root {
+  color-scheme: light dark;
+  font: 15px/1.5 system-ui, sans-serif;
+}
+
+main {
+  max-width: 40rem;
+  margin: 0 auto;
+  padding: 3rem 1.5rem;
+}
+
+h1 {
+  margin: 0;
+  font-size: 1.5rem;
+}
+
+ul {
+  margin: 1.5rem 0 0;
+  padding: 0;
+  list-style: none;
+}
+
+li {
+  display: grid;
+  grid-template-columns: 6rem 4rem 1fr;
+  gap: 1rem;
+  padding: 0.75rem 0;
+  border-top: 1px solid light-dark(#ddd, #444);
+}
+
+.state {
+  font-weight: 600;
+  color: light-dark(#1a7f37, #4ac26b);
+}
+
+li[data-ok='false'] .state {
+  color: light-dark(#b42318, #ff8a80);
+}
+
+.detail {
+  overflow-wrap: anywhere;
+}

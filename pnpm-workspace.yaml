@@ -1,0 +1,6 @@
+# Dependencies allowed (or not) to run install scripts.
+allowBuilds:
+  # Downloads the ffmpeg binary.
+  ffmpeg-static: true
+  # Only used for Squirrel.Windows installers, which we don't build.
+  electron-winstaller: false
