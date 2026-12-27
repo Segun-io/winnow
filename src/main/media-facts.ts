@@ -5,6 +5,7 @@ import sharp from 'sharp'
 import { hasContainerDate, readContainerDate } from './container-date'
 import { findFfmpeg } from './ffmpeg'
 import { isRaw, mediaType } from './media-types'
+import { isRealDate } from './real-date'
 
 /** What a media file's own content says about it. Null is what it doesn't say, or what can't be read. */
 export interface MediaFacts {
@@ -70,9 +71,11 @@ export function parseExifDate(date: unknown, offset: unknown): number | null {
   const parts = typeof date === 'string' && /^(\d{4})[:-](\d\d)[:-](\d\d)[ T](\d\d:\d\d:\d\d)/.exec(date)
   if (!parts) return null
   const [, year, month, day, time] = parts
+  const written = `${year}-${month}-${day}T${time}`
+  // Such as the zeros that cameras write when their clock isn't set.
+  if (!isRealDate(written)) return null
   const zone = typeof offset === 'string' ? (/^[+-]\d\d:\d\d/.exec(offset)?.[0] ?? '') : ''
-  // Not a number for the zeros that cameras write when their clock isn't set.
-  const parsed = Date.parse(`${year}-${month}-${day}T${time}${zone}`)
+  const parsed = Date.parse(`${written}${zone}`)
   return Number.isNaN(parsed) ? null : parsed
 }
 

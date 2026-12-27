@@ -17,6 +17,7 @@ import { stat } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { basename, dirname, join } from 'node:path'
 import { setImmediate as nextTurn, setTimeout as delay } from 'node:timers/promises'
+import sharp from 'sharp'
 import { afterAll, afterEach, beforeAll, beforeEach, expect, test, vi } from 'vitest'
 import type { Expected } from '../../scripts/fixtures/expected.ts'
 import { generateFixtures } from '../../scripts/fixtures/generate.ts'
@@ -193,6 +194,21 @@ test('dates items by EXIF, by the date in a video, and by the file where there i
   expect(items().find((item) => item.id === itemAt('a.png'))).toMatchObject({
     capturedAt: Math.floor(statSync(join(dir, 'a.png')).mtimeMs),
   })
+})
+
+test('dates a photo by its file if its EXIF date does not exist', async () => {
+  const photo = (date: string) => {
+    const image = sharp({ create: { width: 3, height: 2, channels: 3, background: 'red' } }).jpeg()
+    return image.withExifMerge({ IFD2: { DateTimeOriginal: date, OffsetTimeOriginal: '+00:00' } }).toBuffer()
+  }
+  const dir = folder('export', {
+    'real.jpg': await photo('2023:02:28 10:00:00'),
+    'impossible.jpg': await photo('2023:02:30 10:00:00'),
+  })
+  for (const name of ['real.jpg', 'impossible.jpg']) utimesSync(join(dir, name), 1000, 1000)
+  await addAndScan(dir)
+  expect(dateOf('real.jpg')).toBe(Date.parse('2023-02-28T10:00:00Z'))
+  expect(dateOf('impossible.jpg')).toBe(1_000_000)
 })
 
 /** What is known of the items in a source, in the terms of `expected.json`. */
