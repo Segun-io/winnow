@@ -1,7 +1,7 @@
-import { type ReactNode, useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { type MouseEvent, type ReactNode, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import type { Decision, ReviewItem } from '../../shared/api'
-import { ItemView } from './ItemView'
-import { type Filter, NO_PROGRESS, queueOf } from './queue'
+import { ItemView, type Visit } from './ItemView'
+import { type Filter, matches, NO_PROGRESS, queueOf } from './queue'
 
 /** How many of the next items get ready while the user looks at one. */
 const PRELOADED = 5
@@ -44,23 +44,31 @@ interface Props {
  * What is on the screen changes only when the user does something. Whatever a scan finds meanwhile, a key pressed in that
  * moment can't hit another item than the one it was meant for. If the item itself has changed, the main process refuses
  * the decision, and only then the item is shown as it is now.
+ *
+ * Whether something may be decided now is up to `decide` alone, however the user asked for it.
  */
 export function SwipeView(props: Props) {
   const { items, filter, placeName, onDecide, onUndo, onReload, onMessage, onError, summary, toolbar } = props
   const [progress, setProgress] = useState(NO_PROGRESS)
-  /** As it is on the screen. Undefined to go on with the next. */
-  const [current, setCurrent] = useState<ReviewItem>()
-  const [seen, setSeen] = useState<ReviewItem>()
+  /** To what is on the screen. Undefined to go on with the next. */
+  const [visit, setVisit] = useState<Visit>()
+  const current = visit?.item
+  /** The visit in which all pictures are on the screen, and have been for long enough. Another one doesn't count. */
+  const [seen, setSeen] = useState<Visit>()
   const steps = useRef<Step[]>([])
-  /** What is being done, unless it is over. Resolves to whether it worked. */
+  /** What is being done, until the window shows what came of it. Resolves to whether it worked. */
   const pending = useRef<Promise<boolean>>(null)
+  const [finished, setFinished] = useState<Promise<boolean>>()
+  useLayoutEffect(() => {
+    if (pending.current === finished) pending.current = null
+  }, [finished])
 
   const { done, waiting } = useMemo(() => queueOf(items, filter, progress), [items, filter, progress])
-  if (!current && waiting[0]) setCurrent(waiting[0])
+  if (!visit && waiting[0]) setVisit({ item: waiting[0] })
   const rest = current ? waiting.filter(({ hash }) => hash !== current.hash) : waiting
   const mounted = [...(current ? [current] : []), ...rest.slice(0, PRELOADED)]
   const position = done.filter(({ hash }) => hash !== current?.hash).length + 1
-  const isSeen = current !== undefined && seen === current
+  const isSeen = visit !== undefined && seen === visit
 
   const hashes = mounted.map(({ hash }) => hash).join()
   useEffect(() => {
@@ -68,10 +76,12 @@ export function SwipeView(props: Props) {
     if (hashes) void window.winnow.setVisibleItems(hashes.split(',')).catch(console.error)
   }, [hashes])
 
-  const seenTimer = useRef<ReturnType<typeof setTimeout>>(undefined)
-  const onReady = useCallback((item: ReviewItem) => {
-    clearTimeout(seenTimer.current)
-    seenTimer.current = setTimeout(() => setSeen(item), SEEN_AFTER_MS)
+  const onVisible = useCallback((visit: Visit) => {
+    const timer = setTimeout(() => setSeen(visit), SEEN_AFTER_MS)
+    return () => {
+      clearTimeout(timer)
+      setSeen(undefined)
+    }
   }, [])
 
   const act = async (action: () => Promise<boolean>) => {
@@ -79,13 +89,13 @@ export function SwipeView(props: Props) {
     const run = async () => (await previous) !== false && (await action())
     const latest = (pending.current = run())
     await latest
-    if (pending.current === latest) pending.current = null
+    setFinished(latest)
   }
 
   /** Shows the item as it is now, or goes on if it no longer is one of these. */
   const showAgain = async ({ hash }: ReviewItem) => {
     const items = await onReload()
-    if (items) setCurrent(queueOf(items, filter, progress).waiting.find((item) => item.hash === hash))
+    if (items) setVisit(visitTo(queueOf(items, filter, progress).waiting.find((item) => item.hash === hash)))
   }
   const onOutdated = (item: ReviewItem) => {
     if (pending.current) return
@@ -95,19 +105,24 @@ export function SwipeView(props: Props) {
     })
   }
 
-  const decide = async (decision: Decision) => {
+  /**
+   * `pressedIn` is the visit that was `seen` when the user pressed the key or the mouse button for this. They may let go
+   * only when another item is there, and it isn't about that one.
+   */
+  const decide = async (decision: Decision, pressedIn: Visit | null | undefined) => {
     // Not kept for later: by then, another item is shown.
-    if (pending.current || !current || !isSeen) return
+    if (pending.current || !visit || !isSeen || pressedIn !== visit) return
+    const { item } = visit
     await act(async () => {
-      const hasChanged = await onDecide(current, decision)
+      const hasChanged = await onDecide(item, decision)
       if (hasChanged === null) {
-        await showAgain(current)
+        await showAgain(item)
         return false
       }
-      const { hash } = current
+      const { hash } = item
       steps.current.push(hasChanged ? { kind: 'decided' } : { kind: 'confirmed', hash })
       setProgress((progress) => ({ ...progress, decided: new Map(progress.decided).set(hash, decision) }))
-      setCurrent(undefined)
+      setVisit(undefined)
       return true
     })
   }
@@ -117,7 +132,7 @@ export function SwipeView(props: Props) {
     const { hash, name } = current
     steps.current.push({ kind: 'skipped', hash, wasAt: progress.skipped.indexOf(hash) })
     setProgress({ ...progress, skipped: [...progress.skipped.filter((other) => other !== hash), hash] })
-    setCurrent(undefined)
+    setVisit(undefined)
     onMessage(`Skipped ${name}. It comes again at the end.`)
   }
 
@@ -133,8 +148,8 @@ export function SwipeView(props: Props) {
           if (step.wasAt >= 0) skipped.splice(step.wasAt, 0, hash)
           return { ...progress, skipped }
         })
-        const item = items.find((item) => item.hash === hash)
-        setCurrent(item)
+        const item = items.find((item) => item.hash === hash && matches(filter, item))
+        setVisit(visitTo(item))
         onMessage(item ? `Went back to ${item.name}.` : '')
         return true
       }
@@ -145,14 +160,39 @@ export function SwipeView(props: Props) {
       if (!now) return true
       const decided = without(progress.decided, undone)
       setProgress((progress) => ({ ...progress, decided: without(progress.decided, undone) }))
-      // It can also be about another folder, or be from before.
-      const [first] = queueOf(now, filter, { ...progress, decided }).waiting.filter(({ hash }) => undone.includes(hash))
-      if (first) setCurrent(first)
+      const { waiting } = queueOf(now, filter, { ...progress, decided })
+      // An action in the folder view can have been about the whole library.
+      const hashes = new Set(undone)
+      const first = waiting.find(({ hash }) => hashes.has(hash))
+      // It can also be about another folder, or have put what is shown here back out of the filter.
+      setVisit((visit) => visitTo(first ?? waiting.find(({ hash }) => hash === visit?.item.hash)))
       return true
     })
 
-  useEffect(() => {
+  /** As `pressedIn` of `decide`, for the last press of the mouse. */
+  const pointerPressedIn = useRef<Visit>(undefined)
+  /** And of a key on a button. Null if nothing was `seen`, and undefined if there was no key: a screen reader needs none. */
+  const keyPressedIn = useRef<Visit | null>(undefined)
+  const onClick = ({ detail }: MouseEvent, decision: Decision) => {
+    const keyIn = keyPressedIn.current === undefined ? seen : keyPressedIn.current
+    void decide(decision, detail > 0 ? pointerPressedIn.current : keyIn)
+  }
+
+  useLayoutEffect(() => {
+    const onPointerDown = () => {
+      pointerPressedIn.current = seen
+    }
+    // After those of the buttons.
+    const onAnyClick = () => {
+      keyPressedIn.current = undefined
+    }
     const onKeyDown = (event: KeyboardEvent) => {
+      if (event.target instanceof HTMLButtonElement && (event.key === 'Enter' || event.key === ' ')) {
+        // Held down, Enter would click again and again.
+        if (event.repeat && event.key === 'Enter') event.preventDefault()
+        if (!event.repeat) keyPressedIn.current = seen ?? null
+        return
+      }
       const key = event.key.toLowerCase()
       const isUndo = key === 'z' && !event.shiftKey && !event.altKey
       const isPlain = !event.metaKey && !event.ctrlKey && !event.altKey && !event.shiftKey
@@ -164,10 +204,16 @@ export function SwipeView(props: Props) {
       // Held down, it would go through one item after the other.
       if (!event.repeat) void action()
     }
-    const stage = () => decide('staged')
-    const discard = () => decide('discarded')
+    const stage = () => decide('staged', seen)
+    const discard = () => decide('discarded', seen)
+    window.addEventListener('pointerdown', onPointerDown, { capture: true })
+    window.addEventListener('click', onAnyClick)
     window.addEventListener('keydown', onKeyDown, { capture: true })
-    return () => window.removeEventListener('keydown', onKeyDown, { capture: true })
+    return () => {
+      window.removeEventListener('pointerdown', onPointerDown, { capture: true })
+      window.removeEventListener('click', onAnyClick)
+      window.removeEventListener('keydown', onKeyDown, { capture: true })
+    }
   })
 
   return (
@@ -176,13 +222,13 @@ export function SwipeView(props: Props) {
       <div className="toolbar" onMouseDown={(event) => event.preventDefault()}>
         {toolbar}
         <div className="filters" role="group" aria-label="Decide">
-          <button aria-disabled={!isSeen} aria-keyshortcuts="ArrowLeft" onClick={() => void decide('discarded')}>
+          <button aria-disabled={!isSeen} aria-keyshortcuts="ArrowLeft" onClick={(event) => onClick(event, 'discarded')}>
             <kbd>←</kbd> Discard
           </button>
           <button aria-disabled={!current} aria-keyshortcuts="ArrowDown" onClick={skip}>
             <kbd>↓</kbd> Skip
           </button>
-          <button aria-disabled={!isSeen} aria-keyshortcuts="ArrowRight" onClick={() => void decide('staged')}>
+          <button aria-disabled={!isSeen} aria-keyshortcuts="ArrowRight" onClick={(event) => onClick(event, 'staged')}>
             Stage <kbd>→</kbd>
           </button>
         </div>
@@ -202,16 +248,20 @@ export function SwipeView(props: Props) {
         <ItemView
           key={`${item.hash} ${item.members}`}
           item={item}
-          isActive={item === current}
-          onReady={onReady}
+          visit={item === current ? visit : undefined}
+          onVisible={onVisible}
           onOutdated={onOutdated}
           onError={onError}
-          onSwipe={decide}
+          onSwipe={(decision) => decide(decision, pointerPressedIn.current)}
         />
       ))}
       {!current && summary(done)}
     </>
   )
+}
+
+function visitTo(item: ReviewItem | undefined): Visit | undefined {
+  return item && { item }
 }
 
 function without(decided: ReadonlyMap<string, Decision>, hashes: string[]): Map<string, Decision> {

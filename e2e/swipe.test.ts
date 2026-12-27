@@ -1,10 +1,11 @@
-import { mkdirSync, writeFileSync } from 'node:fs'
+import { mkdirSync, utimesSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { DatabaseSync } from 'node:sqlite'
 import { expect, type Locator, type Page } from '@playwright/test'
 import sharp from 'sharp'
 import { snapshot } from '../scripts/fixtures/snapshot.ts'
-import { review, test } from './project'
+import type { MediaKind } from '../src/shared/api'
+import { createLargeProject, review, test } from './project'
 
 /** Those in the source `folder`, by date. */
 const QUEUE = [
@@ -53,6 +54,72 @@ function stored(project: string): Record<string, string> {
     .all() as { path: string; decision: string }[]
   db.close()
   return Object.fromEntries(rows.map(({ path, decision }) => [path.split('/').at(-1)!, decision]))
+}
+
+/** One photo a minute, in this order. */
+async function addPhotos(folder: string, names: string[]): Promise<void> {
+  mkdirSync(folder)
+  for (const [index, name] of names.entries()) {
+    const background = { r: index * 25, g: 100, b: 200 }
+    writeFileSync(join(folder, name), await sharp({ create: { width: 60, height: 40, channels: 3, background } }).png().toBuffer())
+    utimesSync(join(folder, name), 1_700_000_000 + index * 60, 1_700_000_000 + index * 60)
+  }
+}
+
+/** As a scan would, if it found that they belong together. The window doesn't know until it asks again. */
+function group(project: string, main: string, other: string): void {
+  const db = new DatabaseSync(join(project, 'winnow.db'))
+  const idOf = '(SELECT item_id FROM files WHERE path = ?)'
+  db.prepare(`UPDATE items SET group_id = ${idOf} WHERE id IN (${idOf}, ${idOf})`).run(main, main, other)
+  db.close()
+}
+
+/** How many pictures of the item on the screen there really are, be it thumbnails. */
+const picturesOf = (page: Page) =>
+  shown(page).evaluate((item) => {
+    const images = [...item.querySelectorAll('img')].filter((image) => image.complete && image.naturalWidth > 0)
+    return images.length + [...item.querySelectorAll('video')].filter((video) => video.videoWidth > 0).length
+  })
+
+/**
+ * Lets the pictures and videos of these kinds wait, until the result is called. Unlike `holdMedia`, also those that the
+ * window still has in its memory and shows without a request.
+ */
+async function holdSources(page: Page, kinds: MediaKind[]): Promise<() => Promise<void>> {
+  await page.evaluate((kinds) => {
+    const image = Object.getOwnPropertyDescriptor(HTMLImageElement.prototype, 'src')!
+    const attribute = Object.getOwnPropertyDescriptor(Element.prototype, 'setAttribute')!
+    const held: (() => void)[] = []
+    const hold = (url: string, set: () => void) => {
+      if (kinds.some((kind) => url.startsWith(`winnow://${kind}/`))) held.push(set)
+      else set()
+    }
+    // React sets that of an image in both ways.
+    Object.defineProperty(HTMLImageElement.prototype, 'src', {
+      ...image,
+      set(this: HTMLImageElement, url: string) {
+        hold(url, () => image.set!.call(this, url))
+      },
+    })
+    Object.defineProperty(Element.prototype, 'setAttribute', {
+      ...attribute,
+      value(this: Element, name: string, value: string) {
+        const set = () => void (attribute.value as Element['setAttribute']).call(this, name, value)
+        if (name === 'src') hold(value, set)
+        else set()
+      },
+    })
+    window.addEventListener(
+      'release sources',
+      () => {
+        Object.defineProperty(HTMLImageElement.prototype, 'src', image)
+        Object.defineProperty(Element.prototype, 'setAttribute', attribute)
+        for (const release of held) release()
+      },
+      { once: true },
+    )
+  }, kinds)
+  return () => page.evaluate(() => void window.dispatchEvent(new Event('release sources')))
 }
 
 const playing = (video: Locator) =>
@@ -281,6 +348,9 @@ test('other filters go through what was decided, and undo only takes back what w
   await page.keyboard.press('z')
   await expect(page.getByRole('status')).toHaveText('Undid staging 2 items.')
   expect(stored(project)).toEqual({})
+  // What was on the screen isn't staged any more.
+  await expect(page.getByText('Nothing here is staged.')).toBeVisible()
+  await expect(shown(page)).toHaveCount(0)
 })
 
 test('nothing is decided about an item that is not on the screen yet', async ({ launch, exports }, testInfo) => {
@@ -326,27 +396,15 @@ test('nothing is decided about an item that is not on the screen yet', async ({ 
 })
 
 test('what a scan has grouped otherwise is shown again before it is decided about', async ({ launch }, testInfo) => {
-  const photos = testInfo.outputPath('photos')
-  mkdirSync(photos)
-  for (const [index, name] of ['a.png', 'b.png', 'c.png'].entries()) {
-    const color = { r: index * 80, g: 100, b: 200 }
-    writeFileSync(join(photos, name), await sharp({ create: { width: 60, height: 40, channels: 3, background: color } }).png().toBuffer())
-  }
+  await addPhotos(testInfo.outputPath('photos'), ['a.png', 'b.png', 'c.png'])
   const app = await launch()
   const project = testInfo.outputPath('project')
   await review(app, project, testInfo.outputDir, ['photos'])
   const { page } = app
   await startSwiping(page)
-  // All have about the same date.
-  await expect(button(page, 'Stage')).toBeEnabled()
-  const first = (await shown(page).getAttribute('aria-label'))!
-  const other = first === 'b.png' ? 'c.png' : 'b.png'
-
-  // As a scan would, if it found that they belong together. The window doesn't know yet.
-  const db = new DatabaseSync(join(project, 'winnow.db'))
-  const idOf = '(SELECT item_id FROM files WHERE path = ?)'
-  db.prepare(`UPDATE items SET group_id = ${idOf} WHERE id IN (${idOf}, ${idOf})`).run(first, first, other)
-  db.close()
+  await expectShown(page, 'a.png', '1 / 3')
+  const [first, other] = ['a.png', 'b.png']
+  group(project, first, other)
   await page.keyboard.press('ArrowLeft')
   await expect(page.getByRole('alert')).toContainText('Nothing was decided')
   await expect(shown(page)).toHaveAccessibleName(first)
@@ -358,4 +416,256 @@ test('what a scan has grouped otherwise is shown again before it is decided abou
   await expect(page.getByRole('alert')).toBeHidden()
   await expect(page.getByText('2 / 2', { exact: true })).toBeVisible()
   expect(stored(project)).toEqual({ [first]: 'discarded', [other]: 'discarded' })
+})
+
+test('what is held down does nothing more than once', async ({ launch, exports }, testInfo) => {
+  const project = testInfo.outputPath('project')
+  const app = await launch()
+  await review(app, project, exports.dir, ['folder'])
+  const { page } = app
+  await startSwiping(page)
+  /** As long as the next items take to get ready, and more. */
+  const holdEnter = async (control: Locator) => {
+    await control.focus()
+    for (let count = 0; count < 4; count++) {
+      await page.keyboard.down('Enter')
+      await page.waitForTimeout(300)
+    }
+    await page.keyboard.up('Enter')
+  }
+
+  await expectShown(page, 'VIDEO_0001.3gp', '1 / 10')
+  await holdEnter(button(page, 'Discard'))
+  await expectShown(page, 'lighthouse.jpg', '2 / 10')
+  expect(stored(project)).toEqual({ 'VIDEO_0001.3gp': 'discarded' })
+  await holdEnter(button(page, 'Stage'))
+  await expectShown(page, 'IMG_0101.HEIC', '3 / 10')
+  expect(stored(project)).toEqual({ 'VIDEO_0001.3gp': 'discarded', 'lighthouse.jpg': 'staged' })
+  await holdEnter(button(page, 'Skip'))
+  await expectShown(page, 'IMG_0102.HEIC', '3 / 10')
+  await holdEnter(page.getByRole('button', { name: 'Undo' }))
+  await expectShown(page, 'IMG_0101.HEIC', '3 / 10')
+  expect(stored(project)).toEqual({ 'VIDEO_0001.3gp': 'discarded', 'lighthouse.jpg': 'staged' })
+
+  // Each press counts, though, also of Space, and a click without one, as a screen reader makes it.
+  await button(page, 'Stage').focus()
+  await page.keyboard.press('Enter')
+  await expectShown(page, 'IMG_0102.HEIC', '4 / 10')
+  await page.keyboard.press('Space')
+  await expectShown(page, 'IMG_0103.HEIC', '5 / 10')
+  await button(page, 'Discard').evaluate((button: HTMLButtonElement) => button.click())
+  await expectShown(page, 'hevc.mov', '6 / 10')
+  const five = {
+    'VIDEO_0001.3gp': 'discarded',
+    'lighthouse.jpg': 'staged',
+    'IMG_0101.HEIC': 'staged',
+    'IMG_0101.MOV': 'staged',
+    'IMG_0102.HEIC': 'staged',
+    'IMG_0103.HEIC': 'discarded',
+  }
+  expect(stored(project)).toEqual(five)
+
+  // Pressed on one item and let go on the next: with the mouse, and with Space on the button that has the focus.
+  await button(page, 'Stage').hover()
+  await page.mouse.down()
+  await page.keyboard.press('ArrowDown')
+  await expectShown(page, 'clip.mp4', '6 / 10')
+  await page.mouse.up()
+  await button(page, 'Stage').focus()
+  await page.keyboard.down('Space')
+  await page.keyboard.press('ArrowDown')
+  await expectShown(page, 'trimmed.mov', '6 / 10')
+  await page.keyboard.up('Space')
+  await page.waitForTimeout(300)
+  await expectShown(page, 'trimmed.mov', '6 / 10')
+  expect(stored(project)).toEqual(five)
+})
+
+test('a press that ended elsewhere does not become a drag', async ({ launch, exports }, testInfo) => {
+  const project = testInfo.outputPath('project')
+  const app = await launch()
+  await review(app, project, exports.dir, ['folder'])
+  const { page } = app
+  await startSwiping(page)
+  await page.keyboard.press('ArrowDown')
+  await expectShown(page, 'lighthouse.jpg', '1 / 10')
+  const card = (await shown(page).locator('.card').boundingBox())!
+  const [x, y] = [card.x + card.width / 2, card.y + card.height / 2]
+  const dragged = page.locator('[data-dragging]')
+  const press = async () => {
+    await page.mouse.move(x, y)
+    await page.mouse.down()
+  }
+  /** Goes to where a drag would decide, clicks there, and expects that it was only a click. */
+  const expectNoDrag = async () => {
+    await page.mouse.move(x + 200, y, { steps: 5 })
+    await expect(dragged).toHaveCount(0)
+    await page.mouse.click(x + 200, y)
+    await page.waitForTimeout(200)
+    await expectShown(page, 'lighthouse.jpg', '1 / 10')
+    expect(stored(project)).toEqual({})
+  }
+
+  await press()
+  await page.mouse.move(x, card.y + card.height + 15)
+  await page.mouse.up()
+  await page.mouse.move(x, y)
+  await expectNoDrag()
+
+  // Let go while another button is down.
+  await press()
+  await page.mouse.down({ button: 'right' })
+  await page.mouse.up()
+  await expectNoDrag()
+  await page.mouse.up({ button: 'right' })
+
+  // The window lost the focus, before the drag began and during it.
+  for (const distance of [0, 200]) {
+    await press()
+    await page.mouse.move(x + distance, y, { steps: 5 })
+    await expect(dragged).toHaveCount(distance ? 1 : 0)
+    await page.evaluate(() => window.dispatchEvent(new Event('blur')))
+    await page.mouse.move(x + 210, y)
+    await expect(dragged).toHaveCount(0)
+    await page.mouse.up()
+    await expectNoDrag()
+  }
+
+  // Lost to something else, like a gesture of the system.
+  await press()
+  await page.mouse.move(x + 200, y, { steps: 5 })
+  await expect(dragged).toHaveCount(1)
+  await shown(page).locator('.card').evaluate((card) => {
+    for (let id = 0; id < 10; id++) if (card.hasPointerCapture(id)) card.releasePointerCapture(id)
+  })
+  await page.mouse.move(x + 210, y)
+  await expect(dragged).toHaveCount(0)
+  await page.mouse.up()
+  await expectNoDrag()
+})
+
+test('who comes back to a group sees all of it before it is decided about', async ({ launch }, testInfo) => {
+  const names = ['a.png', 'b.png', 'c.png', 'd.png', 'e.png', 'f.png', 'g.png', 'h.png', 'i.png', 'j.png']
+  await addPhotos(testInfo.outputPath('photos'), names)
+  const project = testInfo.outputPath('project')
+  const app = await launch()
+  await review(app, project, testInfo.outputDir, ['photos'])
+  const { page } = app
+  group(project, 'a.png', 'j.png')
+  await page.getByRole('button', { name: 'Sources' }).click()
+  await page.getByRole('button', { name: 'Review' }).click()
+  await startSwiping(page)
+  await expectShown(page, 'a.png', '1 / 9')
+  expect(await picturesOf(page)).toBe(2)
+
+  // It is so far back in the queue after the skip that it isn't kept ready.
+  const release = await app.hold('review:details')
+  await page.keyboard.press('ArrowDown')
+  await expect(shown(page)).toHaveAccessibleName('b.png')
+  await page.keyboard.press('z')
+  await expect(shown(page)).toHaveAccessibleName('a.png')
+  await page.keyboard.press('ArrowLeft')
+  await expect(button(page, 'Discard')).toBeDisabled()
+  // Nor later, however long it takes.
+  await page.waitForTimeout(400)
+  await expect(button(page, 'Discard')).toBeDisabled()
+  await page.keyboard.press('ArrowLeft')
+  await release()
+  await expectShown(page, 'a.png', '1 / 9')
+  expect(stored(project)).toEqual({})
+  expect(await picturesOf(page)).toBe(2)
+  await page.keyboard.press('ArrowLeft')
+  await expectShown(page, 'b.png', '2 / 9')
+  expect(stored(project)).toEqual({ 'a.png': 'discarded', 'j.png': 'discarded' })
+})
+
+test('who comes back to a video that needs a preview sees something of it before it is decided about', async ({ launch, exports }, testInfo) => {
+  const project = testInfo.outputPath('project')
+  const app = await launch()
+  await app.keepOnTop()
+  await review(app, project, exports.dir, ['folder'])
+  const { page } = app
+  await page.evaluate(() => {
+    HTMLMediaElement.prototype.canPlayType = () => ''
+  })
+  await startSwiping(page)
+  for (const name of QUEUE.slice(0, QUEUE.indexOf('hevc.mov'))) {
+    await expect(shown(page)).toHaveAccessibleName(name)
+    await expect(button(page, 'Stage')).toBeEnabled()
+    await page.keyboard.press('ArrowRight')
+  }
+  const before = stored(project)
+  const video = shown(page).locator('video')
+  const leaveAndComeBack = async () => {
+    // Only four others are left, so it stays among those kept ready.
+    await page.keyboard.press('ArrowDown')
+    await expect(shown(page)).toHaveAccessibleName('clip.mp4')
+    await page.waitForTimeout(300)
+    await page.keyboard.press('z')
+    await expect(shown(page)).toHaveAccessibleName('hevc.mov')
+    await page.waitForTimeout(400)
+  }
+
+  const expectPlaying = async () => {
+    await expect(shown(page)).toHaveAccessibleName('hevc.mov')
+    await expect.poll(async () => (await playing(video)).width).toBe(48)
+    await expect(button(page, 'Stage')).toBeEnabled()
+  }
+
+  // The thumbnail stands in for the preview, as it did the first time.
+  await expectPlaying()
+  const releasePreview = await holdSources(page, ['preview'])
+  await leaveAndComeBack()
+  expect(await picturesOf(page)).toBe(1)
+  await expect(button(page, 'Discard')).toBeEnabled()
+  await releasePreview()
+
+  // Without that either, there is nothing to decide about.
+  await expectPlaying()
+  const releaseBoth = await holdSources(page, ['thumb', 'preview'])
+  await leaveAndComeBack()
+  expect(await picturesOf(page)).toBe(0)
+  await expect(button(page, 'Discard')).toBeDisabled()
+  await page.keyboard.press('ArrowLeft')
+  await page.waitForTimeout(200)
+  expect(stored(project)).toEqual(before)
+  await releaseBoth()
+  await expect(button(page, 'Discard')).toBeEnabled()
+  await page.keyboard.press('ArrowLeft')
+  await expect(shown(page)).toHaveAccessibleName('clip.mp4')
+  expect(stored(project)).toEqual({ ...before, 'hevc.mov': 'discarded' })
+})
+
+test('undoing an action about 80,000 items does not freeze the window', async ({ launch }, testInfo) => {
+  test.setTimeout(180_000)
+  const count = 80_010
+  const project = testInfo.outputPath('project')
+  await createLargeProject(await launch(), project, testInfo.outputPath('photos'), count)
+  // As if all but the last ten had been selected in the folder view.
+  const db = new DatabaseSync(join(project, 'winnow.db'))
+  db.exec(`
+    INSERT INTO actions (id, decision, made_at) VALUES (1, 'staged', 0);
+    INSERT INTO action_items SELECT 1, id, decision, decided_at FROM items ORDER BY id LIMIT 80000;
+    UPDATE items SET decision = 'staged', decided_at = 0 WHERE id IN (SELECT item_id FROM action_items)`)
+  db.close()
+
+  const { page } = await launch()
+  await page.getByRole('button', { name: 'Review' }).click()
+  await expect(page.getByRole('option').first()).toBeVisible({ timeout: 30_000 })
+  await startSwiping(page)
+  await expectShown(page, 'IMG_80000.jpg', '1 / 10')
+  await page.evaluate(() => {
+    const tasks: number[] = []
+    new PerformanceObserver((list) => tasks.push(...list.getEntries().map(({ duration }) => duration))).observe({ type: 'longtask' })
+    Object.assign(window, { tasks })
+  })
+  await page.keyboard.press('z')
+  await expect(shown(page)).toHaveAccessibleName('IMG_00000.jpg', { timeout: 60_000 })
+  await expect(page.getByRole('status')).toHaveText('Undid staging 80,000 items.')
+  await expectShown(page, 'IMG_00000.jpg', '1 / 80,010')
+  // Long tasks are reported a little later.
+  await page.waitForTimeout(500)
+  const tasks = await page.evaluate(() => (window as unknown as { tasks: number[] }).tasks)
+  testInfo.annotations.push({ type: 'long tasks', description: JSON.stringify(tasks) })
+  expect(Math.max(0, ...tasks)).toBeLessThan(1000)
 })

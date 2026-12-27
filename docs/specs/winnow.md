@@ -157,9 +157,10 @@ Chosen by the user over the alternatives:
   that joins it later. If items that were decided differently turn out to be a group, it counts as unreviewed.
   A decision is about what the user saw: if a scan has changed the group of a selected item since, nothing is decided.
 - **The swipe view's queue** starts with what the folder and filter have, by default the unreviewed items. What is on
-  the screen changes only when the user acts, whatever a scan finds, and nothing is decided before all of a group is
-  visible. A skipped item goes to the end and doesn't count in the position. Undo takes back a skip as well, which isn't
-  part of the project's history.
+  the screen changes only when the user acts, whatever a scan finds. Each time an item comes up, also after an undo,
+  nothing is decided before all of its group is visible, nor by a key or button that was pressed before that. A skipped
+  item goes to the end and doesn't count in the position. Undo takes back a skip as well, which isn't part of the
+  project's history.
 - **Undo** is a per-project history of decisions, so the swipe view's undo and a future "undo bulk action" share it.
 
 ## How it is verified

@@ -1,4 +1,4 @@
-import { type PointerEvent, useEffect, useMemo, useRef, useState } from 'react'
+import { type PointerEvent, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { type Decision, type ItemDetails, type ItemPart, mediaUrl, type ReviewItem } from '../../shared/api'
 import { dateOf, LiveVideo, Photo, Video } from './Media'
 
@@ -11,12 +11,17 @@ const DECIDE_FROM = 120
 /** The height of the browser's own controls at the bottom of a video, where a drag means something else. */
 const CONTROLS_HEIGHT = 80
 
+/** One time that an item is on the screen. Coming back to the same item is another one: its pictures may have to load again. */
+export interface Visit {
+  item: ReviewItem
+}
+
 interface Props {
   item: ReviewItem
-  /** Else it is one of the next, and gets ready out of sight. */
-  isActive: boolean
-  /** All of it is on the screen, or the reason why it isn't. */
-  onReady: (item: ReviewItem) => void
+  /** Undefined if it is one of the next, and gets ready out of sight. */
+  visit: Visit | undefined
+  /** All of it is on the screen, or the reason why it isn't. Returns what to call once that is no longer so. */
+  onVisible: (visit: Visit) => () => void
   /** Not what the item says any more: a scan has changed the group. */
   onOutdated: (item: ReviewItem) => void
   onError: (reason: unknown) => void
@@ -25,8 +30,9 @@ interface Props {
 }
 
 /** One item with all that is decided about together, as large as there is room for. */
-export function ItemView({ item, isActive, onReady, onOutdated, onError, onSwipe }: Props) {
+export function ItemView({ item, visit, onVisible, onOutdated, onError, onSwipe }: Props) {
   const { hash, members } = item
+  const isActive = visit !== undefined
   const [details, setDetails] = useState<ItemDetails>()
   useEffect(() => {
     let isOver = false
@@ -41,15 +47,19 @@ export function ItemView({ item, isActive, onReady, onOutdated, onError, onSwipe
 
   const { panes, live } = useMemo(() => layOut(details?.parts ?? []), [details])
   const [shown, setShown] = useState<ReadonlySet<string>>(new Set())
-  const addShown = (hash: string) => setShown((shown) => (shown.has(hash) ? shown : new Set([...shown, hash])))
+  const onShown = useCallback((hash: string) => {
+    setShown((shown) => new Set([...shown, hash]))
+    return () => setShown((shown) => new Set([...shown].filter((other) => other !== hash)))
+  }, [])
   const isOutdated = details !== undefined && details.members !== members
-  const isReady = details !== undefined && !isOutdated && panes.every(({ hash }) => shown.has(hash))
+  const isReady = panes.length > 0 && !isOutdated && panes.every(({ hash }) => shown.has(hash))
+  // Before the next key can come.
+  useLayoutEffect(() => {
+    if (visit && isReady) return onVisible(visit)
+  }, [visit, isReady, onVisible])
   useEffect(() => {
-    if (isActive && isReady) onReady(item)
-  }, [isActive, isReady, item, onReady])
-  useEffect(() => {
-    if (isActive && isOutdated) onOutdated(item)
-  }, [isActive, isOutdated, item, onOutdated])
+    if (visit && isOutdated) onOutdated(visit.item)
+  }, [visit, isOutdated, onOutdated])
 
   const [isPressed, setIsPressed] = useState(false)
   const [isHeld, setIsHeld] = useState(false)
@@ -96,24 +106,39 @@ export function ItemView({ item, isActive, onReady, onOutdated, onError, onSwipe
 
   /** How far it is dragged to the right. Null if it isn't. */
   const [offset, setOffset] = useState<number | null>(null)
-  const dragFrom = useRef<number>(null)
-  const stopDrag = () => {
-    dragFrom.current = null
+  /** The press that is or can become a drag, from where it began. */
+  const press = useRef<{ pointerId: number; clientX: number }>(null)
+  const stopDrag = useCallback(() => {
+    press.current = null
     setIsPressed(false)
     setOffset(null)
-  }
+  }, [])
   useEffect(() => {
-    // A key can make way for the next item during a drag.
-    if (isActive) return stopDrag
-  }, [isActive])
+    if (!visit) return
+    // Until it is a drag, the card doesn't hear about it if the user lets go elsewhere. If it does, that comes first.
+    const onRelease = ({ pointerId }: globalThis.PointerEvent) => {
+      if (press.current?.pointerId === pointerId) stopDrag()
+    }
+    const events = ['pointerup', 'pointercancel', 'lostpointercapture'] as const
+    for (const event of events) window.addEventListener(event, onRelease)
+    window.addEventListener('blur', stopDrag)
+    return () => {
+      for (const event of events) window.removeEventListener(event, onRelease)
+      window.removeEventListener('blur', stopDrag)
+      // A key can make way for the next item during a drag.
+      stopDrag()
+    }
+  }, [visit, stopDrag])
   const onPointerDown = (event: PointerEvent) => {
     if (event.button !== 0 || !event.isPrimary || offset !== null || isOnControls(event)) return
-    dragFrom.current = event.clientX
+    press.current = { pointerId: event.pointerId, clientX: event.clientX }
     if (live) setIsPressed(true)
   }
-  const onPointerMove = ({ clientX, pointerId }: PointerEvent) => {
-    if (dragFrom.current === null) return
-    const distance = clientX - dragFrom.current
+  const onPointerMove = ({ clientX, pointerId, buttons }: PointerEvent) => {
+    if (press.current?.pointerId !== pointerId) return
+    // Let go while another button is down, which is no `pointerup`, or where the window can't hear about it.
+    if ((buttons & 1) === 0) return stopDrag()
+    const distance = clientX - press.current.clientX
     if (offset === null) {
       if (Math.abs(distance) < DRAG_FROM) return
       // From now on also from outside. And the click at the end is no longer one on the video, which would pause it.
@@ -122,9 +147,10 @@ export function ItemView({ item, isActive, onReady, onOutdated, onError, onSwipe
     }
     setOffset(distance)
   }
-  const onPointerUp = async ({ clientX }: PointerEvent) => {
-    const decision = offset === null || dragFrom.current === null ? null : decisionAt(clientX - dragFrom.current)
-    dragFrom.current = null
+  const onPointerUp = async ({ clientX, pointerId }: PointerEvent) => {
+    if (press.current?.pointerId !== pointerId) return
+    const decision = offset === null ? null : decisionAt(clientX - press.current.clientX)
+    press.current = null
     setIsPressed(false)
     if (decision) await onSwipe(decision)
     setOffset(null)
@@ -141,15 +167,14 @@ export function ItemView({ item, isActive, onReady, onOutdated, onError, onSwipe
         onPointerDown={onPointerDown}
         onPointerMove={onPointerMove}
         onPointerUp={(event) => void onPointerUp(event)}
-        onPointerCancel={stopDrag}
       >
         {details ? (
           panes.map((part, index) => (
             <figure key={part.hash}>
               {part.type === 'video' ? (
-                <Video {...part} isActive={isActive} onShown={() => addShown(part.hash)} />
+                <Video {...part} isActive={isActive} onShown={onShown} />
               ) : (
-                <Photo {...part} onShown={() => addShown(part.hash)} />
+                <Photo {...part} onShown={onShown} />
               )}
               {index === 0 && live && isHeld && <LiveVideo {...live} />}
               {panes.length > 1 && <figcaption className="hint">{part.name}</figcaption>}
