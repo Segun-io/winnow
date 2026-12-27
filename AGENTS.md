@@ -7,7 +7,7 @@ Desktop app (Electron, macOS and Windows) to cull Google Takeout, iCloud and fol
 Agents working in this repo read these settings. Keep them current.
 
 - **Base branch:** `main`
-- **Verify:** none yet (`pnpm verify` once the app is scaffolded)
+- **Verify:** `pnpm verify`
 - **Mode:** `finish`
 - **Reviewer:** `agent`
 

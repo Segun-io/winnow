@@ -4,4 +4,21 @@ Cull a photo library before it goes into [Immich](https://immich.app). Point Win
 iCloud or plain-folder exports, review everything in a folder view or a swipe view, and export curated copies
 of each source, ready for [immich-go](https://github.com/simulot/immich-go).
 
-Status: spec only. See [docs/specs/winnow.md](docs/specs/winnow.md).
+Status: the app skeleton only, with nothing photo-related yet. See the spec in
+[docs/specs/winnow.md](docs/specs/winnow.md).
+
+## Development
+
+Needs Node 24 or later and pnpm.
+
+```bash
+pnpm install
+pnpm dev      # run the app with hot reload
+pnpm verify   # lint, typecheck, unit tests and end-to-end tests
+```
+
+On Linux the end-to-end tests need a display (or `xvfb-run`) and Electron's system libraries (`libnss3`, `libasound2`).
+
+Pushing a `v*` tag builds the macOS (Apple silicon) and Windows (x64) installers, tests that each installed app starts,
+and attaches them to a draft GitHub Release. The version comes from the tag. The apps have no developer signature, so
+both systems warn before opening them.

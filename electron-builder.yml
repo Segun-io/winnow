@@ -1,0 +1,27 @@
+appId: io.segun.winnow
+productName: Winnow
+artifactName: ${productName}-${version}-${arch}.${ext}
+directories:
+  output: dist
+files:
+  - out/**
+  - resources/**
+  - package.json
+  # better-sqlite3 ships its C sources and a binary per platform; keep only the binary for this one.
+  - '!node_modules/better-sqlite3/{deps,src}'
+  - '!node_modules/better-sqlite3/prebuilds'
+  - node_modules/better-sqlite3/prebuilds/${platform}-${arch}.node
+asarUnpack:
+  - node_modules/ffmpeg-static/ffmpeg*
+  - node_modules/@img/**
+# better-sqlite3 and sharp are Node-API modules with prebuilt binaries, so nothing is compiled for Electron.
+npmRebuild: false
+mac:
+  target: dmg
+  category: public.app-category.photography
+  # Ad-hoc signature: Apple silicon refuses to run code with none at all.
+  identity: '-'
+  # Needs a real signing identity.
+  hardenedRuntime: false
+win:
+  target: nsis
