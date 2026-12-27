@@ -8,7 +8,7 @@ Agents working in this repo read these settings. Keep them current.
 
 - **Base branch:** `main`
 - **Verify:** none yet (`pnpm verify` once the app is scaffolded)
-- **Mode:** `ready`
+- **Mode:** `finish`
 - **Reviewer:** `agent`
 
 Verify is the command that must pass before a PR is ready. Mode `ready` means agents stop with a PR ready for a person to merge; `finish` means agents merge a PR themselves once checks and review pass. Reviewer is the name of the review bot installed on this repo, or `agent` when agents review the PRs.

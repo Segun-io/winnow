@@ -12,7 +12,7 @@ Google's layout, where one photo appears in several folders and its metadata liv
 
 ## Who it is for
 
-One person (first user: Angel) migrating several exports into one Immich library: about 80,000 photos and videos
+One person migrating several exports into one Immich library: about 80,000 photos and videos
 across three Google Takeouts from different accounts and two Apple exports. They review in short sessions over
 days or weeks.
 
@@ -147,14 +147,14 @@ Chosen by the user over the alternatives:
 
 ## Only a person can do
 
-- [ ] Confirm the repo: `Segun-io/winnow`, private.
+- [x] Repo: `Segun-io/winnow`, public.
+- [ ] Choose a license.
 - [ ] Request Google Takeout (Google Photos only, zip) for each of the 3 accounts, and extract each.
 - [ ] Request the iCloud Photos export at privacy.apple.com (Advanced Data Protection must be off for the export),
       and/or export from Photos.app, for the 2 Apple sources.
 - [ ] Provide a small real sample of each source kind (a few hundred items) on the dev machine, outside the repo,
       for the spikes. Never committed.
-- [ ] At import time: install immich-go and create an Immich API key (stored in Bitwarden `segun` if it is a Segun
-      server, `personal` otherwise).
+- [ ] At import time: install immich-go and create an Immich API key (kept in a password manager, never in the repo).
 - [ ] Later, only if Winnow is given to others: an Apple Developer ID and a Windows code-signing certificate.
 
 ## Unknowns to settle first
