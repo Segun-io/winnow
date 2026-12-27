@@ -1,0 +1,180 @@
+# Winnow
+
+A desktop app to cull photo exports (Google Takeout, Apple) before importing them into Immich.
+
+## Problem
+
+Moving a large photo library from Google Photos or Apple Photos into Immich imports everything, junk included:
+screenshots, memes, blurry shots, receipts, near-identical bursts. The import tool (immich-go) reads the export
+formats correctly but has no way to look at the photos. Culling after import means the junk gets uploaded,
+indexed for faces and search, and has to be found again inside Immich. Culling the raw export by hand means fighting
+Google's layout, where one photo appears in several folders and its metadata lives in a separate JSON file.
+
+## Who it is for
+
+One person (first user: Angel) migrating several exports into one Immich library: about 80,000 photos and videos
+across three Google Takeouts from different accounts and two Apple exports. They review in short sessions over
+days or weeks.
+
+## What it does
+
+1. The user creates a **project** (a folder that will hold Winnow's state and thumbnails) and adds **sources**, each
+   an extracted export folder of one kind: Google Takeout, iCloud data export (privacy.apple.com), or plain folder
+   (Photos.app export, osxphotos, anything else).
+2. Winnow scans every source in the background: it lists media, hashes each file, reads dates and album membership,
+   and makes thumbnails. The UI is usable while this runs. Identical files (same content hash) become one **item**,
+   no matter how many folders or sources they appear in.
+3. The user reviews items in two views, switching freely:
+   - **Folder view**: a tree of sources, their date folders and albums, beside a thumbnail grid. Click, shift-click
+     and Cmd/Ctrl-click to select; select all in a folder; Stage, Discard or Reset the selection.
+   - **Swipe view**: one item at a time, full size. Right / → stages, left / ← discards, ↓ skips, Z undoes. Works
+     on whatever the current folder and filter are.
+   - A filter shows All, Unreviewed, Staged or Discarded in either view, with counts.
+4. Progress is saved after every decision. Closing and reopening the app continues where the user left off.
+5. When done, the user exports. For each source, Winnow writes a copy of that source's folder layout containing
+   only the staged media plus all of the source's metadata files, and prints a ready-to-run immich-go command for
+   each output folder. The user runs those commands against their Immich server.
+
+## Must
+
+- **Add sources of three kinds** (Google Takeout, iCloud export, plain folder) to a project, and remove them.
+  Check: e2e test adds one fixture of each kind and sees each listed with its media count.
+- **Scan into a local database**: every media file listed, SHA-1 hashed (the checksum Immich itself uses),
+  with a best-known capture date (Takeout JSON `photoTakenTime` → iCloud CSV `originalCreationDate` → EXIF →
+  file time), dimensions, and album membership. Scanning runs in the background, shows progress, and resumes after
+  a restart without rehashing finished files. Check: unit tests on fixtures assert dates and albums per item; a test
+  kills the scan midway and asserts the restart skips already-hashed files.
+- **One item per unique content.** The same bytes in `Photos from 2019/`, in an album folder and in another source
+  are one item, carrying every album from every source. Check: fixture with a photo in 2 folders of one Takeout and
+  in a second Takeout yields one item with 3 locations and the union of albums.
+- **Pairs travel together.** A Live Photo (still + short video) and a Google `-edited` copy are reviewed as one item
+  with their original; a decision applies to every file in the group. Check: fixture with a HEIC+MOV pair and a
+  `-edited` JPEG; discarding the item excludes all files from export.
+- **Source-excluded media hidden by default**: Google trashed and partner-shared items, Apple items marked deleted or
+  hidden, are left out of review and export, with a project setting to include them. Check: fixture with each flag;
+  default export excludes them, export with the setting on includes them.
+- **Thumbnails for photos and videos**, including HEIC, generated in the background in a worker pool, visible items
+  first, cached in the project folder. No separate ffmpeg install: it is bundled. Check: unit test makes thumbnails
+  for JPEG, PNG, HEIC, MP4 and MOV fixtures; e2e asserts grid images load.
+- **Folder view** with the tree, a virtualized grid that stays smooth at 80,000 items, multi-select (click,
+  shift-range, Cmd/Ctrl toggle, select all) and Stage / Discard / Reset. Check: e2e selects a range and stages it;
+  a performance test with 80,000 synthetic rows asserts scroll frames stay under budget.
+- **Swipe view** with keyboard and mouse/trackpad drag, undo, skip, preloading of the next items, and video
+  playback. Check: e2e stages, discards, skips and undoes with the keyboard and asserts the stored decisions.
+- **Filter and counts**: All / Unreviewed / Staged / Discarded, overall and per folder. Check: e2e asserts counts
+  after a set of decisions.
+- **Progress persists** after every decision. Check: e2e makes decisions, restarts the app, asserts they are there.
+- **Export** per source into an output folder: staged media at their original relative paths, plus every
+  non-media file of the source (Takeout JSON sidecars and metadata.json, iCloud CSVs, XMP files) unchanged.
+  Hard-links when output and source share a drive, copies otherwise. Never touches the source. Also writes a
+  decisions manifest (CSV) and a text file with the immich-go command per source. Check: export test compares the
+  output tree against the expected file list; a test asserts source folders are byte-identical before and after.
+- **The export imports correctly.** immich-go, run on each output folder, sees exactly the staged items with the
+  same dates and albums it reports for the full source. Check: CI downloads a pinned immich-go release and runs it
+  in a no-server mode (archive or dry run, settled in the spike) on full and curated fixtures, then compares.
+- **Builds for macOS (Apple silicon) and Windows (x64)**, unsigned, from CI. Check: CI produces a DMG and an NSIS
+  installer as artifacts and launches each packaged app in a smoke test.
+
+## Later
+
+- Running the immich-go upload from inside the app (server URL and API key, progress, retry).
+- Reading Takeout and iCloud zips directly instead of extracted folders.
+- Smart flags: screenshots, near-duplicates (perceptual hash, also across sources where Google recompressed a copy),
+  blurry shots, bursts; "select all flagged" in the folder view.
+- Search by content (CLIP) inside the app.
+- Signed and notarized builds, auto-update, a Linux build.
+- RAW previews (DNG, CR2...). The first version shows a placeholder and still exports them.
+- Intel Mac build.
+
+## Never
+
+- **Modifying, moving or deleting anything in a source.** The sources are the user's only copy of some photos.
+- **Writing metadata into image files.** immich-go reads the export's own metadata files; doing it twice risks
+  disagreeing with it.
+- **Accounts, cloud sync, telemetry or any network use.** The library is private photos; the app is offline.
+- **Editing photos, or becoming a general photo manager.** Immich is the photo manager; Winnow exists for one pass.
+
+## Stack
+
+**Electron + TypeScript**, built with electron-vite, React in the renderer, pnpm (as in other Segun-io repos).
+
+- Main process: scanning and hashing (Node `crypto` SHA-1, streamed), SQLite through better-sqlite3 for all state,
+  worker threads for hashing and thumbnails.
+- Thumbnails: the image's embedded EXIF thumbnail when present and large enough (read with exifr, very fast), else
+  sharp for JPEG/PNG/WebP/AVIF/TIFF, else bundled ffmpeg (ffmpeg-static) for HEIC and video frames. HEIC route
+  settled by a spike.
+- Renderer: React, TanStack Virtual for the grid, no Node access (context isolation); thumbnails and media served
+  through a custom `winnow://` protocol from the main process.
+- Tests: Vitest for parsers, dedup, grouping and export; Playwright's Electron support for end-to-end; `tsc` and
+  ESLint. All run from the command line.
+- CI: GitHub Actions on macOS and Windows (and Linux for unit tests): lint, typecheck, unit, e2e. electron-builder
+  makes an arm64 DMG and an x64 NSIS installer, unsigned, as artifacts on tags.
+
+Chosen by the user over the alternatives:
+- *Go program serving a browser UI*: one small binary and no native-module packaging, but HEIC can't be shown in
+  Chrome/Edge without conversion either way, and a real app window was preferred.
+- *Tauri*: smaller binaries, but Rust for the backend, and the HEIC and video story is the same work in another
+  language.
+
+## Key decisions
+
+- **A project** is a folder holding `winnow.db` (SQLite) and a thumbnail cache (about 2–3 GB for 80,000 items).
+  Sources are referenced by absolute path; moving a source folder means re-pointing it in the app.
+- **Data model.** A *source* (kind, path, label, scan state). A *file* (source, relative path, size, mtime, hash,
+  role: media / metadata / other). An *item*: one unique media content, keyed by hash, with capture date, type,
+  dimensions, flags from its sources, and the *decision* (unreviewed, staged, discarded) with its time. A *group*
+  ties files that are decided together (Live Photo halves, `-edited` copies). *Album memberships* link items to
+  (source, album name).
+- **Export copies all metadata files, filters only media.** Takeout JSON sidecars, `metadata.json`, iCloud CSVs and
+  XMP files are small, so every one is copied. Export correctness then never depends on Winnow's own sidecar
+  matching being perfect; Winnow's matching only feeds dates and albums for display. (Spike confirms immich-go
+  ignores metadata for files that are absent.)
+- **immich-go does the import.** Winnow writes folders in each format's native layout and the immich-go commands
+  (`upload from-google-photos`, `upload from-icloud`, `upload from-folder`) to run on them. It does not call Immich.
+- **Decisions are made on items, not files.** Discarding an item drops all of its files from all sources' exports;
+  staging it keeps all of them, so every source's albums survive.
+- **Undo** is a per-project history of decisions, so the swipe view's undo and a future "undo bulk action" share it.
+
+## How it is verified
+
+- `pnpm verify` runs lint, typecheck, Vitest and Playwright e2e, locally and in CI on macOS and Windows.
+- Fixtures are generated by a script in the repo (small images with EXIF, Takeout JSON sidecars with Google's
+  truncated and `(1)` names, album copies, Live Photo pairs, `-edited` files, iCloud CSVs, trashed/partner/hidden
+  flags). No real photos are ever committed.
+- The immich-go round trip (see Must) runs in CI against a pinned immich-go release.
+- Release check: the CI-built DMG and installer launch, open a fixture project and show the grid (packaged smoke
+  test).
+
+## Only a person can do
+
+- [ ] Confirm the repo: `Segun-io/winnow`, private.
+- [ ] Request Google Takeout (Google Photos only, zip) for each of the 3 accounts, and extract each.
+- [ ] Request the iCloud Photos export at privacy.apple.com (Advanced Data Protection must be off for the export),
+      and/or export from Photos.app, for the 2 Apple sources.
+- [ ] Provide a small real sample of each source kind (a few hundred items) on the dev machine, outside the repo,
+      for the spikes. Never committed.
+- [ ] At import time: install immich-go and create an Immich API key (stored in Bitwarden `segun` if it is a Segun
+      server, `personal` otherwise).
+- [ ] Later, only if Winnow is given to others: an Apple Developer ID and a Windows code-signing certificate.
+
+## Unknowns to settle first
+
+1. **immich-go on curated output.** Does each `from-*` mode accept a source with media removed but all metadata files
+   present, without errors, keeping dates and albums? And which no-server mode (archive to folder, dry run) lets CI
+   check it? Spike: run it on a real sample before and after deleting some media.
+2. **HEIC thumbnails** on macOS and Windows: embedded EXIF thumbnail coverage on real iPhone HEICs, and the speed of
+   the ffmpeg route. Target: the full 80,000-item library thumbnailed in under an hour in the background.
+3. **HEVC video in Electron.** Does Electron's Chromium play iPhone HEVC `.mov` files on macOS and Windows? Fallback:
+   on-demand low-resolution H.264 preview through ffmpeg.
+4. **Hashing time** for the real library on the drives it will live on (internal SSD vs external disk), to set the
+   first-scan expectation and decide whether hashing should be lazy.
+5. **Native modules in packaging**: better-sqlite3 and sharp built for Electron on arm64 macOS and x64 Windows in CI.
+6. **Real Takeout quirks**: how many media files in a real Takeout get a date and album from Winnow's matching,
+   compared with what immich-go reports.
+
+## Destination
+
+- All Musts pass their checks in CI on macOS and Windows.
+- The immich-go round trip on fixtures of all three kinds matches exactly.
+- The real library (3 Takeouts and 2 Apple exports, about 80,000 items) is scanned, reviewed, exported and imported
+  into Immich, and the Immich asset count equals Winnow's staged count, minus duplicates Immich reports skipping.
