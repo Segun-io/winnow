@@ -16,8 +16,14 @@ interface MediaFacts {
   modifiedAt?: Date
 }
 
+export interface Generated {
+  expected: Expected
+  /** The path of every file written, relative to the folder, with forward slashes. */
+  written: string[]
+}
+
 /** Writes a synthetic source of each kind and `expected.json` into `outDir`, which must be empty or not exist. */
-export async function generateFixtures(outDir: string): Promise<Expected> {
+export async function generateFixtures(outDir: string): Promise<Generated> {
   await mkdir(outDir, { recursive: true })
   if ((await readdir(outDir)).length > 0) throw new Error(`${outDir} is not empty`)
 
@@ -31,7 +37,7 @@ export async function generateFixtures(outDir: string): Promise<Expected> {
   await writeFolder(fixtures.source('folder', 'folder'), lighthouse)
 
   await fixtures.write('expected.json', json(fixtures.expected))
-  return fixtures.expected
+  return { expected: fixtures.expected, written: fixtures.written }
 }
 
 async function writeFirstTakeout(source: Source, reunion: Media): Promise<void> {
@@ -212,6 +218,7 @@ async function writeFolder(source: Source, lighthouse: Media): Promise<void> {
 /** Writes files and keeps the truth about them. */
 class Fixtures {
   readonly expected: Expected = { sources: [], items: [] }
+  readonly written: string[] = []
   readonly #outDir: string
 
   constructor(outDir: string) {
@@ -242,6 +249,7 @@ class Fixtures {
     const file = join(this.#outDir, path)
     await mkdir(dirname(file), { recursive: true })
     await writeFile(file, content, { flag: 'wx' })
+    this.written.push(path)
     await utimes(file, modifiedAt, modifiedAt)
   }
 }

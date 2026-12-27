@@ -1,8 +1,9 @@
 import { execFile } from 'node:child_process'
 import { createHash } from 'node:crypto'
-import { mkdtempSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { basename, dirname, extname, join, posix, sep } from 'node:path'
+import { setTimeout as sleep } from 'node:timers/promises'
 import { promisify } from 'node:util'
 import ffmpegPath from 'ffmpeg-static'
 import decodeHeic from 'heic-decode'
@@ -61,6 +62,19 @@ describe('pnpm fixtures', () => {
     writeFileSync(join(folder, path), 'mine')
     const before = hashTree(folder)
     await expect(cli(folder)).rejects.toThrow(path)
+    expect(hashTree(folder)).toEqual(before)
+  }, 60_000)
+
+  test('changes nothing in a folder that got a file of yours while it was running', async () => {
+    const folder = join(root, 'cli-during')
+    let done = false
+    const running = cli(folder).finally(() => (done = true))
+    while (!done && !existsSync(join(folder, 'takeout-1'))) await sleep(2)
+    writeFileSync(join(folder, 'notes.txt'), 'mine')
+    expect(existsSync(join(folder, 'expected.json')), 'added too late to test anything').toBe(false)
+    await running
+    const before = hashTree(folder)
+    await expect(cli(folder)).rejects.toThrow('notes.txt')
     expect(hashTree(folder)).toEqual(before)
   }, 60_000)
 
