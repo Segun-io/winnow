@@ -13,7 +13,7 @@ interface State {
 /** While a scan runs, its progress is asked for this long after the previous answer. */
 const PROGRESS_INTERVAL_MS = 500
 
-const REVIEW_AT_START: ReviewState = { place: { kind: 'all' }, filter: 'all' }
+const REVIEW_AT_START: ReviewState = { place: { kind: 'all' }, view: 'folder', filter: null }
 
 /** Carries out a request that may change the project, then shows the result or the error. */
 export type Run = (request: () => Promise<void>) => Promise<void>

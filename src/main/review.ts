@@ -1,6 +1,18 @@
 import { posix } from 'node:path'
 import type Database from 'better-sqlite3'
-import type { Counts, Decision, Folder, Library, Place, Review, ReviewItem, SeenItem, Undone } from '../shared/api'
+import type {
+  Counts,
+  Decision,
+  Folder,
+  ItemDetails,
+  ItemPart,
+  Library,
+  Place,
+  Review,
+  ReviewItem,
+  SeenItem,
+  Undone,
+} from '../shared/api'
 
 /** The files that count, given a JSON array of the sources that don't: those being removed. */
 const FILES = `
@@ -102,12 +114,49 @@ function finished({ path, items, folders }: FolderInProgress): Folder {
 /** `2` comes before `10`. */
 const { compare: inOrder } = new Intl.Collator(undefined, { numeric: true })
 
+/** All of `ItemDetails` that is in the database. Null if there is no such item. */
+export function readDetails(
+  db: Database.Database,
+  hash: string,
+  ignoredSources: Iterable<number>,
+): (Omit<ItemDetails, 'parts'> & { parts: Omit<ItemPart, 'isHevc'>[] }) | null {
+  const main = db.prepare(`SELECT id, group_id AS groupId, ${MEMBERS} AS members FROM items AS main WHERE hash = ?`).get(hash)
+  if (!main) return null
+  const { id, groupId, members } = main as { id: number; groupId: number | null; members: string }
+  const values = { id, groupId, ignored: JSON.stringify([...ignoredSources]) }
+  const group = '(items.id = @id OR items.group_id = @groupId)'
+  const files = 'current_files ON item_id = items.id AND current_files.source_id NOT IN (SELECT value FROM json_each(@ignored))'
+  const parts = db
+    .prepare(`
+      SELECT hash, type, coalesce(min(path), '') AS name FROM items LEFT JOIN ${files}
+      WHERE ${group} GROUP BY items.id ORDER BY items.id <> coalesce(@groupId, @id), name`)
+    .all(values) as Omit<ItemPart, 'isHevc'>[]
+  const sources = db
+    .prepare(`
+      SELECT DISTINCT label FROM items JOIN ${files} JOIN sources ON sources.id = source_id
+      WHERE ${group} ORDER BY sources.id`)
+    .pluck()
+    .all(values) as string[]
+  const albums = db
+    .prepare(`
+      SELECT DISTINCT title FROM items JOIN ${files}
+      JOIN album_files ON file_id = current_files.id JOIN albums ON albums.id = album_id WHERE ${group}`)
+    .pluck()
+    .all(values) as string[]
+  return {
+    members,
+    parts: parts.map((part) => ({ ...part, name: posix.basename(part.name) })),
+    sources,
+    albums: albums.sort(inOrder),
+  }
+}
+
 /** See `WinnowApi.decide`. What already was decided like this isn't part of the action. */
-export function decide(db: Database.Database, items: SeenItem[], decision: Decision): void {
+export function decide(db: Database.Database, items: SeenItem[], decision: Decision): boolean {
   const seen = JSON.stringify(items.map(({ hash, members, decision }) => [hash, members, decision]))
   const given = JSON.stringify(items.map(({ hash }) => hash))
   const now = Date.now()
-  db.transaction(() => {
+  return db.transaction(() => {
     // A scan can have put more in a group since the window last asked, which the user may have decided otherwise about.
     const changed = db
       .prepare(`
@@ -133,11 +182,12 @@ export function decide(db: Database.Database, items: SeenItem[], decision: Decis
       .run({ given, action, decision })
     if (changes === 0) {
       db.prepare('DELETE FROM actions WHERE id = ?').run(action)
-      return
+      return false
     }
     db.prepare(`
       UPDATE items SET decision = ?, decided_at = ? WHERE id IN (SELECT item_id FROM action_items WHERE action_id = ?)`,
     ).run(decision, decision === 'unreviewed' ? null : now, action)
+    return true
   })()
 }
 

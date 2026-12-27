@@ -1,4 +1,5 @@
 import { mkdirSync } from 'node:fs'
+import { join } from 'node:path'
 import { expect, type Page } from '@playwright/test'
 import type { Expected } from '../scripts/fixtures/expected.ts'
 import { generateFixtures } from '../scripts/fixtures/generate.ts'
@@ -28,3 +29,14 @@ export async function addSource({ page, willPick }: RunningApp, path: string): P
 }
 
 export const source = (page: Page, label: string) => page.getByRole('listitem', { name: label, exact: true })
+
+/** Scans these sources of the fixtures and shows all of their items. */
+export async function review(app: RunningApp, project: string, dir: string, sources: string[]): Promise<void> {
+  await createProject(app, project)
+  for (const name of sources) {
+    await addSource(app, join(dir, name))
+    await expect(source(app.page, name)).toContainText('Scanned')
+  }
+  await app.page.getByRole('button', { name: 'Review' }).click()
+  await expect(app.page.getByRole('option').first()).toBeVisible()
+}

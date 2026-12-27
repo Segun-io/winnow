@@ -1,13 +1,12 @@
-import { type FileHandle, open } from 'node:fs/promises'
+import { open } from 'node:fs/promises'
 import { extname } from 'node:path'
+import { Boxes, type Range } from './boxes'
 import { isRealDate } from './real-date'
 
 const DAY = 24 * 60 * 60 * 1000
 /** The dates in `mvhd` count from here. */
 const YEAR_1904 = Date.UTC(1904, 0, 1)
 const CREATION_DATE = 'com.apple.quicktime.creationdate'
-/** Real files need a few dozen. A damaged or hostile one can have millions, each of which takes a read. */
-const MAX_BOXES = 1000
 /** The names of Apple's metadata, about 1 kB in the videos of iPhones. */
 const MAX_KEYS_BYTES = 64 * 1024
 
@@ -35,48 +34,6 @@ export async function readContainerDate(file: string): Promise<number | null> {
     return movie && ((await appleDate(boxes, movie)) ?? (await movieDate(boxes, movie)))
   } finally {
     await handle.close()
-  }
-}
-
-/** Where the content of a box is in the file. */
-interface Range {
-  start: number
-  end: number
-}
-
-class Boxes {
-  readonly #handle: FileHandle
-  #visited = 0
-
-  constructor(handle: FileHandle) {
-    this.#handle = handle
-  }
-
-  /** Up to so many bytes from the start of a range. Fewer if it or the file ends before that. */
-  async read({ start, end }: Range, length: number): Promise<Buffer> {
-    const bytes = Buffer.alloc(Math.max(0, Math.min(length, end - start)))
-    const { bytesRead } = await this.#handle.read(bytes, 0, bytes.length, start)
-    return bytes.subarray(0, bytesRead)
-  }
-
-  /** The content of the first box of this type directly in the range. */
-  async find(range: Range, type: string): Promise<Range | null> {
-    for (let start = range.start; this.#visited < MAX_BOXES; ) {
-      this.#visited += 1
-      const header = await this.read({ start, end: range.end }, 16)
-      if (header.length < 8) return null
-      let headerSize = 8
-      let size = header.readUInt32BE(0)
-      if (size === 1 && header.length === 16) {
-        headerSize = 16
-        size = Number(header.readBigUInt64BE(8))
-      } else if (size === 0) size = range.end - start // It is the last one.
-      if (size < headerSize) return null
-      const end = Math.min(start + size, range.end)
-      if (header.toString('latin1', 4, 8) === type) return { start: start + headerSize, end }
-      start = end
-    }
-    return null
   }
 }
 

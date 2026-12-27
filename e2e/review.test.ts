@@ -5,8 +5,7 @@ import { DatabaseSync } from 'node:sqlite'
 import { expect, type Locator, type Page } from '@playwright/test'
 import sharp from 'sharp'
 import { snapshot } from '../scripts/fixtures/snapshot.ts'
-import type { RunningApp } from './app'
-import { addSource, createProject, source, test } from './project'
+import { addSource, createProject, review, source, test } from './project'
 
 const items = (page: Page) => page.getByRole('option')
 const selected = (page: Page) => page.getByRole('option', { selected: true })
@@ -26,17 +25,6 @@ const openFolder = async (page: Page, name: string, level?: number) => {
   const row = page.getByRole('treeitem', { name: new RegExp(`^${name}, `), level })
   await row.click()
   await expect(row).toHaveAttribute('aria-selected', 'true')
-}
-
-/** Scans these sources of the fixtures and shows all of their items. */
-async function review(app: RunningApp, project: string, dir: string, sources: string[]): Promise<void> {
-  await createProject(app, project)
-  for (const name of sources) {
-    await addSource(app, join(dir, name))
-    await expect(source(app.page, name)).toContainText('Scanned')
-  }
-  await app.page.getByRole('button', { name: 'Review' }).click()
-  await expect(items(app.page).first()).toBeVisible()
 }
 
 test('a range of ten is staged, filtered, undone in one step, and there after a restart', async ({ launch, exports }, testInfo) => {
