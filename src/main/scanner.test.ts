@@ -339,7 +339,13 @@ test('a still and a video that an export tells apart stay apart in other sources
   expect(groups()).toEqual([['a.HEIC', 'a.MOV'], ['b.HEIC', 'b.MOV'], ['c.HEIC', 'c.MOV']])
 })
 
-test('a copy without a known date changes neither dates nor groups, whatever is scanned first', async () => {
+test.each([
+  ['of only the video', ['video']],
+  ['with a blank date', ['blank']],
+  ['with an unreadable date', ['unreadable']],
+  ['with two dates', ['contradicted']],
+  ['of every kind', ['blank', 'unreadable', 'contradicted', 'video']],
+])('a copy without a known date changes neither dates nor groups, whatever is scanned first: %s', async (_kind, extra) => {
   const icloud = folder('icloud', {
     'Photos/1.HEIC': 'live', 'Photos/1.MOV': 'live moving',
     'Photos/2.HEIC': 'photo', 'Photos/2.MOV': 'old video',
@@ -361,29 +367,25 @@ test('a copy without a known date changes neither dates nor groups, whatever is 
       ...Object.fromEntries(csvs.map((csv, index) => [`Photos/Photo Details-${index}.csv`, csv])),
     })
   const all = (name: string, date: string) => details(...names.map((file) => [`${name} ${file}`, date] as [string, string]))
-  const blank = undated('blank', all('blank', '').replaceAll('" GMT"', ''))
-  const unreadable = undated('unreadable', all('unreadable', 'some day'))
-  const contradicted = undated('contradicted', all('contradicted', JUNE), all('contradicted', MAY))
-  // Only the video, as a file without a still.
-  const video = folder('video', { 'Photos/99.MOV': 'live moving', 'Photos/Photo Details.csv': details(['99.MOV', '']) })
-  for (const dir of [icloud, copies, blank, unreadable, contradicted, video]) {
-    for (const file of Object.keys(snapshot(dir))) utimesSync(join(dir, file), 1000, 1000)
-  }
+  undated('blank', all('blank', '').replaceAll('" GMT"', ''))
+  undated('unreadable', all('unreadable', 'some day'))
+  undated('contradicted', all('contradicted', JUNE), all('contradicted', MAY))
+  // As a file without a still.
+  folder('video', { 'Photos/99.MOV': 'live moving', 'Photos/Photo Details.csv': details(['99.MOV', '']) })
+  const sources = [icloud, copies, ...extra.map((name) => join(root, name))]
+  for (const dir of sources) for (const file of Object.keys(snapshot(dir))) utimesSync(join(dir, file), 1000, 1000)
 
-  for (const extra of [[video], [blank], [unreadable], [contradicted], [blank, unreadable, contradicted, video]]) {
-    const seen: unknown[] = []
-    await inBothOrders([icloud, copies, ...extra], () => {
-      expect(dateOf('Photos/1.HEIC')).toBe(june)
-      expect(dateOf('Photos/1.MOV')).toBe(june)
-      const groupOf = (path: string) => items().find(({ id }) => id === itemAt(path))!.group
-      expect(groupOf('Photos/1.MOV')).toBe(groupOf('Photos/1.HEIC'))
-      expect(groupOf('Photos/1.MOV')).not.toBeNull()
-      for (const path of ['Photos/2.HEIC', 'Photos/2.MOV', 'Photos/3.HEIC', 'More/Photos/3.MOV']) expect(groupOf(path)).toBeNull()
-      seen.push(groups())
-    })
-    expect(seen[1]).toEqual(seen[0])
-    for (const name of ['project 0', 'project 1']) rmSync(join(root, name), { recursive: true })
-  }
+  const seen: unknown[] = []
+  await inBothOrders(sources, () => {
+    expect(dateOf('Photos/1.HEIC')).toBe(june)
+    expect(dateOf('Photos/1.MOV')).toBe(june)
+    const groupOf = (path: string) => items().find(({ id }) => id === itemAt(path))!.group
+    expect(groupOf('Photos/1.MOV')).toBe(groupOf('Photos/1.HEIC'))
+    expect(groupOf('Photos/1.MOV')).not.toBeNull()
+    for (const path of ['Photos/2.HEIC', 'Photos/2.MOV', 'Photos/3.HEIC', 'More/Photos/3.MOV']) expect(groupOf(path)).toBeNull()
+    seen.push(groups())
+  })
+  expect(seen[1]).toEqual(seen[0])
 })
 
 test('a rescan follows changes to the CSV files, without reading media', async () => {
