@@ -22,6 +22,7 @@
     "fixtures": "node scripts/fixtures/cli.ts",
     "sample:icloud": "vitest run --reporter=default --silent=false scripts/icloud-sample.test.ts",
     "sample:takeout": "vitest run --reporter=default --silent=false scripts/takeout-sample.test.ts",
+    "immich-missing": "node scripts/immich-missing.ts",
     "round-trip": "node scripts/immich-go/cli.ts && vitest run scripts/round-trip",
     "verify": "pnpm lint && pnpm typecheck && pnpm test:unit && pnpm test:e2e",
     "dist": "node scripts/ffmpeg/cli.ts && pnpm build && electron-builder --publish never",
