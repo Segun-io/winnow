@@ -37,9 +37,18 @@ export const test = base.extend<Fixtures>({
       running.add(app)
       const page = await app.firstWindow()
       // On macOS, the real pointer over the window would come between what a test does with the mouse, and end its drags.
-      // The tests don't go through the window for theirs.
       if (process.platform === 'darwin') {
-        await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0]!.setIgnoreMouseEvents(true))
+        await app.evaluate(({ BrowserWindow, screen }) => {
+          const window = BrowserWindow.getAllWindows()[0]!
+          // The tests don't go through the window for theirs.
+          window.setIgnoreMouseEvents(true)
+          // Still, if the window came up with its edge under the real one, macOS says where that is as soon as a test's
+          // changes the cursor.
+          window.webContents.on('before-mouse-event', (event, { globalX, globalY }) => {
+            const { x, y } = screen.getCursorScreenPoint()
+            if (Math.abs(globalX! - x) <= 1 && Math.abs(globalY! - y) <= 1) event.preventDefault()
+          })
+        })
       }
       return {
         page,

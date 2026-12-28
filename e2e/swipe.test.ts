@@ -1,3 +1,4 @@
+import { execFileSync } from 'node:child_process'
 import { mkdirSync, utimesSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { DatabaseSync } from 'node:sqlite'
@@ -36,20 +37,6 @@ async function expectShown(page: Page, name: string, position: string): Promise<
   await expect(button(page, 'Stage')).toBeEnabled()
 }
 
-/** The result waits until something comes up on the screen after this call, also the same item anew. */
-async function nextVisit(page: Page): Promise<() => Promise<unknown>> {
-  // Nothing can be decided about it at first. That is too short to be sure to see it from here.
-  const wasDisabled = await button(page, 'Stage').evaluateHandle((stage) => {
-    const result = { current: false }
-    new MutationObserver(() => (result.current ||= stage.ariaDisabled === 'true')).observe(stage, { attributes: true })
-    return result
-  })
-  return async () => {
-    await expect.poll(() => wasDisabled.evaluate(({ current }) => current)).toBe(true)
-    await expect(button(page, 'Stage')).toBeEnabled()
-  }
-}
-
 async function skipTo(page: Page, name: (typeof QUEUE)[number]): Promise<void> {
   for (const before of QUEUE.slice(0, QUEUE.indexOf(name))) {
     await expect(shown(page)).toHaveAccessibleName(before)
@@ -86,6 +73,16 @@ function group(project: string, main: string, other: string): void {
   const idOf = '(SELECT item_id FROM files WHERE path = ?)'
   db.prepare(`UPDATE items SET group_id = ${idOf} WHERE id IN (${idOf}, ${idOf})`).run(main, main, other)
   db.close()
+}
+
+/** Puts the real pointer there on the screen, on macOS. Returns where it was. */
+function movePointer({ x, y }: { x: number; y: number }): { x: number; y: number } {
+  const script = `
+    ObjC.import('CoreGraphics')
+    const { x, y } = $.CGEventGetLocation($.CGEventCreate(null))
+    $.CGWarpMouseCursorPosition($.CGPointMake(${x}, ${y}))
+    JSON.stringify({ x, y })`
+  return JSON.parse(execFileSync('osascript', ['-l', 'JavaScript', '-e', script], { encoding: 'utf8' })) as { x: number; y: number }
 }
 
 /** How many pictures of the item on the screen there really are, be it thumbnails. */
@@ -228,6 +225,36 @@ test('dragging to a side decides, and letting go before does not', async ({ laun
   await drag(300, { x: 0.3, y: (video.height - 5) / height })
   await expectShown(page, 'VIDEO_0001.3gp', '1 / 10')
   expect(stored(project)).toEqual({})
+})
+
+test('the real pointer over the window does not end what a test does with the mouse', async ({ launch, exports }, testInfo) => {
+  test.skip(process.platform !== 'darwin', 'Only macOS tells the window about a pointer that rests')
+  const first = await launch()
+  // At the edge, where the window could be resized. Elsewhere, macOS keeps quiet about a pointer that rests.
+  const edge = await first.page.evaluate(() => ({ x: screenX + innerWidth - 4, y: screenY + outerHeight - innerHeight + 500 }))
+  await first.close()
+  const before = movePointer(edge)
+  try {
+    // Comes up over it.
+    const app = await launch()
+    const project = testInfo.outputPath('project')
+    await review(app, project, exports.dir, ['folder'])
+    const { page } = app
+    await startSwiping(page)
+    await expectShown(page, 'VIDEO_0001.3gp', '1 / 10')
+    const { x, y, width, height } = (await shown(page).locator('.card').boundingBox())!
+    // The window shows another cursor over the card, which is when macOS tells it.
+    await page.mouse.move(x + width / 2, y + height / 2)
+    await page.mouse.down()
+    await page.waitForTimeout(300)
+    await page.mouse.move(x + width / 2 + 200, y + height / 2, { steps: 5 })
+    await expect(page.locator('[data-dragging="staged"]')).toHaveCount(1)
+    await page.mouse.up()
+    await expectShown(page, 'lighthouse.jpg', '2 / 10')
+    expect(stored(project)).toEqual({ 'VIDEO_0001.3gp': 'staged' })
+  } finally {
+    movePointer(before)
+  }
 })
 
 test('a video plays by itself, and Space pauses it', async ({ launch, exports }, testInfo) => {
@@ -408,6 +435,36 @@ test('nothing is decided about an item that is not on the screen yet', async ({ 
   await page.waitForTimeout(600)
   await expectShown(page, 'IMG_0101.HEIC', '3 / 10')
   expect(stored(project)).toEqual({ 'VIDEO_0001.3gp': 'staged', 'lighthouse.jpg': 'staged' })
+})
+
+test('while a decision is being stored, the buttons are disabled and look it', async ({ launch, exports }, testInfo) => {
+  const app = await launch()
+  await review(app, testInfo.outputPath('project'), exports.dir, ['folder'])
+  const { page } = app
+  await startSwiping(page)
+  await expectShown(page, 'VIDEO_0001.3gp', '1 / 10')
+  const buttons = ['Discard', 'Skip', 'Stage'].map((name) => button(page, name))
+  const borderOf = (button: Locator) => button.evaluate((button) => getComputedStyle(button).borderTopColor)
+  const border = await borderOf(button(page, 'Skip'))
+  for (const button of buttons) await expect(button).toHaveCSS('opacity', '1')
+  await button(page, 'Stage').hover()
+  expect(await borderOf(button(page, 'Stage'))).not.toBe(border)
+
+  const release = await app.hold('review:decide')
+  // The pointer stays on the button.
+  await button(page, 'Stage').click()
+  for (const button of buttons) {
+    await expect(button).toBeDisabled()
+    await expect(button).toHaveCSS('opacity', '0.55')
+    await expect(button).toHaveCSS('border-top-color', border)
+  }
+  await expect(shown(page)).toHaveAccessibleName('VIDEO_0001.3gp')
+  await release()
+  await expectShown(page, 'lighthouse.jpg', '2 / 10')
+  for (const button of buttons) {
+    await expect(button).toBeEnabled()
+    await expect(button).toHaveCSS('opacity', '1')
+  }
 })
 
 test('what a scan has grouped otherwise is shown again before it is decided about', async ({ launch }, testInfo) => {
