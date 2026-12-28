@@ -3,12 +3,6 @@ import type { Checkout } from './sources.ts'
 /** What BtbN's scripts at c749f2e653 download for `win64 lgpl-shared 9.1`, except what isn't in a Git repository. */
 export const BTBN_CHECKOUTS: Checkout[] = [
   {
-    file: 'libraries/amf-57ee0cfb0e.tar.gz',
-    git: 'https://github.com/GPUOpen-LibrariesAndSDKs/AMF.git',
-    commit: '57ee0cfb0e1a08d9041f77435653794c1b012be0',
-    only: ['amf/public/include', 'LICENSE.txt'],
-  },
-  {
     file: 'libraries/aom-aac27b8f29.tar.gz',
     git: 'https://aomedia.googlesource.com/aom',
     commit: 'aac27b8f291ed449fac576bcce0ad0ca189be851',

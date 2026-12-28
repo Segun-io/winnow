@@ -30,6 +30,7 @@ export async function collect(set: SourceSet, dir: string): Promise<void> {
   for (const listing of set.listings ?? []) await packListing(listing, join(dir, listing.file))
   if (set.btbn) {
     const known = [
+      ...set.archives.flatMap(({ commit }) => commit ?? []),
       ...set.checkouts.flatMap(({ commit, tag }) => (tag ? [commit, tag] : [commit])),
       ...(set.listings ?? []).map(({ revision }) => revision),
     ]
@@ -79,12 +80,12 @@ const AS_COMMITTED = '* -export-ignore -export-subst -filter -ident -text -worki
 
 /** Packs a repository with those that belong in it. Git checks that what it gets is what the commit names. */
 export async function pack(checkout: Checkout, file: string): Promise<void> {
-  const { commit, only = [], nested = {}, unused = [] } = checkout
+  const { commit, nested = {}, unused = [] } = checkout
   await inTemporaryFolder(async (temporary) => {
     const root = file.replace(/^.*\/|\.tar\.gz$/g, '')
     const tar = join(temporary, 'all.tar')
-    const repo = await fetchCommit(checkout.git, commit, join(temporary, 'repo'), only)
-    await archive(repo, commit, `${root}/`, tar, only)
+    const repo = await fetchCommit(checkout.git, commit, join(temporary, 'repo'))
+    await archive(repo, commit, `${root}/`, tar)
 
     const submodules = await submodulesOf(repo, commit)
     const used = new Set<string>()
@@ -110,25 +111,17 @@ export async function pack(checkout: Checkout, file: string): Promise<void> {
   })
 }
 
-async function fetchCommit(git: string, commit: string, repo: string, only: string[] = []): Promise<string> {
+async function fetchCommit(git: string, commit: string, repo: string): Promise<string> {
   if (!/^[0-9a-f]{40}$/.test(commit)) throw new Error(`Not a commit: ${commit}`)
   await run('git', ['init', '-q', repo])
   await writeFile(join(repo, '.git/info/attributes'), AS_COMMITTED)
   await run('git', ['-C', repo, 'remote', 'add', 'origin', git])
-  const filter = only.length > 0 ? ['--filter=blob:none'] : []
-  await run('git', ['-C', repo, 'fetch', '-q', '--depth=1', '--no-tags', ...filter, 'origin', commit], { timeout: 600_000 })
-  if (only.length > 0) {
-    // All files at once, which `git archive` would get one by one.
-    const { stdout } = await run('git', ['-C', repo, 'ls-tree', '-r', '--format=%(objectname)', commit, '--', ...only], LONG_OUTPUT)
-    const files = run('git', ['-C', repo, 'fetch', '-q', '--no-tags', '--no-write-fetch-head', '--filter=blob:none', '--stdin', 'origin'])
-    files.child.stdin!.end(stdout)
-    await files
-  }
+  await run('git', ['-C', repo, 'fetch', '-q', '--depth=1', '--no-tags', 'origin', commit], { timeout: 600_000 })
   return repo
 }
 
-async function archive(repo: string, commit: string, prefix: string, tar: string, only: string[] = []): Promise<void> {
-  await run('git', ['-C', repo, 'archive', '--format=tar', `--prefix=${prefix}`, `--output=${tar}`, commit, '--', ...only])
+async function archive(repo: string, commit: string, prefix: string, tar: string): Promise<void> {
+  await run('git', ['-C', repo, 'archive', '--format=tar', `--prefix=${prefix}`, `--output=${tar}`, commit])
 }
 
 /** The commit of each, by its path. */

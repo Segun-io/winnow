@@ -71,6 +71,7 @@ describe.runIf(process.platform === 'linux')('the license files of an archive', 
     const [first, second] = ['Copyright (C) 2001 Someone <someone@example.com>', 'Copyright (C) 2002 Someone Else']
     expect(await copyrightsOf(archive, 'lib/')).toEqual([first, second])
     expect(await copyrightsOf(archive, 'lib/', /Lesser General Public/)).toEqual([second])
+    expect(await copyrightsOf(archive, 'li')).toEqual([first, second])
     await expect(copyrightsOf(archive, 'gone/')).rejects.toThrow()
   })
 })

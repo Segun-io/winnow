@@ -79,15 +79,20 @@ export async function readMembers(archive: string, members: string[], unpack = m
   return found
 }
 
-/** The copyright notices at the top of source files, for libraries whose license files don't have them. */
+/**
+ * The copyright notices at the top of source files, for libraries whose license files don't have them. `folder` can also
+ * be the start of the names of several.
+ */
 export async function copyrightsOf(archive: string, folder: string, mentions?: RegExp): Promise<string[]> {
   const all = await membersOf(archive)
   const inFolder = `${all[0]!.split('/')[0]}/${folder}`
   const members = all.filter(
     (member) => /\.(c|cc|cpp|cxx|h|hh|hpp|m|mm|rs|S|asm)$/.test(member) && !NOT_BUILT.test(member) && member.startsWith(inFolder),
   )
+  const depth = inFolder.replace(/\/$/, '').split('/').length
+  const folders = new Set(members.map((member) => member.split('/').slice(0, depth).join('/')))
   const notices = new Set<string>()
-  for (const bytes of (await readMembers(archive, members, [inFolder.replace(/\/$/, '')])).values()) {
+  for (const bytes of (await readMembers(archive, members, [...folders])).values()) {
     const text = decode(bytes).slice(0, 10_000)
     if (!mentions || mentions.test(text)) for (const notice of copyrightsIn(text)) notices.add(notice)
   }

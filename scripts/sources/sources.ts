@@ -10,6 +10,8 @@ export interface Archive {
   sha256: string
   /** It has a Cargo.lock. The Rust packages listed there are built into the result, so they are collected too. */
   crates?: true
+  /** The commit that the build scripts pin instead, whose files these are. */
+  commit?: string
   /** Files that have to be in it, for an archive that somebody else put together. */
   contains?: string[]
 }
@@ -23,8 +25,6 @@ export interface Checkout {
   /** What the build scripts call the commit, if they don't pin it themselves. */
   tag?: string
   crates?: true
-  /** Only these paths, because nothing else is used and the rest is huge. */
-  only?: string[]
   /** Other repositories that belong in it, by their path. Each has to be a submodule or be pinned in a file. */
   nested?: Record<string, { git: string; commit: string; pinnedIn?: string }>
   /** Submodules that nothing in the build comes from. Any other that isn't in `nested` is an error. */
@@ -278,6 +278,13 @@ opus). crates/ has the Rust packages of rav1e and librsvg, from their Cargo.lock
         file: 'FFmpeg-b19b76de55.tar.gz',
         url: 'https://github.com/FFmpeg/FFmpeg/archive/b19b76de55.tar.gz',
         sha256: 'aab7b57247ee1720666494eb857fe779e43ff41284c897ac08f9b64de5b0b3e5',
+      },
+      // The repository has 57 headers that are used, these, and is huge. They were compared with those at the commit.
+      {
+        file: 'libraries/amf-headers-1.5.3.tar.gz',
+        url: 'https://github.com/GPUOpen-LibrariesAndSDKs/AMF/releases/download/v1.5.3/AMF-headers-v1.5.3.tar.gz',
+        sha256: '0f521ad98041f8001147cded4a660127f18b1c27a801a5cd691bda1fa48381be',
+        commit: '57ee0cfb0e1a08d9041f77435653794c1b012be0',
       },
       // The script of opus downloads this, and has the same checksum for it.
       {
