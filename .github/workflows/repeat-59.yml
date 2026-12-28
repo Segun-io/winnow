@@ -1,0 +1,65 @@
+name: Repeat 59
+on:
+  push:
+    branches: ['59-windows-scanner-listing']
+permissions:
+  contents: read
+jobs:
+  measure:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-latest, ubuntu-latest]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 12
+    defaults: { run: { shell: bash } }
+    steps:
+      - uses: actions/checkout@v7
+        with: { fetch-depth: 0 }
+      - uses: pnpm/action-setup@v6
+      - uses: actions/setup-node@v7
+        with: { node-version: 24, cache: pnpm }
+      - run: pnpm install --frozen-lockfile
+      - run: |
+          node_modules/.bin/vite build --ssr src/main/fsync59.ts --outDir b-fsync --logLevel error
+          node_modules/.bin/vite build --ssr src/main/bench59.ts --outDir b-new --logLevel error
+          git show origin/main:src/main/items.ts > src/main/items.ts
+          node_modules/.bin/vite build --ssr src/main/bench59.ts --outDir b-old --logLevel error
+          git checkout src/main/items.ts
+      - run: node b-fsync/fsync59.js
+      - name: old
+        run: node b-old/bench59.js 20000 && node b-old/bench59.js 20000 50
+      - name: new
+        run: node b-new/bench59.js 20000,80000 && node b-new/bench59.js 20000 50
+  ten-in-a-row:
+    runs-on: windows-latest
+    timeout-minutes: 15
+    defaults: { run: { shell: bash } }
+    steps:
+      - uses: actions/checkout@v7
+      - uses: pnpm/action-setup@v6
+      - uses: actions/setup-node@v7
+        with: { node-version: 24, cache: pnpm }
+      - run: pnpm install --frozen-lockfile
+      - run: |
+          for run in 1 2 3 4 5 6 7 8 9 10; do
+            echo "run $run"
+            pnpm vitest run --reporter=verbose src/main/scanner.test.ts -t "shares many items|prepared again|being removed, and back"
+          done
+  suite-twice:
+    strategy:
+      fail-fast: false
+      matrix:
+        part: [1, 2, 3, 4, 5]
+    runs-on: windows-latest
+    timeout-minutes: 20
+    defaults: { run: { shell: bash } }
+    steps:
+      - uses: actions/checkout@v7
+      - uses: pnpm/action-setup@v6
+      - uses: actions/setup-node@v7
+        with: { node-version: 24, cache: pnpm }
+      - run: pnpm install --frozen-lockfile
+      - run: node scripts/immich-go/cli.ts
+      - run: pnpm test:unit --reporter=verbose
+      - run: pnpm test:unit --reporter=verbose
