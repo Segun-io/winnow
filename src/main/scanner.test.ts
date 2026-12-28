@@ -1708,6 +1708,33 @@ test('the app stays usable while a source that shares many items is re-pointed, 
   expect(transactions() - transactionsBefore).toBeLessThan(count / 100)
 })
 
+// See `SELECT_MEDIA` in items.ts. SQLite doesn't tell, but it takes about 20 times as long.
+test('what is looked up for each file is not prepared again each time', async () => {
+  const [first] = await addSharing(20)
+  const prepare = vi.spyOn(project.db, 'prepare')
+  await project.removeSource(first!)
+  const lookups = [...new Set(prepare.mock.calls.map(([sql]) => sql))].filter((sql) => /^\s*SELECT[^]*current_files[^]*\?/.test(sql))
+  prepare.mockRestore()
+  expect(lookups.length).toBeGreaterThan(3)
+
+  /** The best of a few, as anything else that runs can only make it slower. */
+  const timeOf = (sql: string) => {
+    const statement = project.db.prepare(sql)
+    const values = Array.from(sql.matchAll(/\?/g), () => '1')
+    const times = Array.from({ length: 10 }, () => {
+      const start = performance.now()
+      // In one transaction, as in the app. Else most of the time goes to locking the file.
+      project.db.transaction(() => {
+        for (let run = 0; run < 200; run++) statement.all(...values)
+      })()
+      return performance.now() - start
+    })
+    return Math.min(...times)
+  }
+  const slow = lookups.filter((sql) => timeOf(sql) > 5 * timeOf(sql.replaceAll(/\+?\?/g, '+?')))
+  expect(slow).toEqual([])
+})
+
 test('a source is out of the project while it is being removed, and back if that is interrupted', async () => {
   const [first, second] = await addSharing(20_000)
   // The others are in the first one only, and most are still there after the first batch.
