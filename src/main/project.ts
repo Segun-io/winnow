@@ -166,7 +166,6 @@ export class Project {
       folders: plan.folders.map(({ name, source, files, mediaFiles }) => {
         return { source: source.label, name, mediaFiles, otherFiles: files.size - mediaFiles }
       }),
-      leftovers: checked.leftovers.length,
       finishedFiles: checked.present.length,
       plan: checked.fingerprint,
     }

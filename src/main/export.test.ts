@@ -23,8 +23,9 @@ import { afterEach, beforeAll, beforeEach, expect, test, vi } from 'vitest'
 import type { Expected, ExpectedItem } from '../../scripts/fixtures/expected.ts'
 import { generateFixtures } from '../../scripts/fixtures/generate.ts'
 import { snapshot } from '../../scripts/fixtures/snapshot.ts'
-import type { Decision, ExportCheck } from '../shared/api'
-import { folderNames } from './export-plan'
+import type { Decision, ExportCheck, ExportProgress } from '../shared/api'
+import { carryOut, inspectExport } from './export'
+import { folderNames, planExport } from './export-plan'
 import { importGuide } from './import-guide'
 import { Project, type ProjectOptions } from './project'
 import { decide, undo } from './review'
@@ -109,6 +110,33 @@ async function runExport(check?: ExportCheck, acceptProblems = false) {
   return project.runExport(output, plan, acceptProblems)
 }
 
+/** Exports, and calls this with the progress each time. The export only goes on once it returns. */
+async function runWith(onProgress: (progress: ExportProgress) => void, copyExports = false) {
+  const plan = planExport(project.db, (await project.info()).sources)
+  const checked = await inspectExport(plan, output, [])
+  expect(checked.obstacles).toEqual([])
+  return carryOut(plan, checked, { copyExports }, new AbortController().signal, onProgress)
+}
+
+/** Writes other content of the same length, and sets the time that the file had. */
+function replaceUnnoticed(path: string, content: string): void {
+  const { size, atime, mtime } = statSync(path)
+  expect(content).toHaveLength(size)
+  writeFileSync(path, content)
+  utimesSync(path, atime, mtime)
+}
+
+/** Sets a time that every system stores exactly, so that it can be set again. */
+function setTime(dir: string, ...names: string[]): void {
+  for (const name of names) utimesSync(join(dir, name), 1_600_000_000, 1_600_000_000)
+}
+
+/** Picks another folder, which is empty. */
+function pickAnother(): void {
+  output = join(root, 'another')
+  mkdirSync(output)
+}
+
 /** All files in a folder, with forward slashes. */
 function filesIn(dir: string): string[] {
   return readdirSync(dir, { recursive: true, withFileTypes: true })
@@ -156,7 +184,7 @@ test('exports every file of what is staged and all metadata, and changes nothing
   const before = snapshot(join(root, 'sources'))
 
   const check = await project.checkExport(output)
-  expect(check).toMatchObject({ obstacles: [], problems: [], leftovers: 0, finishedFiles: 0 })
+  expect(check).toMatchObject({ obstacles: [], problems: [], finishedFiles: 0 })
   expect(check.counts.unreviewed).toBeGreaterThan(0)
   expect(await runExport(check)).toEqual({ state: 'finished', guide: join(output, 'IMPORT.md') })
 
@@ -172,6 +200,11 @@ test('exports every file of what is staged and all metadata, and changes nothing
 
   // Again, with what the sources exclude. Nothing else changes.
   project.setIncludeSourceExcluded(true)
+  const first = snapshot(output)
+  expect(await texts()).toContain('Pick an empty folder')
+  await expect(runExport()).rejects.toThrow('not part of this export')
+  expect(snapshot(output)).toEqual(first)
+  pickAnother()
   expect(await runExport()).toMatchObject({ state: 'finished' })
   expect(exported()).toEqual(expectedFiles(staged, () => true))
   expect(exported().length).toBeGreaterThan(files.length)
@@ -216,7 +249,6 @@ test('copies where links are not possible, with the time of each file, and links
     expect(readFileSync(join(output, 'photos', path))).toEqual(readFileSync(join(dir, path)))
   }
   expect(snapshot(dir)).toEqual(before)
-  expect(existsSync(join(output, '.winnow-partial'))).toBe(false)
 })
 
 test.each([false, true])('a second export changes nothing, and goes on where one was interrupted (copies: %s)', async (copyExports) => {
@@ -230,41 +262,87 @@ test.each([false, true])('a second export changes nothing, and goes on where one
   expect(await runExport(check)).toMatchObject({ state: 'finished' })
   expect(snapshot(output)).toEqual(before)
 
-  // As if the app had crashed: some files are missing, and one was being copied.
-  for (const path of ['icloud/Albums/Coast.csv', exported().find((path) => path.endsWith('.jpg'))!]) unlinkSync(join(output, path))
-  unlinkSync(join(output, 'IMPORT.md'))
-  mkdirSync(join(output, '.winnow-partial'))
-  writeFileSync(join(output, '.winnow-partial/x'), 'half')
-  await runExport()
+  // As if the app had crashed.
+  const missing = ['icloud/Albums/Coast.csv', exported().find((path) => path.endsWith('.jpg'))!]
+  for (const path of [...missing, 'IMPORT.md', 'winnow-manifest.csv']) unlinkSync(join(output, path))
+  expect(await project.checkExport(output)).toMatchObject({ obstacles: [], finishedFiles: exported().length })
+  expect(await runExport()).toMatchObject({ state: 'finished' })
   const files = (snapshot: Record<string, string>) =>
     Object.fromEntries(Object.entries(snapshot).filter(([path, state]) => !state.startsWith('not a file') && path.includes(sep)))
   expect(files(snapshot(output))).toEqual(files(before))
   expect(existsSync(join(output, 'IMPORT.md'))).toBe(true)
-  expect(existsSync(join(output, '.winnow-partial'))).toBe(false)
+
+  // While a file was being copied.
+  unlinkSync(join(output, 'IMPORT.md'))
+  unlinkSync(join(output, missing[1]!))
+  writeFileSync(join(output, missing[1]!), 'half')
+  expect(await obstacles()).toMatchObject([{ files: [missing[1]] }])
+  await expect(runExport()).rejects.toThrow('Pick an empty folder')
+  expect(readFileSync(join(output, missing[1]!), 'utf8')).toBe('half')
 })
 
-test('a later export takes out what is no longer staged, and nothing that is not a copy of a file in the source', async () => {
-  const dir = folder('photos', { 'a.jpg': 'a', 'b.jpg': 'b', 'c.jpg': 'c' })
-  await addAndScan(dir)
+test('never deletes what an earlier export wrote, whatever was decided or happened to the originals since', async () => {
+  const dir = folder('photos', { 'a.jpg': 'a', 'b.jpg': 'b' })
+  const id = await addAndScan(dir)
   stage('a.jpg', 'b.jpg')
   await runExport()
-  undo(project.db)
-  stage('a.jpg', 'c.jpg')
-  const check = await project.checkExport(output)
-  expect(check).toMatchObject({ obstacles: [], leftovers: 1, finishedFiles: 1 })
-  await runExport(check)
-  expect(exported()).toEqual(['photos/a.jpg', 'photos/c.jpg'])
-  expect(filesIn(dir)).toEqual(['a.jpg', 'b.jpg', 'c.jpg'])
-
-  // One that the source doesn't have, one that isn't staged and has another content, and one that was edited.
-  writeFileSync(join(output, 'photos/mine.jpg'), 'mine')
-  writeFileSync(join(output, 'photos/b.jpg'), 'edited')
-  unlinkSync(join(output, 'photos/a.jpg'))
-  writeFileSync(join(output, 'photos/a.jpg'), 'edited too')
   const before = snapshot(output)
-  expect(await obstacles()).toMatchObject([{ files: ['a.jpg', 'b.jpg', 'mine.jpg'] }])
-  await expect(runExport()).rejects.toThrow('3 files that are not a copy')
-  expect(snapshot(output)).toEqual(before)
+  const refuses = async () => {
+    await expect(runExport()).rejects.toThrow('Nothing was exported')
+    expect(snapshot(output)).toEqual(before)
+  }
+  undo(project.db)
+  stage('a.jpg')
+  expect(await obstacles()).toMatchObject([
+    { text: expect.stringContaining('Pick an empty folder') as string, files: ['IMPORT.md', 'photos/b.jpg', 'winnow-manifest.csv'] },
+  ])
+  await refuses()
+  // Now the output has the last copy.
+  unlinkSync(join(dir, 'b.jpg'))
+  await refuses()
+  await scan(id)
+  await refuses()
+  pickAnother()
+  await runExport()
+  expect(exported()).toEqual(['photos/a.jpg'])
+})
+
+test('refuses a folder with an earlier export that has lost files, because its instructions would be wrong meanwhile', async () => {
+  await addAndScan(folder('photos', { 'a.jpg': 'a', 'b.jpg': 'b' }))
+  stage('a.jpg', 'b.jpg')
+  await runExport()
+  unlinkSync(join(output, 'photos/b.jpg'))
+  expect(await obstacles()).toMatchObject([{ text: expect.stringContaining('some of its files are gone') as string, files: ['photos/b.jpg'] }])
+  await expect(runExport()).rejects.toThrow('Pick an empty folder')
+  expect(exported()).toEqual(['photos/a.jpg'])
+})
+
+test.each([false, true])('takes no file for its own by size and time (copies: %s)', async (copyExports) => {
+  const dir = folder('photos', { 'a.jpg': 'a', 'b.jpg': 'b', 'c.jpg': 'c', 'a.xmp': 'about a' })
+  await addAndScan(dir)
+  stage('a.jpg', 'c.jpg')
+  await reopen({ copyExports })
+  const prefill = (name: string, content: string) => {
+    const { atime, mtime } = statSync(join(dir, name))
+    mkdirSync(join(output, 'photos'), { recursive: true })
+    writeFileSync(join(output, 'photos', name), content)
+    utimesSync(join(output, 'photos', name), atime, mtime)
+  }
+  // One that isn't staged.
+  prefill('b.jpg', 'x')
+  const mine = snapshot(output)
+  expect(await obstacles()).toMatchObject([{ files: ['photos/b.jpg'] }])
+  await expect(runExport()).rejects.toThrow('not part of this export')
+  expect(snapshot(output)).toEqual(mine)
+
+  // In the place of a staged one, and of metadata.
+  for (const [name, content] of [['a.jpg', 'b'], ['a.xmp', 'about b']] as const) {
+    rmSync(join(output, 'photos'), { recursive: true })
+    prefill(name, content)
+    const before = snapshot(output)
+    expect(await runExport()).toMatchObject({ state: 'incomplete', failures: [{ path: `photos/${name}` }] })
+    expect(snapshot(output)).toEqual(before)
+  }
 })
 
 test('a file whose time is only about right is compared by its content', async () => {
@@ -285,12 +363,6 @@ test('a file whose time is only about right is compared by its content', async (
   age('a.jpg')
   expect(await runExport()).toMatchObject({ state: 'incomplete', failures: [{ path: 'photos/a.jpg' }] })
   expect(readFileSync(join(output, 'photos/a.jpg'), 'utf8')).toBe('x')
-  expect(existsSync(join(output, 'IMPORT.md'))).toBe(false)
-  // Nor is it deleted when it is no longer staged.
-  undo(project.db)
-  stage('b.jpg')
-  expect(await runExport()).toMatchObject({ state: 'incomplete' })
-  expect(readFileSync(join(output, 'photos/a.jpg'), 'utf8')).toBe('x')
 })
 
 test('refuses an output folder in a source, or one whose folders would be one, also through links', async () => {
@@ -305,11 +377,59 @@ test('refuses an output folder in a source, or one whose folders would be one, a
     await expect(project.runExport(path, plan, true)).rejects.toThrow('in the source “photos”')
   }
   // `<output>/photos` is the source.
-  expect(await texts(join(root, 'exports'))).toContain('is already there')
+  expect(await texts(join(root, 'exports'))).toContain('contains the source “photos”')
   expect(await texts(project.path)).toContain('project’s own folder')
   expect(await texts(join(project.path, 'thumbs'))).toContain('project’s own folder')
   expect(await texts(join(root, 'nowhere'))).toContain('is not there')
   expect(snapshot(root)).toEqual(before)
+})
+
+test('refuses an output folder with a source or the project anywhere in it, and leaves what is there', async () => {
+  // Where an earlier version had its unfinished copies, which it deleted.
+  const dir = folder('exports/.winnow-partial/photos', { 'a.jpg': 'a' })
+  await addAndScan(dir)
+  stage('a.jpg')
+  const { plan } = await project.checkExport(output)
+  const before = snapshot(join(root, 'exports'))
+  for (const [path, what] of [[join(root, 'exports'), 'contains the source “photos”'], [root, 'contains']] as const) {
+    expect(await texts(path)).toContain(what)
+    await expect(project.runExport(path, plan, true)).rejects.toThrow(what)
+  }
+  project.updateSource(1, { label: 'other' })
+  expect(await texts(join(root, 'exports'))).toContain('contains the source “other”')
+  expect(snapshot(join(root, 'exports'))).toEqual(before)
+})
+
+test('refuses a folder that has anything else in it, except for what the system and immich-go add', async () => {
+  await addAndScan(folder('photos', { 'a.jpg': 'a' }))
+  stage('a.jpg')
+  folder('output/.winnow-partial', { 'mine.jpg': 'mine' })
+  writeFileSync(join(output, 'notes.txt'), 'mine')
+  const before = snapshot(output)
+  expect(await obstacles()).toMatchObject([{ files: ['.winnow-partial', 'notes.txt'] }])
+  await expect(runExport()).rejects.toThrow('Pick an empty folder')
+  expect(snapshot(output)).toEqual(before)
+
+  pickAnother()
+  await runExport()
+  for (const name of ['.DS_Store', 'immich-go photos.log']) writeFileSync(join(output, name), 'x')
+  expect(await runExport()).toMatchObject({ state: 'finished' })
+  expect(readFileSync(join(output, 'immich-go photos.log'), 'utf8')).toBe('x')
+})
+
+test('refuses a link to a folder that immich-go would not find', async () => {
+  await addAndScan(folder('photos', { 'a.jpg': 'a' }))
+  stage('a.jpg')
+  // immich-go would import this one instead.
+  folder('exports1/photos', { 'private.jpg': 'private' })
+  mkdirSync(join(root, 'exports[1]'))
+  symlinkSync(join(root, 'exports[1]'), join(root, 'alias'), 'junction')
+  const { plan } = await project.checkExport(output)
+  for (const path of [join(root, 'exports[1]'), join(root, 'alias')]) {
+    expect(await texts(path)).toContain('has a “[” in it')
+    await expect(project.runExport(path, plan, true)).rejects.toThrow('has a “[” in it')
+  }
+  expect(readdirSync(join(root, 'exports[1]'))).toEqual([])
 })
 
 test('writes nothing through a link in the output folder', async () => {
@@ -318,11 +438,11 @@ test('writes nothing through a link in the output folder', async () => {
   stage('a.jpg')
   const before = snapshot(dir)
   symlinkSync(dir, join(output, 'photos'), 'junction')
-  expect(await texts()).toContain('is in the way')
+  expect(await texts()).toContain('leads to the source “photos”')
   unlinkSync(join(output, 'photos'))
   mkdirSync(join(output, 'photos'))
   symlinkSync(join(dir, 'sub'), join(output, 'photos/sub'), 'junction')
-  expect(await obstacles()).toMatchObject([{ files: ['sub'] }])
+  expect(await obstacles()).toMatchObject([{ files: ['photos/sub'] }])
   await expect(runExport()).rejects.toThrow('Nothing was exported')
   expect(snapshot(dir)).toEqual(before)
 })
@@ -350,13 +470,81 @@ test('a folder of the output that becomes a link during the export is not writte
   expect(filesIn(elsewhere)).toEqual(['x.txt'])
 })
 
-test('does not replace documents that are not from Winnow', async () => {
+test.each(['output', 'output/photos'])('stops if %s is swapped for a link before the first file', async (name) => {
+  const dir = folder('photos', { 'a.jpg': 'a', 'b.jpg': 'b' })
+  // Another source, which has nothing at the paths of the export.
+  const other = folder('other', { 'x.txt': 'x' })
+  await addAndScan(dir)
+  await addAndScan(other)
+  stage('a.jpg', 'b.jpg')
+  mkdirSync(join(output, 'photos'))
+  const before = [snapshot(dir), snapshot(other)]
+  const running = runWith(({ doneFiles }) => {
+    if (doneFiles > 0 || existsSync(join(root, 'aside'))) return
+    renameSync(join(root, name), join(root, 'aside'))
+    symlinkSync(other, join(root, name), 'junction')
+  })
+  await expect(running).rejects.toThrow(/was moved or replaced|is not a folder/)
+  expect([snapshot(dir), snapshot(other)]).toEqual(before)
+})
+
+test('stops if a folder of a source is swapped for a link halfway', async () => {
+  const dir = folder('photos', manyFiles((index) => `${index}.jpg`))
+  const other = folder('other', { 'x.txt': 'x' })
+  await addAndScan(dir)
+  await addAndScan(other)
+  decideOn(project.review({ kind: 'all' }).items.map(({ hash }) => hash), 'staged')
+  const before = snapshot(dir)
+  let isSwapped = false
+  const result = await runWith(({ doneFiles }) => {
+    if (isSwapped || doneFiles < 20) return
+    isSwapped = true
+    renameSync(join(output, 'photos'), join(root, 'aside'))
+    symlinkSync(other, join(output, 'photos'), 'junction')
+  })
+  expect(result).toMatchObject({ state: 'incomplete' })
+  // Those that were being created just then can be on either side, but nothing after them is.
+  expect(filesIn(other).length).toBeLessThanOrEqual(4)
+  expect(filesIn(other)).toContain('x.txt')
+  expect(filesIn(join(root, 'aside')).length).toBeLessThan(30)
+  expect(snapshot(dir)).toEqual(before)
+  expect(existsSync(join(output, 'IMPORT.md'))).toBe(false)
+})
+
+test('writes no instructions if a folder was moved in the end, even with the same files', async () => {
+  await addAndScan(folder('photos', { 'a.jpg': 'a' }))
+  stage('a.jpg')
+  const running = runWith(({ doneFiles }) => {
+    if (doneFiles === 0) return
+    renameSync(join(output, 'photos'), join(root, 'aside'))
+    symlinkSync(join(root, 'aside'), join(output, 'photos'), 'junction')
+  })
+  await expect(running).rejects.toThrow(/moved or replaced/)
+  expect(existsSync(join(output, 'IMPORT.md'))).toBe(false)
+})
+
+test.each([false, true])('does not replace a file that appears during the export (copies: %s)', async (copyExports) => {
+  await addAndScan(folder('photos', { 'a.jpg': 'a' }))
+  stage('a.jpg')
+  const result = await runWith(() => folder('output/photos', { 'a.jpg': 'mine' }), copyExports)
+  expect(result).toMatchObject({ state: 'incomplete', failures: [{ path: 'photos/a.jpg' }] })
+  expect(readFileSync(join(output, 'photos/a.jpg'), 'utf8')).toBe('mine')
+})
+
+test('does not replace documents, neither those of the user nor its own that were edited', async () => {
   await addAndScan(folder('photos', { 'a.jpg': 'a' }))
   stage('a.jpg')
   writeFileSync(join(output, 'IMPORT.md'), 'my notes')
-  expect(await texts()).toContain('is not from Winnow')
-  await expect(runExport()).rejects.toThrow('is not from Winnow')
+  expect(await obstacles()).toMatchObject([{ files: ['IMPORT.md'] }])
+  await expect(runExport()).rejects.toThrow('Pick an empty folder')
   expect(readFileSync(join(output, 'IMPORT.md'), 'utf8')).toBe('my notes')
+  pickAnother()
+  await runExport()
+  for (const name of ['IMPORT.md', 'winnow-manifest.csv']) appendFileSync(join(output, name), 'my notes')
+  const before = snapshot(output)
+  expect(await obstacles()).toMatchObject([{ files: ['IMPORT.md', 'winnow-manifest.csv'] }])
+  await expect(runExport()).rejects.toThrow('Pick an empty folder')
+  expect(snapshot(output)).toEqual(before)
 })
 
 test('stops for a source that is not there, or has other files than when it was scanned', async () => {
@@ -411,17 +599,34 @@ test('a file that changes during the export is not exported, and there are no in
   expect(await obstacles()).toMatchObject([{ source: 'photos', files: ['99.jpg'] }])
 })
 
-test('a copy whose content is not what was reviewed is not kept, though it looks the same', async () => {
-  const dir = folder('photos', { 'a.jpg': 'first' })
-  const at = new Date('2020-01-01T00:00:00Z')
-  utimesSync(join(dir, 'a.jpg'), at, at)
+test.each([false, true])('exports only the content that was reviewed, though another looks the same (copies: %s)', async (copyExports) => {
+  const dir = folder('photos', { 'a.jpg': 'first', 'b.jpg': 'other' })
+  setTime(dir, 'a.jpg')
   await addAndScan(dir)
   stage('a.jpg')
-  writeFileSync(join(dir, 'a.jpg'), 'other')
-  utimesSync(join(dir, 'a.jpg'), at, at)
-  await reopen({ copyExports: true })
+  await reopen({ copyExports })
+  replaceUnnoticed(join(dir, 'a.jpg'), 'other')
+  expect(await obstacles()).toEqual([])
   expect(await runExport()).toMatchObject({ state: 'incomplete', failures: [{ path: 'photos/a.jpg' }] })
   expect(filesIn(output)).toEqual([])
+
+  replaceUnnoticed(join(dir, 'a.jpg'), 'first')
+  await runExport()
+  // A link has what the source has. A copy is still what was reviewed.
+  replaceUnnoticed(join(dir, 'a.jpg'), 'other')
+  expect(await runExport()).toMatchObject({ state: copyExports ? 'finished' : 'incomplete' })
+})
+
+test('a file that is replaced after its turn is noticed too, though it looks the same', async () => {
+  const dir = folder('photos', { 'a.jpg': 'first' })
+  setTime(dir, 'a.jpg')
+  await addAndScan(dir)
+  stage('a.jpg')
+  const result = await runWith(({ doneFiles }) => {
+    if (doneFiles === 1) replaceUnnoticed(join(dir, 'a.jpg'), 'other')
+  })
+  expect(result).toMatchObject({ state: 'incomplete', failures: [{ path: 'photos/a.jpg' }] })
+  expect(existsSync(join(output, 'IMPORT.md'))).toBe(false)
 })
 
 test('a group is exported by its one decision, also what joined it later', async () => {
@@ -441,6 +646,7 @@ test('a group is exported by its one decision, also what joined it later', async
   writeFileSync(join(dir, 'b.mov'), 'other moving')
   await scan(id)
   expect((await project.checkExport(output)).counts).toEqual({ unreviewed: 1, staged: 1, discarded: 0 })
+  pickAnother()
   await runExport()
   expect(exported()).toEqual(['photos/a.jpg', 'photos/a.mov'])
 })
@@ -504,10 +710,11 @@ test('exports nothing if something changed since the user saw what would be expo
   expect(await runExport(check)).toMatchObject({ state: 'finished' })
 })
 
-test('can be canceled, also by closing the project, and goes on later', async () => {
+test.each([false, true])('can be canceled, also by closing the project, and goes on later (copies: %s)', async (copyExports) => {
   const names = Array.from({ length: 500 }, (_, index) => `${index}.jpg`)
   await addAndScan(folder('photos', Object.fromEntries(names.map((name) => [name, name]))))
   decideOn(project.review({ kind: 'all' }).items.map(({ hash }) => hash), 'staged')
+  await reopen({ copyExports })
   const { plan } = await project.checkExport(output)
   for (const stop of [() => project.cancelExport(), () => project.close()]) {
     const running = project.runExport(output, plan, false)

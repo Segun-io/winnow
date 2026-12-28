@@ -150,9 +150,7 @@ export interface ExportCheck {
   counts: Counts
   hidden: Counts
   folders: ExportFolder[]
-  /** How many files of an earlier export are in the folder but no longer belong there. They are deleted. */
-  leftovers: number
-  /** How many files are there already. */
+  /** How many files seem to be there already. They are read before anything is written. */
   finishedFiles: number
   /** Says what exactly would be done. If that changes, this is another string. */
   plan: string
@@ -195,7 +193,7 @@ export interface ExportProgress {
 export type ExportResult =
   /** Everything is there, and nothing else. `guide` is the path of `IMPORT.md`. */
   | { state: 'finished'; guide: string }
-  /** There can be more failures: it stops if there are many. There is no `IMPORT.md`. */
+  /** There can be more failures: it stops if there are many. No `IMPORT.md` was written. */
   | { state: 'incomplete'; failures: UnreadableFile[] }
   | { state: 'canceled' }
 
@@ -263,12 +261,13 @@ export interface WinnowApi {
   checkExport(output: string | null): Promise<ExportCheck>
   /**
    * Exports what is staged, and resolves once that has ended. Rejects, and changes nothing, unless that is still the `plan`
-   * that `checkExport` returned, without obstacles, and its problems are accepted if there are any.
+   * that `checkExport` returned, without obstacles, and its problems are accepted if there are any. It only ever creates
+   * files, and never deletes or replaces one.
    */
   runExport(output: string, plan: string, acceptProblems: boolean): Promise<ExportResult>
   /** Null if none is running. */
   getExportProgress(): Promise<ExportProgress | null>
-  /** What was exported until then stays, and the next export goes on from there. */
+  /** The files that are being copied are completed. What was exported stays, and the next export goes on from there. */
   cancelExport(): Promise<void>
 }
 

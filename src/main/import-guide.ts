@@ -4,8 +4,11 @@ import type { Plan, PlannedFolder } from './export-plan'
 
 export const MANIFEST = 'winnow-manifest.csv'
 export const IMPORT_GUIDE = 'IMPORT.md'
-/** How every guide starts, to tell it from a file that Winnow didn't write. */
-export const GUIDE_START = '# Import into Immich\n\nWritten by Winnow.'
+
+/** The log that the command for a folder writes, next to the folder. */
+export function importLog(folder: string): string {
+  return `immich-go ${folder}.log`
+}
 
 /** Found with v0.32.0, on exports with and without the media that was discarded. See the spec. */
 const COMMANDS: Record<SourceKind, string> = {
@@ -25,7 +28,9 @@ const KINDS: Record<SourceKind, string> = {
 /** The text of `IMPORT.md`. */
 export function importGuide({ folders, items }: Plan, output: string, platform = process.platform): string {
   const sections = folders.map((folder) => section(folder, output, platform))
-  return `${GUIDE_START}
+  return `# Import into Immich
+
+Written by Winnow.
 
 The folders here are for [immich-go](https://github.com/simulot/immich-go/releases/tag/v0.32.0). Use v0.32.0: these commands
 were tested with it.
@@ -55,7 +60,7 @@ same files, and an edit would change the export too. You can delete these folder
 
 function section({ name, source: { kind }, mediaFiles, items }: PlannedFolder, output: string, platform: string): string {
   const quoted = (text: string) => quote(text, platform)
-  const log = `--log-file=${join(output, `immich-go ${name}.log`)}`
+  const log = `--log-file=${join(output, importLog(name))}`
   const command = `immich-go ${COMMANDS[kind]} --server=<URL> --api-key=<KEY> ${quoted(log)} ${quoted(join(output, name))}`
   const tag = kind === 'google-takeout' ? `\nEverything in it gets the tag \`${name}\` in Immich.\n` : ''
   return `## \`${name}\`

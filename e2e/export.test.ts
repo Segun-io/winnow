@@ -8,7 +8,7 @@ const exportButton = (page: Page) => page.getByRole('main').getByRole('button', 
 const commandsIn = (guide: string) =>
   readFileSync(guide, 'utf8').split('\n').filter((line) => line.startsWith('immich-go upload '))
 
-test('exports what is staged, with a command for each source, and again after a change', async ({ launch, exports }, testInfo) => {
+test('exports what is staged, with a command for each source, and to another folder after a change', async ({ launch, exports }, testInfo) => {
   const app = await launch()
   const { page } = app
   const names = ['takeout-1', 'icloud', 'folder']
@@ -30,7 +30,7 @@ test('exports what is staged, with a command for each source, and again after a 
   await expect(exportButton(page)).toBeHidden()
   await app.willPick(join(exports.dir, 'icloud/Photos'))
   await page.getByRole('button', { name: 'Pick a folder…' }).click()
-  await expect(page.getByText('is in the source “icloud”, and Winnow never writes there')).toBeVisible()
+  await expect(page.getByText('is in the source “icloud”, and Winnow never exports there')).toBeVisible()
   await expect(exportButton(page)).toBeHidden()
 
   await app.willPick(output)
@@ -42,25 +42,32 @@ test('exports what is staged, with a command for each source, and again after a 
   const commands = commandsIn(guide)
   expect(commands).toHaveLength(names.length)
   for (const [index, name] of names.entries()) expect(commands[index]).toContain(`'${join(output, name)}'`)
-  const rows = () => readFileSync(join(output, 'winnow-manifest.csv'), 'utf8').split('\n').filter((row) => row.endsWith(',yes'))
-  const exported = rows().map((row) => row.split(','))
+  const rows = (folder: string) => readFileSync(join(folder, 'winnow-manifest.csv'), 'utf8').split('\n').filter((row) => row.endsWith(',yes'))
+  const exported = rows(output).map((row) => row.split(','))
   expect(exported.length).toBeGreaterThanOrEqual(5)
   for (const [, , name, path] of exported) expect(statSync(join(output, name!, path!)).isFile()).toBe(true)
 
-  // One less, which is then taken out of the folder.
+  // One less. The folder has another export now, which stays as it is.
+  const first = snapshot(output)
   await page.getByRole('button', { name: 'Review' }).click()
   await items.nth(0).click()
   await page.keyboard.press('d')
   await expect(page.getByRole('status')).toHaveText('1 item discarded.')
   await exportButton(page).click()
-  await expect(page.getByText('from an earlier export no longer belong there')).toBeVisible()
+  await expect(page.getByText('Winnow never deletes or replaces anything there. Pick an empty folder.')).toBeVisible()
+  await expect(exportButton(page)).toBeHidden()
+  const another = testInfo.outputPath('curated again')
+  mkdirSync(another)
+  await app.willPick(another)
+  await page.getByRole('button', { name: 'Change…' }).click()
   await exportButton(page).click()
   await expect(page.getByRole('heading', { name: 'Export finished' })).toBeVisible()
-  const left = rows()
+  const left = rows(another)
   expect(left.length).toBeLessThan(exported.length)
   for (const [hash, , name, path] of exported) {
-    expect(existsSync(join(output, name!, path!))).toBe(left.some((row) => row.startsWith(hash!)))
+    expect(existsSync(join(another, name!, path!))).toBe(left.some((row) => row.startsWith(hash!)))
   }
+  expect(snapshot(output)).toEqual(first)
   expect(snapshot(exports.dir)).toEqual(before)
 })
 

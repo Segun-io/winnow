@@ -51,7 +51,7 @@ interface FileRow extends KnownFile {
   capturedAt: number | null
 }
 
-export const MANIFEST_HEADER = 'hash,decision,source,path,date,exported'
+const MANIFEST_HEADER = 'hash,decision,source,path,date,exported'
 
 /**
  * What to export, by what is in the database now. All staged photos and videos that are not left out, at every location,

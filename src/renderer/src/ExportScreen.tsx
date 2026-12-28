@@ -108,7 +108,7 @@ export function ExportScreen({ folder, onFolder, onError, onReview, onShowSource
         <h2 id="place">Folder</h2>
         <div className="place">
           <span className={folder === null ? 'hint' : 'path'}>
-            {folder ?? 'Pick where the curated copies go. A folder on the drive of your exports takes almost no extra space.'}
+            {folder ?? 'Pick an empty folder for the curated copies. On the drive of your exports, they take almost no extra space.'}
           </span>
           <button className={folder === null ? 'primary' : ''} disabled={isRunning} onClick={() => void pick()}>
             {folder === null ? 'Pick a folder…' : 'Change…'}
@@ -135,6 +135,7 @@ export function ExportScreen({ folder, onFolder, onError, onReview, onShowSource
               {isCanceling ? 'Canceling…' : 'Cancel'}
             </button>
           </div>
+          {isCanceling && <p className="hint">Files that are being copied are completed first.</p>}
         </section>
       ) : (
         <>
@@ -167,14 +168,12 @@ export function ExportScreen({ folder, onFolder, onError, onReview, onShowSource
                   <h2 id="folders">What goes there</h2>
                   <Folders folders={check.folders} />
                   {check.finishedFiles > 0 && (
-                    <p className="hint">{files(check.finishedFiles)} from an earlier export stay as they are.</p>
+                    <p className="hint">{files(check.finishedFiles)} seem to be there already. They are compared with your sources first.</p>
                   )}
-                  {check.leftovers > 0 && (
-                    <p>
-                      <strong>{files(check.leftovers)}</strong> from an earlier export no longer belong there, and are deleted from this
-                      folder. Your sources keep them.
-                    </p>
-                  )}
+                  <p className="hint">
+                    Every photo and video is read once more, to be sure that it is the one you reviewed. That can take as long as the
+                    first scan did.
+                  </p>
                   <div className="actions">
                     <button className="primary" disabled={!canRun} onClick={() => void run(folder, check)}>
                       Export
@@ -211,8 +210,8 @@ function Outcome({ result }: { result: ExportResult }) {
     <section aria-labelledby="outcome">
       <h2 id="outcome">Export not complete</h2>
       <p role="status">
-        {files(result.failures.length)} could not be exported. Don’t import this folder yet: solve this, then export again. That goes on
-        with what is missing.
+        {files(result.failures.length)} could not be exported. Don’t import this folder. Solve this, then export again: that goes on with
+        what is missing. Winnow never deletes anything, so if something wrong is in the folder, pick an empty one.
       </p>
       <ul className="notices obstacles">
         {result.failures.map(({ path, error }) => (
