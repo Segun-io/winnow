@@ -4,12 +4,74 @@ Cull a photo library before it goes into [Immich](https://immich.app). Point Win
 iCloud or plain-folder exports, review everything in a folder view or a swipe view, and export curated copies
 of each source, ready for [immich-go](https://github.com/simulot/immich-go).
 
-Status: you can create projects and add sources to them, and they are scanned in the background, with the dates, albums
-and flags of Google Takeout and iCloud exports. In the folder view and the swipe view you go through the photos and
-videos, and stage or discard them. The export writes a copy of each source with only what you staged, and an `IMPORT.md`
-with the immich-go commands. See the spec in [docs/specs/winnow.md](docs/specs/winnow.md).
+The app works offline and never changes, moves or deletes anything in your exports. The spec is in
+[docs/specs/winnow.md](docs/specs/winnow.md).
 
-## After an import
+## Install
+
+Download the file for your system from [Releases](https://github.com/Segun-io/winnow/releases). You don't need the
+`winnow-source-*` files. Winnow has no developer signature, so both systems block it at first. Only go on if you got it
+from that page.
+
+**macOS** 13 or later, Apple silicon only: `Winnow-<version>-arm64.dmg`
+
+1. Open the DMG and drag Winnow to Applications.
+2. Open Winnow. macOS refuses: close the message, without moving the app to the Trash.
+3. Within an hour, open System Settings > Privacy & Security, scroll down to Security, and click **Open Anyway**. Confirm,
+   with your password if it asks. From then on, Winnow opens like any other app.
+
+Control-click > Open, the old way around this, [no longer works](https://developer.apple.com/news/?id=saqachfa) since
+macOS 15. If the steps look different on your version, see [Apple's guide](https://support.apple.com/en-us/102445).
+
+**Windows**, x64: `Winnow-<version>-x64.msi`
+
+1. Open the MSI. If "Windows protected your PC" appears, click **More info**, then **Run anyway**.
+2. It installs for your user only, without asking where, adds shortcuts to the desktop and the Start menu, and starts Winnow.
+
+If Smart App Control is on in Windows 11, it can block Winnow, and it
+[has no exception for a single app](https://support.microsoft.com/en-us/windows/smart-app-control-frequently-asked-questions-285ea03d-fa88-4d56-882e-6698afdb7003).
+
+## Use
+
+1. **Extract your exports.** Winnow doesn't read zips. If a Google Takeout came in several, extract them all into one
+   folder, because a photo and its JSON file can be in different ones.
+2. **Create a project** with **New project…**, and pick an empty folder for it, outside your exports.
+3. **Add each export** with **Add source…**. Winnow detects whether it is a Google Takeout, an iCloud export or a plain
+   folder. If it is wrong, change the kind in the list. The scan runs in the background, and goes on where it was if you
+   quit.
+4. **Review.** Identical files count as one item, and a Live Photo or an edited copy is decided together with its original.
+   Every decision is saved right away.
+   - **Folders** shows a grid. Select items, then press `S` to stage, `D` to discard or `R` to reset them, and Ctrl+Z or
+     Cmd+Z to undo. Space opens a larger preview.
+   - **Swipe** shows one item at a time: `→` stages, `←` discards, `↓` skips and `Z` undoes. Dragging the picture right or
+     left works too.
+
+   Google's trash, photos shared by a partner, and what was hidden or deleted in Apple Photos are left out, unless you
+   turn on **Include items excluded by their source** under **Sources**.
+5. **Export** once all scans have finished, to an empty folder outside your exports and the project. Only staged items are
+   exported, so not those that are still unreviewed. On the drive of your exports, this takes almost no extra space: the
+   files are hard links, so don't edit them, or you edit your exports too.
+6. **Import** with the commands in `IMPORT.md`, in the export folder. There is one for each source, for
+   [immich-go v0.32.0](https://github.com/simulot/immich-go/releases/tag/v0.32.0), which you install yourself.
+   `winnow-manifest.csv`, next to it, lists every photo and video that Winnow could read, with your decision.
+7. **Check the import** with `pnpm immich-missing`, as described below, before you delete any export.
+
+## Where your data is
+
+| What | Where | When you uninstall Winnow |
+|---|---|---|
+| Decisions and scan results | `winnow.db` in the project folder | Stays |
+| Thumbnails | `thumbs` in the project folder. You can delete it while Winnow is closed: they are made again | Stays |
+| The list of recent projects | `~/Library/Application Support/winnow` on macOS, `%APPDATA%\winnow` on Windows | Stays |
+| Curated copies | The export folder you picked | Stays |
+
+To uninstall, quit Winnow, then move it from Applications to the Trash, or remove it under Settings > Apps on Windows. That
+only deletes the app. Delete the folders above yourself once you no longer need them. Without `winnow.db`, your decisions
+are gone.
+
+A project remembers where its sources are. If you move one, click **Re-point…** next to it.
+
+## Check an import
 
 immich-go can leave out a staged file, or move it to Immich's trash. This lists every such file, once the commands in
 `IMPORT.md` have run:
@@ -75,7 +137,7 @@ On Linux the end-to-end tests need a display (or `xvfb-run`) and Electron's syst
 
 Pushing a `v*` tag builds the macOS (Apple silicon) and Windows (x64) installers, tests that each installed app starts,
 and attaches them to a draft GitHub Release, together with the source code of the GPL and LGPL parts (see below). The
-version comes from the tag. The apps have no developer signature, so both systems warn before opening them.
+version comes from the tag. The apps have no developer signature (see [Install](#install)).
 
 ## License
 
@@ -84,7 +146,8 @@ Winnow is under the [MIT License](LICENSE).
 The app also contains software under other licenses, among them ffmpeg (GPL-3.0 on macOS, LGPL-3.0 on
 Windows), libheif and libvips (LGPL-3.0) and Chromium's Blink (LGPL-2.0 or later).
 [THIRD-PARTY-NOTICES.txt](THIRD-PARTY-NOTICES.txt) lists it all and says how to replace the libraries, and
-[licenses/](licenses) has the license texts. The app shows both under "Licenses" on its start screen.
+[licenses/](licenses) has the license texts. In the app, **Licenses** on the start screen shows the notices and opens the
+folder with the texts.
 
 Whoever publishes the app has to offer the source code of the GPL and LGPL parts with it.
 [scripts/sources/sources.ts](scripts/sources/sources.ts) records where that comes from, with checksums or commits, and
