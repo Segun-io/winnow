@@ -9,7 +9,8 @@ import { creditedAsLgpl, releaseFiles, SOURCES } from './sources.ts'
 // `pnpm sources <name>` and `pnpm notices` write its licenses, and THIRD-PARTY-NOTICES.txt has to name the new version.
 
 const root = join(import.meta.dirname, '../..')
-const read = (file: string) => readFileSync(join(root, file), 'utf8')
+// Git can check them out with other line ends on Windows.
+const read = (file: string) => readFileSync(join(root, file), 'utf8').replace(/\r\n/g, '\n')
 const notices = read('THIRD-PARTY-NOTICES.txt')
 const versionOf = (name: string) => (JSON.parse(read(`node_modules/${name}/package.json`)) as { version: string }).version
 

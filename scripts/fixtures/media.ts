@@ -79,11 +79,14 @@ export async function tiledHeic(seed: string, takenAt: Date): Promise<Media> {
 }
 
 const TILE = 64
-/** Each build has another encoder: see scripts/ffmpeg/install.ts. Without looking ahead, as cameras do it. */
+/**
+ * Each build has another encoder: see scripts/ffmpeg/install.ts. Without looking ahead, as cameras do it. kvazaar's code
+ * for AVX2 crashes on Windows, so cpuid=0 switches off what is for certain processors. The result is the same.
+ */
 export const HEVC_ENCODER =
   process.platform === 'darwin'
     ? ['-c:v', 'libx265', '-x265-params', 'pools=none:frame-threads=1:bframes=0:rc-lookahead=0:info=0:log-level=none']
-    : ['-c:v', 'libkvazaar', '-kvazaar-params', 'preset=ultrafast,threads=0,owf=0,gop=0,info=0']
+    : ['-c:v', 'libkvazaar', '-kvazaar-params', 'preset=ultrafast,threads=0,owf=0,gop=0,info=0,cpuid=0']
 
 /** sharp can't write HEIC and ffmpeg can only encode the HEVC frame inside it, so the container is built in heic.ts. */
 async function hevcPicture(image: Sharp, width: number, height: number): Promise<HevcPicture> {
