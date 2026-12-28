@@ -82,7 +82,7 @@ export function planExport(db: Database.Database, sources: PlannedSource[]): Pla
       known.set(path, file)
       if (role !== 'media') {
         // They say nothing about the photos. And if they were links, Finder would write to those in the source.
-        if (isSystemFile(path)) continue
+        if (isSystemFile(path) || path === 'Albums/Coast.csv') continue
         files.set(path, file)
         if (error !== null) problem.metadata.push({ path, error })
         continue
