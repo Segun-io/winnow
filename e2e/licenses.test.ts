@@ -9,7 +9,7 @@ test('the licenses screen has the license, the notices and the way to the licens
   await page.getByRole('button', { name: 'Licenses' }).click()
   await expect(page.getByRole('region', { name: 'Winnow' })).toContainText('Copyright (c) 2026 segun.io')
   const notices = page.getByRole('region', { name: 'Software by others' })
-  await expect(notices).toContainText('FFMPEG (GNU General Public License, version 3 or later)')
+  await expect(notices).toContainText('libheif: Copyright (c) 2017-2025 Dirk Farin')
   await expect(notices).toContainText('https://github.com/Segun-io/winnow/releases')
 
   await page.getByRole('button', { name: 'Open the license files' }).click()

@@ -80,8 +80,8 @@ days or weeks.
   can omit the full capture date for files without a source JSON or CSV entry, though it can report a date parsed
   from the filename. To cover the gaps, CI checks that the exported metadata files are byte-identical to the
   source's and that exported media keep their modification times.
-- **Builds for macOS (Apple silicon) and Windows (x64)**, unsigned, from CI. Check: CI produces a DMG and an NSIS
-  installer as artifacts and launches each packaged app in a smoke test.
+- **Builds for macOS (Apple silicon) and Windows (x64)**, unsigned, from CI. Check: CI produces a DMG and an MSI
+  as artifacts and launches each packaged app in a smoke test.
 
 ## Later
 
@@ -121,8 +121,10 @@ days or weeks.
 - ffmpeg: the same pinned release for every platform, downloaded by `pnpm install` and checked against a recorded
   sha256. The app ships it as a separate program and only runs it. Each shipped build has to be GPL or LGPL: a
   "nonfree" one can't be redistributed, and the diagnostics fail on it. Each release comes with the source code of the
-  shipped builds and of every library in them, so a build has to say exactly what it was made from. Windows gets a
-  build with shared libraries, because each start of a static one takes about ten times longer.
+  shipped builds and of every library in them, so a build has to say exactly what it was made from. No build may have
+  libdvdcss, which breaks the copy protection of DVDs; a test checks that. So Windows gets an LGPL build, without x264 and
+  x265, and previews are encoded with OpenH264, which every build has. The one for Windows has shared libraries, because
+  each start of a static one takes about ten times longer.
 - Video: Electron's `<video>` plays H.264 directly. For HEVC, probe with `canPlayType` using `video/mp4` and
   an `hvc1` codec, including for MOV files. Use the bundled ffmpeg to make a low-resolution H.264 preview on
   demand if the probe returns an empty string or if `videoWidth === 0` after `loadedmetadata`.
@@ -131,7 +133,8 @@ days or weeks.
 - Tests: Vitest for parsers, dedup, grouping and export; Playwright's Electron support for end-to-end; `tsc` and
   ESLint. All run from the command line.
 - CI: GitHub Actions on macOS and Windows (and Linux for unit tests): lint, typecheck, unit, e2e. electron-builder
-  makes an arm64 DMG and an x64 NSIS installer, unsigned, as artifacts on tags.
+  makes an arm64 DMG and an x64 MSI, unsigned, as artifacts on tags. Not NSIS: electron-builder's NSIS
+  installers run plug-ins under the LGPL, whose source would have to come with each release.
 
 Chosen by the user over the alternatives:
 - *Go program serving a browser UI*: one small binary and no native-module packaging, but HEIC can't be shown in
@@ -208,7 +211,7 @@ Chosen by the user over the alternatives:
   flags). No real photos are ever committed.
 - The immich-go round trip (see Must) is `scripts/round-trip`. It runs in CI against a pinned immich-go release, with the
   commands of `IMPORT.md` and `archive` for `upload`. What must be left out comes from `expected.json`, not from Winnow.
-- Release check: the CI-built DMG and installer launch, open a fixture project and show the grid (packaged smoke
+- Release check: the CI-built DMG and MSI launch, open a fixture project and show the grid (packaged smoke
   test).
 
 ## Only a person can do

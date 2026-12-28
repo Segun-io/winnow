@@ -16,8 +16,8 @@ jobs:
             target: --mac dmg --arm64
             artifact: dmg
           - os: windows-latest
-            target: --win nsis --x64
-            artifact: exe
+            target: --win msi --x64
+            artifact: msi
     runs-on: ${{ matrix.os }}
     timeout-minutes: 30
     defaults:
@@ -45,7 +45,7 @@ jobs:
     strategy:
       matrix:
         # The keys in scripts/sources/sources.ts. A test compares them.
-        name: [ffmpeg-macos-arm64, ffmpeg-windows-x64, libvips, libheif-js, electron-ffmpeg]
+        name: [ffmpeg-macos-arm64, ffmpeg-windows-x64, libvips, libheif-js, electron]
     runs-on: ubuntu-latest
     # Some of the sites are slow.
     timeout-minutes: 60
@@ -68,10 +68,15 @@ jobs:
     permissions:
       contents: write
     steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
       - uses: actions/download-artifact@v8
         with:
           path: assets
           merge-multiple: true
+      - run: node scripts/sources/check-release.ts assets "${GITHUB_REF_NAME#v}"
       - run: sums=$(sha256sum *) && echo "$sums" | tee SHA256SUMS.txt
         working-directory: assets
       - run: gh release create "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" --draft --verify-tag --notes "$NOTES" --generate-notes assets/*

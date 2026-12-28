@@ -1,10 +1,10 @@
 import { execFile } from 'node:child_process'
 import { createHash } from 'node:crypto'
-import { globSync, readFileSync, realpathSync } from 'node:fs'
+import { globSync, lstatSync, readFileSync, realpathSync } from 'node:fs'
 import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises'
 import { createRequire } from 'node:module'
 import { tmpdir } from 'node:os'
-import { basename, dirname, join, relative } from 'node:path'
+import { basename, dirname, isAbsolute, join, relative } from 'node:path'
 import { promisify } from 'node:util'
 
 const LICENSE_FILE = /(^|\/)((un)?licen[sc]e|copying|copyright|notice|patents|ftl\.txt|(l|a)?gpl)[^/]*$/i
@@ -23,40 +23,91 @@ export async function licensesOfSources(dir: string): Promise<string> {
   const without: string[] = []
   for (const archive of globSync(`${dir}/**/*.{tar.*,crate}`).sort()) {
     const name = relative(dir, archive)
-    const temporary = await mkdtemp(join(tmpdir(), 'winnow-licenses-'))
-    try {
-      const { stdout } = await promisify(execFile)('tar', ['-tf', archive], { maxBuffer: 1 << 28 })
-      const all = stdout.split('\n')
-      const members = all.filter((member) => isLicense(member))
-      if (members.length === 0) {
-        const manifest = all.find((member) => /^[^/]+\/Cargo\.toml$/.test(member))
-        without.push(manifest ? `${name} (Cargo.toml: ${await crateLicense(archive, manifest)})` : name)
-        continue
-      }
-      const list = join(temporary, 'list')
-      await writeFile(list, members.join('\n'))
-      const files = join(temporary, 'files')
-      await mkdir(files)
-      await promisify(execFile)('tar', ['-xf', archive, '-C', files, '-T', list])
-      for (const member of members) {
-        // A link to one of the others, or to nothing.
-        const text = read(join(files, member))
-        if (text) add(texts, text, `${name}: ${member.replace(/^(\.|[^/]+)\//, '')}`)
-      }
-    } finally {
-      await rm(temporary, { recursive: true, force: true })
+    const all = await membersOf(archive)
+    const found = await readMembers(archive, all.filter(isLicense))
+    for (const [member, bytes] of found) {
+      const text = tidy(bytes)
+      if (text) add(texts, text, `${name}: ${member.replace(/^(\.|[^/]+)\//, '')}`)
     }
+    if (found.size > 0) continue
+    const manifest = all.find((member) => /^[^/]+\/Cargo\.toml$/.test(member))
+    without.push(manifest ? `${name} (Cargo.toml: ${await crateLicense(archive, manifest)})` : name)
   }
   const rest = without.length > 0 ? `These have no license file, only what their source code says:\n${lines(without)}\n\n` : ''
   return rest + format(texts)
+}
+
+const LONG_OUTPUT = { maxBuffer: 1 << 28 }
+
+async function membersOf(archive: string): Promise<string[]> {
+  return (await promisify(execFile)('tar', ['-tf', archive], LONG_OUTPUT)).stdout.split('\n').filter(Boolean)
+}
+
+/**
+ * Only the regular files among `members`. A link isn't followed, because it can lead to any file of this computer: it is
+ * left out, as is what is in a folder that is a link. `unpack` is what to look for them in, because tar is slow with a long
+ * list of names.
+ */
+export async function readMembers(archive: string, members: string[], unpack = members): Promise<Map<string, Buffer>> {
+  const found = new Map<string, Buffer>()
+  if (members.length === 0) return found
+  for (const member of [...members, ...unpack]) {
+    if (isAbsolute(member) || member.split('/').includes('..')) throw new Error(`${archive} has a file outside of it: ${member}`)
+  }
+  const temporary = await mkdtemp(join(tmpdir(), 'winnow-licenses-'))
+  try {
+    const list = join(temporary, 'list')
+    const files = join(temporary, 'files')
+    await writeFile(list, unpack.map((member) => `${member}\0`).join(''))
+    await mkdir(files)
+    // With --null, tar takes each line as a name, also if it looks like an option.
+    await promisify(execFile)('tar', ['-xf', archive, '-C', files, '--no-same-permissions', '--null', '-T', list], LONG_OUTPUT)
+    const root = realpathSync(files)
+    const folders = new Map<string, boolean>()
+    const isReal = (folder: string) => {
+      if (!folders.has(folder)) folders.set(folder, realpathSync(folder) === folder)
+      return folders.get(folder)!
+    }
+    for (const member of members) {
+      const file = join(root, member)
+      if (!isReal(dirname(file)) || !lstatSync(file).isFile()) continue
+      found.set(member, readFileSync(file))
+    }
+  } finally {
+    await rm(temporary, { recursive: true, force: true })
+  }
+  return found
+}
+
+/** The copyright notices at the top of source files, for libraries whose license files don't have them. */
+export async function copyrightsOf(archive: string, folder: string, mentions?: RegExp): Promise<string[]> {
+  const all = await membersOf(archive)
+  const inFolder = `${all[0]!.split('/')[0]}/${folder}`
+  const members = all.filter(
+    (member) => /\.(c|cc|cpp|cxx|h|hh|hpp|m|mm|rs|S|asm)$/.test(member) && !NOT_BUILT.test(member) && member.startsWith(inFolder),
+  )
+  const notices = new Set<string>()
+  for (const bytes of (await readMembers(archive, members, [inFolder.replace(/\/$/, '')])).values()) {
+    const text = decode(bytes).slice(0, 10_000)
+    if (!mentions || mentions.test(text)) for (const notice of copyrightsIn(text)) notices.add(notice)
+  }
+  if (notices.size === 0) throw new Error(`Found no copyright notices in ${folder} of ${archive}`)
+  return [...notices].sort()
+}
+
+export function copyrightsIn(text: string): string[] {
+  return text.split(/\r?\n/).flatMap((line) => {
+    const notice = line.replace(/^[\s/*#;!-]+|[\s*/]+$/g, '').replace(/\s+/g, ' ')
+    return /^(copyright|\(c\)|©).{0,16}?\b(19|20)\d\d\b/i.test(notice) ? [notice] : []
+  })
 }
 
 const isLicense = (member: string) =>
   LICENSE_FILE.test(member) && !NOT_TEXT.test(member) && !NOT_BUILT.test(member)
 
 async function crateLicense(archive: string, manifest: string): Promise<string> {
-  const { stdout } = await promisify(execFile)('tar', ['-xOf', archive, manifest])
-  return /^license = "(.*)"$/m.exec(stdout)?.[1] ?? 'none'
+  const text = (await readMembers(archive, [manifest])).get(manifest)?.toString() ?? ''
+  return /^license = "(.*)"$/m.exec(text)?.[1] ?? 'none'
 }
 
 /** The npm packages in the app, with their licenses: what package.json depends on and what is bundled into the window. */
@@ -105,22 +156,18 @@ export function licensesOfPackages(packages: NpmPackage[]): string {
   for (const { name, version, license, dir } of packages) {
     const files = globSync('{LICENSE,LICENCE,license}*', { cwd: dir })
     if (files.length === 0) throw new Error(`${name} has no license file`)
-    for (const file of files) add(texts, read(join(dir, file))!, `${name}@${version} (${license}): ${basename(file)}`)
+    for (const file of files) add(texts, tidy(readFileSync(join(dir, file))), `${name}@${version} (${license}): ${basename(file)}`)
   }
   return format(texts)
 }
 
-function read(file: string): string | null {
-  try {
-    const bytes = readFileSync(file)
-    // Some old ones aren't in UTF-8.
-    const utf8 = bytes.toString('utf8')
-    const text = utf8.includes('\uFFFD') ? bytes.toString('latin1') : utf8
-    return text.replace(/\r\n?/g, '\n').replace(/[ \t\f]+$/gm, '').trim()
-  } catch {
-    return null
-  }
+function decode(bytes: Buffer): string {
+  const utf8 = bytes.toString('utf8')
+  // Some old ones aren't in UTF-8.
+  return utf8.includes('\uFFFD') ? bytes.toString('latin1') : utf8
 }
+
+const tidy = (bytes: Buffer) => decode(bytes).replace(/\r\n?/g, '\n').replace(/[ \t\f]+$/gm, '').trim()
 
 function add(texts: Texts, text: string, from: string): void {
   const key = createHash('sha256').update(text.replace(/\s+/g, ' ')).digest('hex')

@@ -79,18 +79,15 @@ export async function tiledHeic(seed: string, takenAt: Date): Promise<Media> {
 }
 
 const TILE = 64
-/**
- * Without looking ahead, as cameras do it. With that, a Windows build of ffmpeg 6.1.1 corrupted its memory in about half
- * of the runs with more than one frame, and ended with exit code 0xC0000374 and not a word.
- */
-const X265 = [
-  ...['-c:v', 'libx265'],
-  ...['-x265-params', 'pools=none:frame-threads=1:bframes=0:rc-lookahead=0:info=0:log-level=none'],
-]
+/** Each build has another encoder: see scripts/ffmpeg/install.ts. Without looking ahead, as cameras do it. */
+export const HEVC_ENCODER =
+  process.platform === 'darwin'
+    ? ['-c:v', 'libx265', '-x265-params', 'pools=none:frame-threads=1:bframes=0:rc-lookahead=0:info=0:log-level=none']
+    : ['-c:v', 'libkvazaar', '-kvazaar-params', 'preset=ultrafast,threads=0,owf=0,gop=0,info=0']
 
 /** sharp can't write HEIC and ffmpeg can only encode the HEVC frame inside it, so the container is built in heic.ts. */
 async function hevcPicture(image: Sharp, width: number, height: number): Promise<HevcPicture> {
-  return { hevc: await encode(image, 'hevc', ['-frames:v', '1', ...X265]), width, height }
+  return { hevc: await encode(image, 'hevc', ['-frames:v', '1', ...HEVC_ENCODER]), width, height }
 }
 
 /**
@@ -129,7 +126,7 @@ export async function video(
   appleDate?: string,
 ): Promise<Media> {
   const bytes = await encode(picture(colorsOf(seed)), VIDEO_FORMATS[extension], [
-    ...['-frames:v', '5', '-c:v', 'libx264', '-threads', '1'],
+    ...['-frames:v', '5', '-c:v', 'libopenh264', '-threads', '1'],
     ...['-metadata', `creation_time=${createdAt.toISOString()}`],
     ...(appleDate ? ['-movflags', 'use_metadata_tags', '-metadata', `com.apple.quicktime.creationdate=${appleDate}`] : []),
   ])
@@ -138,7 +135,7 @@ export async function video(
 
 /** Half a second of HEVC in a MOV, as iPhones write it. */
 export async function hevcVideo(seed: string, createdAt: Date): Promise<Media> {
-  const args = ['-frames:v', '5', ...X265, '-tag:v', 'hvc1', '-metadata', `creation_time=${createdAt.toISOString()}`]
+  const args = ['-frames:v', '5', ...HEVC_ENCODER, '-tag:v', 'hvc1', '-metadata', `creation_time=${createdAt.toISOString()}`]
   const bytes = await encode(picture(colorsOf(seed)), 'mov', args)
   return { bytes, type: 'video', width: WIDTH, height: HEIGHT }
 }

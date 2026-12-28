@@ -17,11 +17,12 @@ export const FFMPEG_BUILDS: Partial<Record<string, Build>> = {
     folder: '',
     files: ['ffmpeg'],
   },
-  // The build with shared libraries, because it starts about ten times faster than the static one.
+  // The LGPL build, because the GPL one has libdvdcss, which breaks the copy protection of DVDs. With shared libraries,
+  // because it starts about ten times faster than the static one.
   'win32-x64': {
-    url: `${BTBN}/ffmpeg-n9.1-7-gb19b76de55-win64-gpl-shared-9.1.zip`,
-    sha256: '65b78c3dd8e2885e1ac98f8ff39ae04fde4d88e9373fe30f24b87a4644ff3df4',
-    folder: 'ffmpeg-n9.1-7-gb19b76de55-win64-gpl-shared-9.1/bin',
+    url: `${BTBN}/ffmpeg-n9.1-7-gb19b76de55-win64-lgpl-shared-9.1.zip`,
+    sha256: '6a8af335105d39a89a4314b03d913e5e2d37a54301ba3c88e9d4a02b04fdced7',
+    folder: 'ffmpeg-n9.1-7-gb19b76de55-win64-lgpl-shared-9.1/bin',
     files: [
       'ffmpeg.exe',
       'avcodec-63.dll',
@@ -33,11 +34,11 @@ export const FFMPEG_BUILDS: Partial<Record<string, Build>> = {
       'swscale-10.dll',
     ],
   },
-  // For development and CI only.
+  // For development and CI only. The LGPL build, so that the tests use the encoders that the Windows one has.
   'linux-x64': {
-    url: `${BTBN}/ffmpeg-n9.1-7-gb19b76de55-linux64-gpl-9.1.tar.xz`,
-    sha256: '1baa4ab43583a6c9882e7c7e61ed3bf16f8f09254c9a4265d616c30fe1fdf173',
-    folder: 'ffmpeg-n9.1-7-gb19b76de55-linux64-gpl-9.1/bin',
+    url: `${BTBN}/ffmpeg-n9.1-7-gb19b76de55-linux64-lgpl-9.1.tar.xz`,
+    sha256: 'bf268ec74d429d326b1aabcce78012d463f383ada0a2d1c438f9343a753cb1d6',
+    folder: 'ffmpeg-n9.1-7-gb19b76de55-linux64-lgpl-9.1/bin',
     files: ['ffmpeg'],
   },
 }

@@ -8,31 +8,46 @@ SOURCE CODE
 The source code of the parts under the GPL and the LGPL that are named here is in the same
 place as the app, at no charge: https://github.com/Segun-io/winnow/releases. In the release
 of your version of Winnow, it is the files whose names start with "winnow-source-".
-SHA256SUMS.txt there has their checksums. If anything is missing, or you have a question
-about a license, open an issue at https://github.com/Segun-io/winnow/issues.
+SHA256SUMS.txt there has their checksums, and a README.txt in each says what is in it. If
+anything is missing, or you have a question about a license, open an issue at
+https://github.com/Segun-io/winnow/issues.
 
 
-FFMPEG (GNU General Public License, version 3 or later)
+COPYRIGHT
+
+The sections below name who has the copyright of each part. For the parts under the GPL
+and the LGPL that is only the most important ones: licenses/copyrights.txt has all the
+copyright notices of their source files. The other files in "licenses" have those of the
+parts under other licenses.
+
+
+FFMPEG (GNU General Public License on macOS, GNU Lesser General Public License on Windows,
+version 3 or later)
 
 Winnow contains a copy of the program ffmpeg 9.1 and runs it, as a separate program, to
-make thumbnails and previews of videos. It isn't changed by Winnow. Copyright (c)
-2000-2026 the FFmpeg developers, https://ffmpeg.org.
+make thumbnails and previews of videos. It isn't changed by Winnow. https://ffmpeg.org
+
+  Copyright (c) 2000-2026 the FFmpeg developers
 
 It is in the folder "ffmpeg" of the app's resources. You can replace it with another
 build.
 
 macOS (Apple silicon), built by Martin Riedl:
   https://ffmpeg.martin-riedl.de/download/macos/arm64/1795207104_9.1/ffmpeg.zip
+  License: licenses/GPL-3.0.txt. x264 and x265 in it are under the GPL.
+    x264: Copyright (C) 2003-2025 x264 project
+    x265: Copyright (C) 2013-2020 MulticoreWare, Inc
   Source code: winnow-source-ffmpeg-macos-arm64.tar
   Licenses of the libraries in it: licenses/ffmpeg-macos-arm64.txt
 
 Windows (x64), built by BtbN:
-  https://github.com/BtbN/FFmpeg-Builds/releases/download/autobuild-2026-11-30-12-45/ffmpeg-n9.1-7-gb19b76de55-win64-gpl-shared-9.1.zip
+  https://github.com/BtbN/FFmpeg-Builds/releases/download/autobuild-2026-11-30-12-45/ffmpeg-n9.1-7-gb19b76de55-win64-lgpl-shared-9.1.zip
+  License: licenses/LGPL-3.0.txt, with licenses/GPL-3.0.txt, which it refers to. It has no
+  parts under the GPL.
   Source code: winnow-source-ffmpeg-windows-x64.tar
   Licenses of the libraries in it: licenses/ffmpeg-windows-x64.txt
 
-The text of the license is in licenses/GPL-3.0.txt. ffmpeg comes without any warranty, as
-it says there.
+ffmpeg comes without any warranty, as its license says.
 
 
 LIBHEIF-JS (GNU Lesser General Public License, version 3)
@@ -40,6 +55,9 @@ LIBHEIF-JS (GNU Lesser General Public License, version 3)
 Winnow uses libheif-js 1.23.7 to read HEIC photos. It is libheif 1.23.7 and libde265
 1.0.15, compiled to WebAssembly. https://github.com/catdad-experiments/libheif-js,
 https://github.com/strukturag/libheif, https://github.com/strukturag/libde265
+
+  libheif: Copyright (c) 2017-2025 Dirk Farin
+  libde265: Copyright (c) 2013-2014 struktur AG, Dirk Farin
 
   Source code: winnow-source-libheif-js.tar
   Licenses: licenses/LGPL-3.0.txt, with licenses/GPL-3.0.txt, which it refers to, and licenses/libheif-js.txt
@@ -57,6 +75,21 @@ libexif, fribidi and proxy-libintl are under the LGPL too, and cairo is under th
 the Mozilla Public License. https://sharp.pixelplumbing.com, https://www.libvips.org,
 https://github.com/lovell/sharp-libvips, https://github.com/libvips/build-win64-mxe
 
+  libvips: Copyright (C) 1991-2005 The National Gallery
+  glib: Copyright (C) 1995-1997 Peter Mattis, Spencer Kimball and Josh MacDonald
+  pango: Copyright (C) 1999, 2004 Red Hat, Inc.
+  librsvg: Copyright (C) 2000 Eazel, Inc., Copyright (C) 2002-2004 Dom Lachowicz
+  libheif: Copyright (c) 2017-2025 Dirk Farin
+  libexif: Copyright (c) 2001 Lutz Mueller
+  fribidi: Copyright (C) 2004 Sharif FarsiWeb, Inc, Copyright (C) 2001,2002 Behdad Esfahbod
+  proxy-libintl: Copyright (C) 2008 Tor Lillqvist
+  cairo: Copyright © 2002 University of Southern California, Copyright © 2005 Red Hat, Inc.
+
+Portions of this software are copyright © 1996-2026 The FreeType Project
+(https://freetype.org). All rights reserved. It is based in part on the work of the
+FreeType Team, and in part on the work of the Independent JPEG Group. This goes for
+ffmpeg too.
+
   Source code: winnow-source-libvips.tar
   Licenses: licenses/LGPL-3.0.txt, licenses/GPL-3.0.txt and licenses/libvips.txt
 
@@ -65,7 +98,7 @@ You can replace it with your own version. It is a shared library, in the app's r
   Windows: app.asar.unpacked/node_modules/@img/sharp-win32-x64/lib/libvips-42.dll and libvips-cpp-8.18.8.dll
 
 
-ELECTRON (MIT License) AND CHROMIUM
+ELECTRON (MIT License) AND CHROMIUM (parts under the GNU Lesser General Public License)
 
 Winnow runs in Electron 45.8.2, which contains Chromium, Node.js and many other projects.
 https://www.electronjs.org
@@ -73,10 +106,21 @@ https://www.electronjs.org
 The installed app has their licenses: LICENSE.electron.txt and LICENSES.chromium.html, on
 macOS in the app's resources and on Windows next to Winnow.exe.
 
-Electron comes with a library of FFmpeg (libffmpeg.dylib, ffmpeg.dll) under the GNU Lesser
-General Public License, version 2.1 or later. You can replace that file too.
+These parts are under the GNU Lesser General Public License, version 2.1 or later:
+  FFmpeg, a library in a file of its own (libffmpeg.dylib, ffmpeg.dll), that you can replace
+    Copyright (c) 2000-2026 the FFmpeg developers
+  libusb, in Electron for macOS
+    Copyright (C) 2007-2009 Daniel Drake, Copyright (c) 2001 Johannes Erdfelt
+And under the GNU Library General Public License, version 2 or later, or its successor, the
+Lesser one:
+  Files of Blink, which shows the pages of the app, from WebKit and KHTML
+    Copyright (C) 1999 Lars Knoll, Antti Koivisto, Copyright (C) 2001 Dirk Mueller,
+    Copyright (C) 2004-2011 Apple Inc.
+Blink and libusb are part of the program of Electron. To change them, build Electron with
+your version, as docs/development in its source code says, and put it in the place of the
+one in Winnow. You may do that, and reverse engineer the app to find errors in it.
 
-  Source code: winnow-source-electron-ffmpeg.tar
+  Source code: winnow-source-electron.tar
   License: licenses/LGPL-2.1.txt
 
 
@@ -88,16 +132,6 @@ react, react-dom and scheduler (MIT), @tanstack/react-virtual and @tanstack/virt
 (MIT), semver (ISC).
 
   Licenses: licenses/npm-packages.txt
-
-
-THE INSTALLER FOR WINDOWS
-
-The installer is made with NSIS (zlib/libpng license, https://nsis.sourceforge.io) by
-electron-builder (MIT). While it runs, it uses plug-ins, which it doesn't install. Two are
-under the GNU Lesser General Public License, version 2.1 or later: the one of 7-Zip 19.00
-(https://www.7-zip.org; its code for RAR files has a further restriction) and StdUtils
-(https://github.com/lordmulder/stdutils). Their license is in licenses/LGPL-2.1.txt,
-and their source code is at those addresses.
 
 
 REPLACING A LIBRARY

@@ -1,3 +1,5 @@
+import { BTBN_CHECKOUTS, BTBN_SKIPPED } from './btbn.ts'
+
 // The source code of the GPL and LGPL parts of the packaged app, which a release has to come with. cli.ts collects it.
 // When one of those parts changes, sources.test.ts fails until this and the notices are brought up to date.
 
@@ -8,14 +10,35 @@ export interface Archive {
   sha256: string
   /** It has a Cargo.lock. The Rust packages listed there are built into the result, so they are collected too. */
   crates?: true
+  /** Files that have to be in it, for an archive that somebody else put together. */
+  contains?: string[]
 }
 
-/** For sites that pack an archive anew for each download, or only for browsers, as GitLab. The commit is the checksum. */
+/** What is in a Git repository at a commit. The commit is the checksum. */
 export interface Checkout {
   /** The archive that is made of it. */
   file: string
   git: string
   commit: string
+  /** What the build scripts call the commit, if they don't pin it themselves. */
+  tag?: string
+  crates?: true
+  /** Only these paths, because nothing else is used and the rest is huge. */
+  only?: string[]
+  /** Other repositories that belong in it, by their path. Each has to be a submodule or be pinned in a file. */
+  nested?: Record<string, { git: string; commit: string; pinnedIn?: string }>
+  /** Submodules that nothing in the build comes from. Any other that isn't in `nested` is an error. */
+  unused?: string[]
+}
+
+/** A folder of a Subversion server at one revision. */
+export interface Listing {
+  file: string
+  url: string
+  /** Also in the URL. */
+  revision: string
+  /** Of what `sha256sum` prints for all files in it, sorted by path. */
+  sha256: string
 }
 
 export interface SourceSet {
@@ -25,8 +48,9 @@ export interface SourceSet {
   readme: string
   archives: Archive[]
   checkouts: Checkout[]
-  /** Collects what BtbN's build scripts download for this kind of build. They pin each library to a commit. */
-  btbn?: { scripts: string; build: string[]; rustStages: string[] }
+  listings?: Listing[]
+  /** Build scripts of BtbN, in one of the archives. Whatever they pin has to be collected, or be in `skipped`. */
+  btbn?: { scripts: string; skipped: Record<string, string> }
 }
 
 const BTBN_SCRIPTS = 'FFmpeg-Builds-c749f2e653.tar.gz'
@@ -225,21 +249,28 @@ crates/ has the Rust packages that rav1e is built with, from its Cargo.lock.
     ],
   },
 
+  /*
+   * BtbN's build scripts name each library with a commit, or a tag in five places. btbn.ts has them all as commits, so
+   * nothing of the scripts has to run to get the sources.
+   */
   'ffmpeg-windows-x64': {
     of: [
-      'https://github.com/BtbN/FFmpeg-Builds/releases/download/autobuild-2026-11-30-12-45/ffmpeg-n9.1-7-gb19b76de55-win64-gpl-shared-9.1.zip',
+      'https://github.com/BtbN/FFmpeg-Builds/releases/download/autobuild-2026-11-30-12-45/ffmpeg-n9.1-7-gb19b76de55-win64-lgpl-shared-9.1.zip',
     ],
     readme: `Source code of the ffmpeg that Winnow for Windows ships:
-https://github.com/BtbN/FFmpeg-Builds/releases/download/autobuild-2026-11-30-12-45/ffmpeg-n9.1-7-gb19b76de55-win64-gpl-shared-9.1.zip
+https://github.com/BtbN/FFmpeg-Builds/releases/download/autobuild-2026-11-30-12-45/ffmpeg-n9.1-7-gb19b76de55-win64-lgpl-shared-9.1.zip
 
-FFmpeg-Builds-*.tar.gz has the scripts that built it, run as "./makeimage.sh win64 gpl-shared 9.1" and
-"./build.sh win64 gpl-shared 9.1". FFmpeg-b19b76de55.tar.gz is ffmpeg itself. libraries/ has what each script in
-scripts.d/ downloads, under the name of the script and without the git history.
-crates/ has the Rust packages that rav1e is built with, from its Cargo.lock. Those of librsvg are in its archive.
+FFmpeg-Builds-*.tar.gz has the scripts that built it, run as "./makeimage.sh win64 lgpl-shared 9.1" and
+"./build.sh win64 lgpl-shared 9.1", and the patches that they apply. FFmpeg-b19b76de55.tar.gz is ffmpeg itself.
+
+libraries/ has what the scripts in scripts.d/ download, one archive for each repository, under the name of the script.
+Submodules are in their places. These are separate, and the scripts say where they go: gnulib (into libiconv),
+vulkan-headers (also into vulkan-loader), publicsuffix-list (into libpsl), proxy-libintl (into glib) and opus_data (into
+opus). crates/ has the Rust packages of rav1e and librsvg, from their Cargo.lock.
 `,
     archives: [
       {
-        file: 'FFmpeg-Builds-c749f2e653.tar.gz',
+        file: BTBN_SCRIPTS,
         url: 'https://github.com/BtbN/FFmpeg-Builds/archive/c749f2e6531ef8ff4b83c5babe7af739d5243aa6.tar.gz',
         sha256: 'ab069bc6e1e6929c1693620ce5c1d183994b3695ddfecb2709af214833486f17',
       },
@@ -248,9 +279,28 @@ crates/ has the Rust packages that rav1e is built with, from its Cargo.lock. Tho
         url: 'https://github.com/FFmpeg/FFmpeg/archive/b19b76de55.tar.gz',
         sha256: 'aab7b57247ee1720666494eb857fe779e43ff41284c897ac08f9b64de5b0b3e5',
       },
+      // The script of opus downloads this, and has the same checksum for it.
+      {
+        file: 'libraries/opus_data-a5177ec6fb7d.tar.gz',
+        url: 'https://media.xiph.org/opus/models/opus_data-a5177ec6fb7d15058e99e57029746100121f68e4890b1467d4094aa336b6013e.tar.gz',
+        sha256: 'a5177ec6fb7d15058e99e57029746100121f68e4890b1467d4094aa336b6013e',
+      },
+      {
+        file: 'libraries/proxy-libintl-0.5.tar.gz',
+        url: 'https://github.com/frida/proxy-libintl/archive/0.5.tar.gz',
+        sha256: 'f7a1cbd7579baaf575c66f9d99fb6295e9b0684a28b095967cfda17857595303',
+      },
     ],
-    checkouts: [],
-    btbn: { scripts: BTBN_SCRIPTS, build: ['win64', 'gpl-shared', '9.1'], rustStages: ['50-rav1e'] },
+    checkouts: BTBN_CHECKOUTS,
+    listings: [
+      {
+        file: 'libraries/libmp3lame-r7153.tar.gz',
+        url: 'https://svn.code.sf.net/p/lame/svn/!svn/bc/7153/trunk/lame/',
+        revision: '7153',
+        sha256: '40767fc3bbc7f0c34a32a59b75d69bcc0d31a9c642b9cca707799afbed2b6b08',
+      },
+    ],
+    btbn: { scripts: BTBN_SCRIPTS, skipped: BTBN_SKIPPED },
   },
 
   // sharp's Windows package has a libvips from build-win64-mxe, and its macOS one from sharp-libvips itself. Both are built
@@ -477,14 +527,35 @@ libheif-emscripten-*.tar.gz builds libheif-*.tar.gz (its submodule) with libde26
     checkouts: [],
   },
 
-  'electron-ffmpeg': {
+  /*
+   * Blink, the engine that shows web pages, has files under the LGPL, and so do ffmpeg and libusb in it. Chromium's own
+   * archives don't exist for this version. This one comes from the script that makes them, and every file of Chromium's
+   * repository that is in it is the same as at the tag 156.0.8078.159, apart from one page of a manual and a test.
+   */
+  electron: {
     of: ['electron 45.8.2'],
-    readme: `Source code of the ffmpeg library that comes with Electron 45.8.2 (ffmpeg.dll, libffmpeg.dylib).
+    readme: `Source code of Electron 45.8.2 and the parts of Chromium 156.0.8078.159 in it that are under the LGPL.
 
-chromium-ffmpeg-*.tar.gz is Chromium's version, at the commit that the DEPS file of Chromium 156.0.8078.159 names.
-electron-45.8.2.tar.gz has Electron's changes to it, in patches/ffmpeg, and how Electron is built.
+chromium-*.tar.xz is Chromium with its dependencies, without tests and what only iOS and Android need. Under the LGPL are:
+  third_party/blink    files with the notice of the GNU Library or Lesser General Public License (from WebKit and KHTML)
+  third_party/ffmpeg   built as ffmpeg.dll and libffmpeg.dylib
+  third_party/libusb   built into Electron for macOS
+electron-*.tar.gz has Electron's changes to them, in patches/, and says how to build it, in docs/development. The other
+archives are what its DEPS file adds to Chromium. A build also downloads tools and compilers that aren't here.
 `,
     archives: [
+      {
+        file: 'chromium-156.0.8078.159.tar.xz',
+        url: 'https://github.com/chromium-linux-tarballs/chromium-tarballs/releases/download/156.0.8078.159/chromium-156.0.8078.159-linux.tar.xz',
+        sha256: '848adec0c5b7a5477a418c584fb9b189fa7c7c94ae5732bbf1bb7136d16f6ce1',
+        contains: [
+          'chromium-156.0.8078.159/DEPS',
+          'chromium-156.0.8078.159/third_party/blink/renderer/core/dom/node.cc',
+          'chromium-156.0.8078.159/third_party/ffmpeg/libavcodec/avcodec.h',
+          'chromium-156.0.8078.159/third_party/libusb/src/libusb/core.c',
+          'chromium-156.0.8078.159/v8/src/api/api.cc',
+        ],
+      },
       {
         file: 'electron-45.8.2.tar.gz',
         url: 'https://github.com/electron/electron/archive/refs/tags/v45.8.2.tar.gz',
@@ -497,6 +568,91 @@ electron-45.8.2.tar.gz has Electron's changes to it, in patches/ffmpeg, and how 
         git: 'https://chromium.googlesource.com/chromium/third_party/ffmpeg.git',
         commit: '9db86ce5b5b454dfc96c435f9f0723012980c37f',
       },
+      {
+        file: 'node-24.24.0.tar.gz',
+        git: 'https://github.com/nodejs/node.git',
+        commit: '5ce7963b998f5e944b6f18def1dbe23e7e2e164d',
+        tag: 'v24.24.0',
+      },
+      {
+        file: 'nan-675cefebca.tar.gz',
+        git: 'https://github.com/nodejs/nan.git',
+        commit: '675cefebca42410733da8a454c8d9391fcebfbc2',
+      },
+      {
+        file: 'squirrel.mac-fffea30e4a.tar.gz',
+        git: 'https://github.com/Squirrel/Squirrel.Mac.git',
+        commit: 'fffea30e4a339a7f7d69a3391314b72548d209bd',
+        // Electron's DEPS file puts Mantle, ReactiveObjC and Sparkle in vendor/ instead.
+        unused: [
+          'Carthage/Checkouts/Mantle',
+          'Carthage/Checkouts/Nimble',
+          'Carthage/Checkouts/Quick',
+          'Carthage/Checkouts/ReactiveObjC',
+          'Carthage/Checkouts/Sparkle',
+          'Carthage/Checkouts/xcconfigs',
+          'External/OHHTTPStubs',
+        ],
+      },
+      {
+        file: 'ReactiveObjC-74ab5baccc.tar.gz',
+        git: 'https://github.com/ReactiveCocoa/ReactiveObjC.git',
+        commit: '74ab5baccc6f7202c8ac69a8d1e152c29dc1ea76',
+        unused: ['Carthage/Checkouts/Nimble', 'Carthage/Checkouts/Quick', 'Carthage/Checkouts/xcconfigs'],
+      },
+      {
+        file: 'Mantle-2a8e2123a3.tar.gz',
+        git: 'https://github.com/Mantle/Mantle.git',
+        commit: '2a8e2123a3931038179ee06105c9e6ec336b12ea',
+        unused: ['Carthage/Checkouts/Nimble', 'Carthage/Checkouts/Quick', 'Carthage/Checkouts/xcconfigs'],
+      },
+      {
+        file: 'Sparkle-79bc9e8729.tar.gz',
+        git: 'https://github.com/sparkle-project/Sparkle.git',
+        commit: '79bc9e872948e47877e76f194cb0c8e0412b0b90',
+      },
     ],
   },
+}
+
+/** Everything in a release but the checksums. The first two are the `artifactName` in electron-builder.yml. */
+export function releaseFiles(version: string): string[] {
+  const sources = Object.keys(SOURCES).map((name) => `winnow-source-${name}.tar`)
+  return [`Winnow-${version}-arm64.dmg`, `Winnow-${version}-x64.msi`, ...sources]
+}
+
+/**
+ * What the credits of Electron, LICENSES.chromium.html, have under the LGPL or GPL, and what that means for the app. The
+ * credits are the same for macOS and Windows, and list parts for other systems too.
+ */
+export const CREDITED_AS_LGPL: Record<string, string> = {
+  WebKit: 'source: third_party/blink',
+  ffmpeg: 'source: third_party/ffmpeg',
+  libusbx: 'source: third_party/libusb',
+  'Braille Translation Library': 'only in ChromeOS',
+  glibc: 'only on Linux',
+  gtk: 'only on Linux',
+  libbrlapi: 'only on Linux',
+  libsecret: 'only on Linux',
+  'plasma-wayland-protocols': 'only on Linux',
+  'Speech Dispatcher': 'only on Linux',
+  'v4l-utils': 'only on Linux',
+  'hunspell dictionaries': 'downloaded, not in Electron',
+  'hyphenation-patterns': 'downloaded, not in Electron',
+  'ScreenAI Library': 'downloaded, not in Electron',
+  'DirectX-Shader-Compiler': 'the GPL is for files of its build system',
+  'ISimpleDOM COM interfaces for accessibility': 'also under the MPL',
+  'Mozilla Personal Security Manager': 'also under the MPL',
+  'Mozilla Windows Cert code': 'under the MPL, which only mentions it',
+  url_parse: 'also under the MPL',
+}
+
+/** The parts in LICENSES.chromium.html whose license is, mentions or offers the LGPL. */
+export function creditedAsLgpl(credits: string): string[] {
+  const parts = [...credits.matchAll(/<span class="title">(.*?)<\/span>.*?<pre>(.*?)<\/pre>/gs)]
+  if (parts.length === 0) throw new Error('Found nothing in the credits of Electron.')
+  // The MPL mentions the LGPL, for combining the two.
+  const isLgpl = (license: string) =>
+    /(lesser|library)\s+general\s+public/i.test(license.replace(/Secondary License.{0,20}\s+means either the GNU.*?those\s+licenses/gs, ''))
+  return parts.filter(([, , license]) => isLgpl(license!)).map(([, title]) => title!)
 }

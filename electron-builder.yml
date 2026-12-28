@@ -36,7 +36,6 @@ mac:
   # Needs a real signing identity.
   hardenedRuntime: false
 win:
-  target: nsis
-nsis:
-  # Only for updates of an app that is installed for all users.
-  packElevateHelper: false
+  # Not NSIS: its installers from electron-builder run plug-ins under the LGPL. An MSI has nothing but the app's files, and
+  # the smoke test checks that.
+  target: msi
