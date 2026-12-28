@@ -24,6 +24,7 @@ import { Pictures, type PictureOptions } from './pictures'
 import { readCounts, readDetails, readLibrary, readReview } from './review'
 import { canonical, isWithin } from './safe-files'
 import { Scanner, type ScanOptions } from './scanner'
+import { settleAll } from './settle-all'
 import { inspectSource, isSystemFile } from './source-folder'
 import { Previews } from './video'
 
@@ -95,15 +96,19 @@ export class Project {
 
   /**
    * Pauses the scan, if one is running, and the making of thumbnails. Cancels an export. The project can't be used from
-   * the call on. Resolves when nothing is written in its folder anymore.
+   * the call on. Settles when nothing is written in its folder anymore, and rejects if any of this failed.
    */
   async close(): Promise<void> {
     this.cancelExport()
-    this.#scanner.stop()
-    const written = this.pictures.stop()
-    this.previews.stop()
-    this.db.close()
-    await written
+    // All are called at once, in this order. One that fails, such as saving the last of a scan, must not keep the others
+    // from being stopped.
+    const steps: (() => void | Promise<void>)[] = [
+      () => this.#scanner.stop(),
+      () => this.pictures.stop(),
+      () => this.previews.stop(),
+      () => this.db.close(),
+    ]
+    await settleAll(steps.map(async (step) => step()))
   }
 
   async info(): Promise<ProjectInfo> {

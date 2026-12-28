@@ -17,6 +17,7 @@ import { Project, type ProjectOptions } from './project'
 import type { RecentProjects } from './recent-projects'
 import { decide, undo } from './review'
 import { serve } from './serve'
+import { settleAll } from './settle-all'
 
 export interface FolderPrompt {
   title: string
@@ -62,11 +63,14 @@ export class Api implements WinnowApi {
    * again at the next start, unlike `closeProject`.
    */
   async dispose(): Promise<void> {
-    await this.#close()
-    await this.#options.recentProjects.settled()
+    try {
+      await this.#close()
+    } finally {
+      await this.#options.recentProjects.settled()
+    }
   }
 
-  /** No project is open from the call on. Resolves when nothing is written in those that were. */
+  /** No project is open from the call on. Settles when nothing is written in those that were. */
   async #close(): Promise<void> {
     const project = this.#project
     this.#project = null
@@ -74,7 +78,7 @@ export class Api implements WinnowApi {
       const closing = project.close().finally(() => this.#closing.delete(closing))
       this.#closing.add(closing)
     }
-    await Promise.all(this.#closing)
+    await settleAll(this.#closing)
   }
 
   /** Answers a `winnow://` request. */
@@ -107,7 +111,7 @@ export class Api implements WinnowApi {
   }
 
   async closeProject(): Promise<void> {
-    await Promise.all([this.#close(), this.#options.recentProjects.closed()])
+    await settleAll([this.#close(), this.#options.recentProjects.closed()])
   }
 
   // `async`, so that what it throws rejects.
@@ -203,9 +207,13 @@ export class Api implements WinnowApi {
   async #show(project: Project): Promise<void> {
     const closed = this.#close()
     this.#project = project
-    project.resumeScans()
-    project.pictures.fill()
-    await Promise.all([closed, this.#options.recentProjects.opened(project.path)])
+    // `async`, so that the others are waited for if it throws.
+    // eslint-disable-next-line @typescript-eslint/require-await
+    const start = async () => {
+      project.resumeScans()
+      project.pictures.fill()
+    }
+    await settleAll([closed, start(), this.#options.recentProjects.opened(project.path)])
   }
 
   #current(): Project {

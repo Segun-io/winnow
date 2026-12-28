@@ -17,6 +17,7 @@ import { stat } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { basename, dirname, join } from 'node:path'
 import { setImmediate as nextTurn, setTimeout as delay } from 'node:timers/promises'
+import Database from 'better-sqlite3'
 import sharp from 'sharp'
 import { afterAll, afterEach, beforeAll, beforeEach, expect, test, vi } from 'vitest'
 import type { Expected } from '../../scripts/fixtures/expected.ts'
@@ -1774,4 +1775,28 @@ test('counts the same media before and after scanning', async () => {
   await rescan(id)
   expect((await project.info()).sources[0]).toMatchObject({ mediaFiles: 1 })
   expect(project.db.prepare("SELECT path FROM files WHERE role = 'media'").pluck().all()).toEqual(['sub/a.jpg'])
+})
+
+test('a source whose scan could not be saved when it was changed is not stuck, and can be scanned again', async () => {
+  const paused = Promise.withResolvers<void>()
+  await reopen(async (path, signal) => {
+    if (basename(path) === '2.jpg') await paused.promise
+    return countingHash(path, signal)
+  })
+  // Else what was read is saved every half a second.
+  const now = vi.spyOn(performance, 'now').mockReturnValue(0)
+  const id = await project.addSource(folder('export', { '1.jpg': 'one', '2.jpg': 'two' }))
+  project.scan(id)
+  await vi.waitFor(async () => expect(await scanOf(id)).toMatchObject({ state: 'reading', doneFiles: 1 }), 10_000)
+  now.mockRestore()
+  const other = new Database(join(project.path, 'winnow.db'))
+  other.exec('BEGIN IMMEDIATE')
+  expect(() => project.updateSource(id, { kind: 'icloud' })).toThrow('database is locked')
+  other.close()
+  expect(await scanOf(id)).toMatchObject({ state: 'failed' })
+  paused.resolve()
+  project.scan(id)
+  await settled()
+  expect(await scanOf(id)).toMatchObject({ state: 'finished' })
+  expect(items()).toHaveLength(2)
 })

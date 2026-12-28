@@ -460,8 +460,8 @@ export class Pictures {
     clearTimeout(this.#saveTimer)
     this.#saveTimer = undefined
     if (this.#stopped || this.#unsaved.size === 0) return
-    const save = this.#db.prepare('UPDATE items SET thumbnail_error = ? WHERE hash = ?')
     try {
+      const save = this.#db.prepare('UPDATE items SET thumbnail_error = ? WHERE hash = ?')
       this.#db.transaction(() => {
         for (const [hash, error] of this.#unsaved) save.run(error, hash)
       })()
