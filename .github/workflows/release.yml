@@ -12,7 +12,8 @@ jobs:
     strategy:
       matrix:
         include:
-          - os: macos-latest
+          # As in check.yml: GitHub often had no macOS runner free.
+          - os: blacksmith-6vcpu-macos-latest
             target: --mac dmg --arm64
             artifact: dmg
           - os: windows-latest
