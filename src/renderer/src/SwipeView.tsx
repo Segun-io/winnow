@@ -69,7 +69,10 @@ export function SwipeView(props: Props) {
   const steps = useRef<Step[]>([])
   /** What is being done, until the window shows what came of it. Resolves to whether it worked. */
   const pending = useRef<Promise<boolean>>(null)
+  /** The last thing that was begun, and that was finished. Between them, only an undo is not ignored. */
+  const [started, setStarted] = useState<Promise<boolean>>()
   const [finished, setFinished] = useState<Promise<boolean>>()
+  const isBusy = started !== finished
   useLayoutEffect(() => {
     if (pending.current === finished) pending.current = null
   }, [finished])
@@ -99,6 +102,7 @@ export function SwipeView(props: Props) {
     const previous = pending.current
     const run = async () => (await previous) !== false && (await action())
     const latest = (pending.current = run())
+    setStarted(latest)
     await latest
     setFinished(latest)
   }
@@ -252,13 +256,13 @@ export function SwipeView(props: Props) {
       <div className="toolbar" onMouseDown={(event) => event.preventDefault()}>
         {toolbar}
         <div className="filters" role="group" aria-label="Decide">
-          <button aria-disabled={!isSeen} aria-keyshortcuts="ArrowLeft" onClick={() => void decide('discarded')}>
+          <button aria-disabled={!isSeen || isBusy} aria-keyshortcuts="ArrowLeft" onClick={() => void decide('discarded')}>
             <kbd>←</kbd> Discard
           </button>
-          <button aria-disabled={!current} aria-keyshortcuts="ArrowDown" onClick={skip}>
+          <button aria-disabled={!current || isBusy} aria-keyshortcuts="ArrowDown" onClick={skip}>
             <kbd>↓</kbd> Skip
           </button>
-          <button aria-disabled={!isSeen} aria-keyshortcuts="ArrowRight" onClick={() => void decide('staged')}>
+          <button aria-disabled={!isSeen || isBusy} aria-keyshortcuts="ArrowRight" onClick={() => void decide('staged')}>
             Stage <kbd>→</kbd>
           </button>
         </div>

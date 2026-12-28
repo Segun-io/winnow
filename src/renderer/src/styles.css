@@ -778,7 +778,12 @@ kbd {
 /* Only if it takes long, or every new item would make the buttons flash. */
 .toolbar [aria-disabled='true'] {
   opacity: 0.55;
-  transition: opacity 0.1s 0.4s;
+  transition: 0.1s 0.4s;
+  transition-property: opacity, border-color;
+}
+
+.toolbar [aria-disabled='true']:hover {
+  border-color: var(--line);
 }
 
 .summary h2 {

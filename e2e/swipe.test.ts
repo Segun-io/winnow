@@ -1,3 +1,4 @@
+import { execFileSync } from 'node:child_process'
 import { mkdirSync, utimesSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { DatabaseSync } from 'node:sqlite'
@@ -5,6 +6,7 @@ import { expect, type Locator, type Page } from '@playwright/test'
 import sharp from 'sharp'
 import { snapshot } from '../scripts/fixtures/snapshot.ts'
 import type { MediaKind } from '../src/shared/api'
+import type { RunningApp } from './app'
 import { createLargeProject, review, test } from './project'
 
 /** Those in the source `folder`, by date. */
@@ -34,20 +36,6 @@ async function expectShown(page: Page, name: string, position: string): Promise<
   await expect(shown(page)).toHaveAccessibleName(name)
   await expect(page.getByText(position, { exact: true })).toBeVisible()
   await expect(button(page, 'Stage')).toBeEnabled()
-}
-
-/** The result waits until something comes up on the screen after this call, also the same item anew. */
-async function nextVisit(page: Page): Promise<() => Promise<unknown>> {
-  // Nothing can be decided about it at first. That is too short to be sure to see it from here.
-  const wasDisabled = await button(page, 'Stage').evaluateHandle((stage) => {
-    const result = { current: false }
-    new MutationObserver(() => (result.current ||= stage.ariaDisabled === 'true')).observe(stage, { attributes: true })
-    return result
-  })
-  return async () => {
-    await expect.poll(() => wasDisabled.evaluate(({ current }) => current)).toBe(true)
-    await expect(button(page, 'Stage')).toBeEnabled()
-  }
 }
 
 async function skipTo(page: Page, name: (typeof QUEUE)[number]): Promise<void> {
@@ -86,6 +74,22 @@ function group(project: string, main: string, other: string): void {
   const idOf = '(SELECT item_id FROM files WHERE path = ?)'
   db.prepare(`UPDATE items SET group_id = ${idOf} WHERE id IN (${idOf}, ${idOf})`).run(main, main, other)
   db.close()
+}
+
+interface Point {
+  x: number
+  y: number
+}
+
+/** Puts the real pointer there on the screen, on macOS, but if `from` is given, only if it is still there. Returns where it was. */
+function movePointer(to: Point, from?: Point): Point {
+  const script = `
+    ObjC.import('CoreGraphics')
+    const { x, y } = $.CGEventGetLocation($.CGEventCreate(null))
+    const from = ${JSON.stringify(from ?? null)}
+    if (!from || Math.hypot(x - from.x, y - from.y) < 2) $.CGWarpMouseCursorPosition($.CGPointMake(${to.x}, ${to.y}))
+    JSON.stringify({ x, y })`
+  return JSON.parse(execFileSync('osascript', ['-l', 'JavaScript', '-e', script], { encoding: 'utf8' })) as Point
 }
 
 /** How many pictures of the item on the screen there really are, be it thumbnails. */
@@ -199,13 +203,13 @@ test('dragging to a side decides, and letting go before does not', async ({ laun
   await review(app, project, exports.dir, ['folder'])
   const { page } = app
   await startSwiping(page)
-  const drag = async (distance: number, from = { x: 0.5, y: 0.4 }) => {
+  const drag = async (distance: number, from = { x: 0.5, y: 0.4 }, mouse: RunningApp['uncheckedMouse'] = page.mouse) => {
     const { x, y, width, height } = (await shown(page).boundingBox())!
     const start = { x: x + width * from.x, y: y + height * from.y }
     await page.mouse.move(start.x, start.y)
-    await page.mouse.down()
+    await mouse.down()
     await page.mouse.move(start.x + distance, start.y + 10, { steps: 5 })
-    await page.mouse.up()
+    await mouse.up()
   }
 
   await expectShown(page, 'VIDEO_0001.3gp', '1 / 10')
@@ -224,11 +228,56 @@ test('dragging to a side decides, and letting go before does not', async ({ laun
   await page.keyboard.press('z')
   await expectShown(page, 'VIDEO_0001.3gp', '1 / 10')
   const { height } = (await shown(page).boundingBox())!
-  const video = (await shown(page).locator('video').boundingBox())!
-  await drag(300, { x: 0.3, y: (video.height - 5) / height })
+  const video = shown(page).locator('video')
+  const seeks = await video.evaluateHandle((video) => {
+    const seeks = { count: 0 }
+    video.addEventListener('seeking', () => seeks.count++)
+    return seeks
+  })
+  await drag(300, { x: 0.3, y: ((await video.boundingBox())!.height - 5) / height }, app.uncheckedMouse)
+  await expect.poll(async () => (await seeks.jsonValue()).count).toBeGreaterThan(0)
   await expectShown(page, 'VIDEO_0001.3gp', '1 / 10')
   expect(stored(project)).toEqual({})
 })
+
+for (const place of ['at the edge of the window', 'where the drag begins']) {
+  test(`the real pointer ${place} does not come between what a test does with the mouse`, async ({ launch, exports }, testInfo) => {
+    test.skip(process.platform !== 'darwin', 'Only macOS tells the window about a pointer that rests')
+    const project = testInfo.outputPath('project')
+    let app = await launch()
+    await review(app, project, exports.dir, ['folder'])
+    await startSwiping(app.page)
+    await expectShown(app.page, 'VIDEO_0001.3gp', '1 / 10')
+    const card = (await shown(app.page).locator('.card').boundingBox())!
+    const start = { x: Math.round(card.x + card.width / 2), y: Math.round(card.y + card.height / 2) }
+    const window = await app.page.evaluate(() => ({ x: screenX, y: screenY + outerHeight - innerHeight, width: innerWidth }))
+    await app.close()
+
+    // Where the window can be resized, macOS would tell it about a pointer that rests, when a test's changes the cursor.
+    const there = place === 'where the drag begins' ? start : { x: window.width - 4, y: 500 }
+    const real = { x: window.x + there.x, y: window.y + there.y }
+    const before = movePointer(real)
+    try {
+      // Comes up under it.
+      app = await launch()
+      const { page } = app
+      await page.getByRole('button', { name: 'Review' }).click()
+      await startSwiping(page)
+      await expectShown(page, 'VIDEO_0001.3gp', '1 / 10')
+      await page.mouse.move(start.x, start.y)
+      await page.mouse.down()
+      await page.waitForTimeout(300)
+      await page.mouse.move(start.x + 200, start.y, { steps: 5 })
+      await expect(page.locator('[data-dragging="staged"]')).toHaveCount(1)
+      await page.mouse.up()
+      await expectShown(page, 'lighthouse.jpg', '2 / 10')
+      expect(stored(project)).toEqual({ 'VIDEO_0001.3gp': 'staged' })
+    } finally {
+      // Unless someone has moved it meanwhile.
+      movePointer(before, real)
+    }
+  })
+}
 
 test('a video plays by itself, and Space pauses it', async ({ launch, exports }, testInfo) => {
   const app = await launch()
@@ -408,6 +457,36 @@ test('nothing is decided about an item that is not on the screen yet', async ({ 
   await page.waitForTimeout(600)
   await expectShown(page, 'IMG_0101.HEIC', '3 / 10')
   expect(stored(project)).toEqual({ 'VIDEO_0001.3gp': 'staged', 'lighthouse.jpg': 'staged' })
+})
+
+test('while a decision is being stored, the buttons are disabled and look it', async ({ launch, exports }, testInfo) => {
+  const app = await launch()
+  await review(app, testInfo.outputPath('project'), exports.dir, ['folder'])
+  const { page } = app
+  await startSwiping(page)
+  await expectShown(page, 'VIDEO_0001.3gp', '1 / 10')
+  const buttons = ['Discard', 'Skip', 'Stage'].map((name) => button(page, name))
+  const borderOf = (button: Locator) => button.evaluate((button) => getComputedStyle(button).borderTopColor)
+  const border = await borderOf(button(page, 'Skip'))
+  for (const button of buttons) await expect(button).toHaveCSS('opacity', '1')
+  await button(page, 'Stage').hover()
+  expect(await borderOf(button(page, 'Stage'))).not.toBe(border)
+
+  const release = await app.hold('review:decide')
+  // The pointer stays on the button.
+  await button(page, 'Stage').click()
+  for (const button of buttons) {
+    await expect(button).toBeDisabled()
+    await expect(button).toHaveCSS('opacity', '0.55')
+    await expect(button).toHaveCSS('border-top-color', border)
+  }
+  await expect(shown(page)).toHaveAccessibleName('VIDEO_0001.3gp')
+  await release()
+  await expectShown(page, 'lighthouse.jpg', '2 / 10')
+  for (const button of buttons) {
+    await expect(button).toBeEnabled()
+    await expect(button).toHaveCSS('opacity', '1')
+  }
 })
 
 test('what a scan has grouped otherwise is shown again before it is decided about', async ({ launch }, testInfo) => {
@@ -650,7 +729,9 @@ test('a press counts if nothing else came up, and only on the button that it beg
   // A click that shows nothing else takes nothing away from the key.
   await button(page, 'Discard').focus()
   await keyboard.down('Space')
-  await page.locator('.position').click()
+  await page.locator('.position').hover()
+  await page.mouse.down()
+  await page.mouse.up()
   await page.waitForTimeout(200)
   await keyboard.up('Space')
   await expectShown(page, 'b.png', '2 / 4')
@@ -912,12 +993,15 @@ test('what its source excludes is not in the queue, unless the project includes 
   await include(false)
   const first = (await name())!
   await expectShown(page, first, `1 / ${all - hidden}`)
-  const isShownAnew = await nextVisit(page)
+  const release = await app.hold('review:get')
   await page.keyboard.press('z')
   await expect(page.getByRole('status')).toHaveText('Undid discarding 1 item, hidden by source.')
-  // It says so before it is done, and until then, a key does nothing.
-  await isShownAnew()
   expect(stored(project)).toEqual({})
+  // The undo isn't done before the window knows what is shown now. Until then the keys do nothing, and the buttons say so.
+  for (const name of ['Discard', 'Skip', 'Stage']) await expect(button(page, name)).toBeDisabled()
+  await page.keyboard.press('ArrowDown')
+  await expect(shown(page)).toHaveAccessibleName(first)
+  await release()
   await expectShown(page, first, `1 / ${all - hidden}`)
 
   // As if a scan found that the source excludes the one on the screen, and one that was skipped. The window doesn't know yet.
