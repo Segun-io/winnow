@@ -10,8 +10,8 @@ export function importLog(folder: string): string {
   return `immich-go ${folder}.log`
 }
 
-/** Found with v0.32.0, on exports with and without the media that was discarded. See the spec. */
-const COMMANDS: Record<SourceKind, string> = {
+/** Found with v0.32.0. `scripts/round-trip` runs them on exports, with `archive` for `upload`. See the spec. */
+export const COMMANDS: Record<SourceKind, string> = {
   // Without these, immich-go skips every photo that has no JSON, and those from the trash, which are only here if the user
   // wants them.
   'google-takeout': 'upload from-google-photos --include-unmatched --include-trashed',

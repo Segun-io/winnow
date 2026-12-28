@@ -36,6 +36,13 @@ read the folder, and print counts only: no file names and no metadata.
 [scripts/ffmpeg/install.ts](scripts/ffmpeg/install.ts). There are builds for macOS (Apple silicon), Windows (x64) and
 Linux (x64). In development and tests, `FFMPEG_BIN=<path>` makes Winnow use another ffmpeg; the packaged app ignores it.
 
+`pnpm round-trip` checks that immich-go imports what Winnow exports. It exports the fixtures, with the decisions in
+[scripts/round-trip/decisions.json](scripts/round-trip/decisions.json), and runs `immich-go archive`, which needs no server,
+on each source and on its export. Both must give the same dates and albums for what is staged, and nothing for the rest.
+The first run downloads the release of immich-go that is recorded in
+[scripts/immich-go/install.ts](scripts/immich-go/install.ts) into `vendor/`. From then on, `pnpm verify` runs the round trip
+too, and until then it skips it. CI always runs it.
+
 On Linux the end-to-end tests need a display (or `xvfb-run`) and Electron's system libraries (`libnss3`, `libasound2`).
 
 Pushing a `v*` tag builds the macOS (Apple silicon) and Windows (x64) installers, tests that each installed app starts,

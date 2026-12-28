@@ -28,6 +28,8 @@ jobs:
           node-version: 24
           cache: pnpm
       - run: pnpm install --frozen-lockfile
+      # For the round trip in the unit tests, which fails in CI without it.
+      - run: node scripts/immich-go/cli.ts
       - run: pnpm verify
 
   unit-linux:
@@ -41,6 +43,8 @@ jobs:
           node-version: 24
           cache: pnpm
       - run: pnpm install --frozen-lockfile
+      # For the round trip in the unit tests, which fails in CI without it.
+      - run: node scripts/immich-go/cli.ts
       - run: pnpm test:unit
 
   # The one status check that branch protection on main requires.
