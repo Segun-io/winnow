@@ -167,8 +167,10 @@ Chosen by the user over the alternatives:
   couldn't read has to be accepted by the user. Then every photo and video is read again, whether it is to be linked, to be
   copied or there already, and has to have the hash that was reviewed: a file can be replaced by one with the same size and
   time. That takes about as long as the first scan did. The metadata has no hash from the scan, so there the size and time
-  have to do, and a copy has to equal the original. At the end the output is listed and compared with the plan, what was
-  touched since is read again, and only then is `IMPORT.md` written.
+  have to do, and a copy has to equal the original. A link is read back once it is two seconds old: linking a file hides a
+  change just before, and two changes within one step of the drive's clock look like one. At the end the output is listed
+  and compared with the plan, what was touched since or not read back yet is read again, and only then is `IMPORT.md`
+  written.
 - **Files that Finder and Explorer add** (`.DS_Store`, `Thumbs.db`, `desktop.ini`) are not exported. They change whenever
   someone looks at a folder, and as a hard link that would change the one in the source.
 - **immich-go does the import.** Winnow writes folders in each format's native layout and the immich-go commands
