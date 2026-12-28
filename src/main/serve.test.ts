@@ -35,8 +35,8 @@ beforeEach(async () => {
   project = await Project.create(join(root, 'project'))
 })
 
-afterEach(() => {
-  project.close()
+afterEach(async () => {
+  await project.close()
   rmSync(root, { recursive: true, force: true, maxRetries: 5 })
 })
 
@@ -258,7 +258,7 @@ test('serves nothing from outside the source, even if a folder in it became a li
 
 test('makes a large picture once while it is looked at again and again', SLOW, async () => {
   let count = 0
-  project.close()
+  await project.close()
   project = await Project.open(project.path, {
     makeLargePicture: () => {
       count += 1

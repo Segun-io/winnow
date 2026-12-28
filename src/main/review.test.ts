@@ -21,13 +21,13 @@ beforeEach(async () => {
   project = await Project.create(join(root, 'project'))
 })
 
-afterEach(() => {
-  project.close()
+afterEach(async () => {
+  await project.close()
   rmSync(root, { recursive: true, force: true, maxRetries: 5 })
 })
 
 async function reopen(options?: ProjectOptions): Promise<void> {
-  project.close()
+  await project.close()
   project = await Project.open(project.path, options)
 }
 
@@ -500,8 +500,8 @@ test('the video of a hidden Live Photo is never shown while its still is waiting
   await vi.waitFor(async () => {
     const { scan } = (await project.info()).sources[0]!
     expect(scan.state === 'reading' && scan.doneFiles).toBeGreaterThanOrEqual(5)
-  }, 30_000).finally(() => {
-    project.close()
+  }, 30_000).finally(async () => {
+    await project.close()
     release()
   })
   await reopen()
@@ -631,7 +631,7 @@ test.each(['removed', 're-pointed'])('what only a source that is being %s led to
     expect(project.db.prepare('SELECT count(*) FROM files WHERE source_id = 4 AND item_id IS NOT NULL').pluck().get()).toBe(4)
     check()
     // As if the app was closed now.
-    project.close()
+    await project.close()
     await removing
     await reopen()
     check()

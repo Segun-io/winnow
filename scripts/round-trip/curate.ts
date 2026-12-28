@@ -69,6 +69,6 @@ export async function curate({ sources, decisions, project: folder, output, incl
     const result = await project.runExport(output, plan, false)
     if (result.state !== 'finished') throw new Error(`The export did not finish: ${JSON.stringify(result)}`)
   } finally {
-    project.close()
+    await project.close()
   }
 }

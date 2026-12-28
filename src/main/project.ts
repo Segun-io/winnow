@@ -93,13 +93,17 @@ export class Project {
     }
   }
 
-  /** Pauses the scan, if one is running, and the making of thumbnails. Cancels an export. */
-  close(): void {
+  /**
+   * Pauses the scan, if one is running, and the making of thumbnails. Cancels an export. The project can't be used from
+   * the call on. Resolves when nothing is written in its folder anymore.
+   */
+  async close(): Promise<void> {
     this.cancelExport()
     this.#scanner.stop()
-    this.pictures.stop()
+    const written = this.pictures.stop()
     this.previews.stop()
     this.db.close()
+    await written
   }
 
   async info(): Promise<ProjectInfo> {

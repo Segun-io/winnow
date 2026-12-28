@@ -14,6 +14,8 @@ interface Saved {
 /** Remembers the user's projects between runs, in a JSON file. */
 export class RecentProjects {
   readonly #file: string
+  /** The last change that was asked for. Each waits for the one before, which would undo it otherwise. */
+  #changed: Promise<void> = Promise.resolve()
 
   constructor(file: string) {
     this.#file = file
@@ -30,13 +32,24 @@ export class RecentProjects {
     return (await this.#read()).open
   }
 
-  async opened(path: string): Promise<void> {
-    const { recent } = await this.#read()
-    await this.#write({ recent: [path, ...recent.filter((other) => other !== path)].slice(0, LIMIT), open: path })
+  opened(path: string): Promise<void> {
+    return this.#change(({ recent }) => {
+      return { recent: [path, ...recent.filter((other) => other !== path)].slice(0, LIMIT), open: path }
+    })
   }
 
-  async closed(): Promise<void> {
-    await this.#write({ ...(await this.#read()), open: null })
+  closed(): Promise<void> {
+    return this.#change((saved) => ({ ...saved, open: null }))
+  }
+
+  /** Resolves when the changes that were asked for are saved, or have failed. */
+  async settled(): Promise<void> {
+    await this.#changed.catch(() => {})
+  }
+
+  #change(change: (saved: Saved) => Saved): Promise<void> {
+    this.#changed = this.settled().then(async () => this.#write(change(await this.#read())))
+    return this.#changed
   }
 
   async #read(): Promise<Saved> {

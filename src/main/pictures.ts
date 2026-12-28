@@ -104,6 +104,8 @@ export class Pictures {
   #refilling = false
 
   readonly #running = new Map<string, Job>()
+  /** What is changing files in the cache. */
+  readonly #writing = new Set<Promise<unknown>>()
   #runningInBackground = 0
   /** Least recently used first. */
   readonly #large = new Map<string, Buffer>()
@@ -126,14 +128,15 @@ export class Pictures {
     this.#start()
   }
 
-  /** The database isn't used after this, so it can be closed. */
-  stop(): void {
+  /** The database isn't used after this, so it can be closed. Resolves when nothing is written in the cache anymore. */
+  async stop(): Promise<void> {
     this.#saveErrors()
     this.#stopped = true
     for (const wanted of Object.values(this.#wanted)) {
       for (const { resolve } of wanted.values()) resolve({ error: 'The project was closed.' })
       wanted.clear()
     }
+    await Promise.allSettled(this.#writing)
   }
 
   /** To be called when a scan has found items. */
@@ -224,7 +227,7 @@ export class Pictures {
     if (this.#listing === 'finished') this.#work()
     if (this.#listing !== 'not started') return
     this.#listing = 'running'
-    void this.#list().then(() => {
+    void this.#untilWritten(this.#list()).then(() => {
       this.#listing = 'finished'
       this.#work()
     })
@@ -233,6 +236,7 @@ export class Pictures {
   /** Finds the thumbnails that there are, and deletes what a crash left. */
   async #list(): Promise<void> {
     for (const name of await readdir(this.#folder).catch(() => [])) {
+      if (this.#stopped) return
       if (!/^[0-9a-f]{2}$/.test(name)) continue
       const shard = join(this.#folder, name)
       try {
@@ -250,6 +254,12 @@ export class Pictures {
         // Its thumbnails count as missing.
       }
     }
+  }
+
+  /** Lets `stop` wait for this too. */
+  #untilWritten<Result>(work: Promise<Result>): Promise<Result> {
+    this.#writing.add(work)
+    return work.finally(() => this.#writing.delete(work))
   }
 
   /** Starts as many jobs as there is room for. */
@@ -337,7 +347,7 @@ export class Pictures {
     } else if (kind === 'check') {
       if ('jpeg' in made || made.isFinal) this.#checked.set(hash, 'jpeg' in made ? null : made.error)
     } else if ('jpeg' in made) {
-      if (await this.#store(hash, made.jpeg)) this.#done.set(hash, null)
+      if (await this.#untilWritten(this.#store(hash, made.jpeg))) this.#done.set(hash, null)
       else this.#skipped.add(hash)
     } else if (made.isFinal) {
       this.#done.set(hash, made.error)

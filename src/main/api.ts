@@ -36,6 +36,8 @@ export interface ApiOptions {
 export class Api implements WinnowApi {
   readonly #options: ApiOptions
   #project: Project | null = null
+  /** Those that were closed, but still are being written to. */
+  readonly #closing = new Set<Promise<void>>()
 
   constructor(options: ApiOptions) {
     this.#options = options
@@ -55,10 +57,24 @@ export class Api implements WinnowApi {
     }
   }
 
-  /** Pauses the scan. Leaves the project to be opened again at the next start, unlike `closeProject`. */
-  dispose(): void {
-    this.#project?.close()
+  /**
+   * To be called before the app quits, which would cut off what is still being saved. Leaves the project to be opened
+   * again at the next start, unlike `closeProject`.
+   */
+  async dispose(): Promise<void> {
+    await this.#close()
+    await this.#options.recentProjects.settled()
+  }
+
+  /** No project is open from the call on. Resolves when nothing is written in those that were. */
+  async #close(): Promise<void> {
+    const project = this.#project
     this.#project = null
+    if (project) {
+      const closing = project.close().finally(() => this.#closing.delete(closing))
+      this.#closing.add(closing)
+    }
+    await Promise.all(this.#closing)
   }
 
   /** Answers a `winnow://` request. */
@@ -91,8 +107,7 @@ export class Api implements WinnowApi {
   }
 
   async closeProject(): Promise<void> {
-    this.dispose()
-    await this.#options.recentProjects.closed()
+    await Promise.all([this.#close(), this.#options.recentProjects.closed()])
   }
 
   // `async`, so that what it throws rejects.
@@ -186,11 +201,11 @@ export class Api implements WinnowApi {
   }
 
   async #show(project: Project): Promise<void> {
-    this.dispose()
+    const closed = this.#close()
     this.#project = project
     project.resumeScans()
     project.pictures.fill()
-    await this.#options.recentProjects.opened(project.path)
+    await Promise.all([closed, this.#options.recentProjects.opened(project.path)])
   }
 
   #current(): Project {

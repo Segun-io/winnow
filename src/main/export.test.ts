@@ -55,13 +55,13 @@ beforeEach(async () => {
   project = await Project.create(join(root, 'project'))
 })
 
-afterEach(() => {
-  project.close()
+afterEach(async () => {
+  await project.close()
   rmSync(root, { recursive: true, force: true, maxRetries: 5 })
 })
 
 async function reopen(options: ProjectOptions): Promise<void> {
-  project.close()
+  await project.close()
   project = await Project.open(project.path, options)
 }
 

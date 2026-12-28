@@ -11,7 +11,7 @@ import {
 } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { basename, dirname, join } from 'node:path'
-import { setTimeout as delay } from 'node:timers/promises'
+import { setImmediate as nextTurn, setTimeout as delay } from 'node:timers/promises'
 import { afterAll, afterEach, beforeAll, beforeEach, expect, test, vi } from 'vitest'
 import type { Expected } from '../../scripts/fixtures/expected.ts'
 import { generateFixtures } from '../../scripts/fixtures/generate.ts'
@@ -45,8 +45,8 @@ beforeEach(async () => {
   project = await Project.create(join(root, 'project'), { makeThumbnail: counting })
 })
 
-afterEach(() => {
-  project.close()
+afterEach(async () => {
+  await project.close()
   rmSync(root, { recursive: true, force: true, maxRetries: 5 })
 })
 
@@ -62,7 +62,7 @@ const fake: typeof makeThumbnail = (file) => {
 }
 
 async function reopen(options: ProjectOptions = { makeThumbnail: counting }): Promise<void> {
-  project.close()
+  await project.close()
   made = []
   project = await Project.open(project.path, options)
 }
@@ -340,7 +340,7 @@ test('stops when the project is closed', SLOW, async () => {
   const picture = project.pictures.thumbnail(hashOf('0029.jpg'))
   project.pictures.fill()
   await delay(30)
-  project.close()
+  await project.close()
   expect(await picture).not.toBeNull()
   const count = made.length
   await delay(200)
@@ -348,4 +348,17 @@ test('stops when the project is closed', SLOW, async () => {
   await reopen({ makeThumbnail: fake })
   project.pictures.fill()
   await until(() => expect(cached().filter((name) => name.endsWith('.jpg'))).toHaveLength(30))
+})
+
+test('writes nothing in the project folder after the project is closed', SLOW, async () => {
+  await addAndScan(folder('photos', many(30)))
+  await reopen({ makeThumbnail: fake })
+  project.pictures.fill()
+  // One is being written, and still has to get its name.
+  while (!cached().some((name) => name.endsWith('.tmp'))) await nextTurn()
+  await project.close()
+  const before = snapshot(project.path)
+  await delay(200)
+  expect(snapshot(project.path)).toEqual(before)
+  expect(cached().filter((name) => name.endsWith('.tmp'))).toEqual([])
 })
