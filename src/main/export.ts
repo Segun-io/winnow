@@ -29,6 +29,11 @@ const MAX_FAILURES = 100
 const MAX_EXAMPLES = 100
 /** Some drives store times this much less exactly than others. */
 const TIME_STEP_MS = 2000
+/**
+ * Two changes to a file within one step of the clock of its drive leave the same `ctime`. That is up to 16 ms on Windows,
+ * and a second on some older drives. So a `ctime` only shows later changes once it is this old.
+ */
+const CTIME_STEP_MS = 2000
 const BUFFER_BYTES = 1024 * 1024
 
 interface FileState {
@@ -46,6 +51,12 @@ interface ExportFile {
 interface PresentFile extends ExportFile {
   /** Absolute. */
   path: string
+}
+
+/** A link that was made, and has to be read back. */
+interface NewLink extends PresentFile {
+  /** By `performance.now()`. The drive can have another clock than this computer. */
+  madeAt: number
 }
 
 export interface CheckedExport {
@@ -264,10 +275,29 @@ export async function carryOut(
 
   onProgress({ doneFiles, totalFiles })
   const folders = new OutputFolders(root, rootIdentity)
-  /** The files that have the right content, as they were then. */
+  /** The files that have the right content, as they were then. Those that are not in here are read again in the end. */
   const good = new Map<KnownFile, BigIntStats>()
+  const check = async (item: PresentFile) => {
+    const startedAt = Date.now()
+    const state = await checkContent(item, signal)
+    if (startedAt - Number(state.ctimeMs) > CTIME_STEP_MS) good.set(item.file, state)
+  }
+  /** Oldest first. */
+  const newLinks: NewLink[] = []
+  /** Soon after they were made, because the system still has their content in memory then. */
+  const readBack = async () => {
+    while (newLinks[0] && performance.now() - newLinks[0].madeAt > CTIME_STEP_MS) {
+      const item = newLinks.shift()!
+      try {
+        await check(item)
+      } catch {
+        // It is not in `good` then, and the end tells what is wrong with it.
+        signal.throwIfAborted()
+      }
+    }
+  }
   try {
-    await forEach(present, async (item) => void good.set(item.file, await checkContent(item, signal)))
+    await forEach(present, check)
     if (failures.length > 0) return { state: 'incomplete', failures }
 
     // Also of a source without any file: its command needs one.
@@ -276,6 +306,8 @@ export async function carryOut(
       const path = join(root, item.folder.name, ...item.file.path.split('/'))
       const placed = await place(item, path, folders, copyExports, signal)
       if (placed) good.set(item.file, placed)
+      else newLinks.push({ ...item, path, madeAt: performance.now() })
+      await readBack()
     })
     if (failures.length === 0) failures.push(...(await verify(plan, folders, good, signal)))
     signal.throwIfAborted()
@@ -394,7 +426,7 @@ function isSameFile(before: BigIntStats, now: BigIntStats): boolean {
 
 /**
  * Creates one file of the export, where there must be nothing yet. Returns how it was when it was known to be right. Null
- * if something was done to it since, so that it has to be read again.
+ * for a link that has to be read back: linking a file sets its `ctime`, which hides whether it was changed just before.
  */
 async function place(
   { folder, file }: ExportFile,
@@ -420,7 +452,8 @@ async function place(
         // It is made by the path of the file, where there can be another one by now.
         if (!isSameFile(after, linked)) throw new ExportStopped(`${NOT_AS_SCANNED} ${LEFT_BEHIND}`)
         await folders.check(parent)
-        return isUntouched(before, after) ? linked : null
+        // Metadata has no hash to compare.
+        return file.hash === null && isUntouched(before, after) ? linked : null
       }
       await folders.check(parent)
     }

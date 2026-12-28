@@ -30,6 +30,16 @@ import { importGuide } from './import-guide'
 import { Project, type ProjectOptions } from './project'
 import { decide, undo } from './review'
 
+const { beforeLink } = vi.hoisted(() => ({ beforeLink: { act: () => {} } }))
+vi.mock('node:fs/promises', async (importOriginal) => {
+  const real = await importOriginal<typeof import('node:fs/promises')>()
+  const link: typeof real.link = (original, path) => {
+    beforeLink.act()
+    return real.link(original, path)
+  }
+  return { ...real, link }
+})
+
 // Scans wait for disk writes, which can take long on Windows CI.
 vi.setConfig({ testTimeout: 60_000, hookTimeout: 60_000 })
 
@@ -56,6 +66,7 @@ beforeEach(async () => {
 })
 
 afterEach(async () => {
+  beforeLink.act = () => {}
   await project.close()
   rmSync(root, { recursive: true, force: true, maxRetries: 5 })
 })
@@ -629,6 +640,30 @@ test('a file that is replaced after its turn is noticed too, though it looks the
   stage('a.jpg')
   const result = await runWith(({ doneFiles }) => {
     if (doneFiles === 1) replaceUnnoticed(join(dir, 'a.jpg'), 'other')
+  })
+  expect(result).toMatchObject({ state: 'incomplete', failures: [{ path: 'photos/a.jpg' }] })
+  expect(existsSync(join(output, 'IMPORT.md'))).toBe(false)
+})
+
+test('a file that is replaced right before it is linked is noticed too, though linking hides that', async () => {
+  const dir = folder('photos', { 'a.jpg': 'first' })
+  setTime(dir, 'a.jpg')
+  await addAndScan(dir)
+  stage('a.jpg')
+  beforeLink.act = () => replaceUnnoticed(join(dir, 'a.jpg'), 'other')
+  expect(await runExport()).toMatchObject({ state: 'incomplete', failures: [{ path: 'photos/a.jpg' }] })
+  expect(existsSync(join(output, 'IMPORT.md'))).toBe(false)
+})
+
+test('a file that is replaced after its link was read back is noticed too', async () => {
+  const dir = folder('photos', { 'a.jpg': 'first', 'b.jpg': 'b' })
+  setTime(dir, 'a.jpg')
+  await addAndScan(dir)
+  stage('a.jpg', 'b.jpg')
+  const result = await runWith(({ doneFiles }) => {
+    // Long enough for the next one to read back the link of this one.
+    if (doneFiles === 1) Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 2100)
+    if (doneFiles === 2) replaceUnnoticed(join(dir, 'a.jpg'), 'other')
   })
   expect(result).toMatchObject({ state: 'incomplete', failures: [{ path: 'photos/a.jpg' }] })
   expect(existsSync(join(output, 'IMPORT.md'))).toBe(false)
