@@ -1,0 +1,46 @@
+name: Rerun
+
+# GitHub often has no macOS runner free. A job that waits 15 minutes for one is cancelled, and its run fails without
+# having run anything of ours. This starts such a run again, so nobody has to. A run in which a job really failed is
+# left alone, and so is one that was started three times already.
+on:
+  workflow_run:
+    workflows: [Check, Release]
+    types: [completed]
+
+permissions:
+  actions: write
+  checks: read
+
+jobs:
+  rerun:
+    if: github.event.workflow_run.conclusion != 'success' && github.event.workflow_run.run_attempt < 4
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Start the run again if a job got no runner and none failed
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          RUN: ${{ github.event.workflow_run.id }}
+          ATTEMPT: ${{ github.event.workflow_run.run_attempt }}
+        run: |
+          jobs=$(gh api "repos/$GH_REPO/actions/runs/$RUN/attempts/$ATTEMPT/jobs?per_page=100" --jq '.jobs')
+          # `check` only says whether the others succeeded.
+          failed=$(jq -r '[.[] | select(.conclusion == "failure" and .name != "check") | .name] | join(", ")' <<<"$jobs")
+          if [ -n "$failed" ]; then
+            echo "Left alone, these failed: $failed" | tee -a "$GITHUB_STEP_SUMMARY"
+            exit 0
+          fi
+          without=""
+          for job in $(jq -r '.[] | select(.conclusion == "cancelled" and (.runner_name // "") == "") | .id' <<<"$jobs"); do
+            if gh api "repos/$GH_REPO/check-runs/$job/annotations" --jq '.[].message' | grep -q 'was not acquired by Runner'; then
+              without="$without $job"
+            fi
+          done
+          if [ -z "$without" ]; then
+            echo "Left alone: no job was cancelled for want of a runner." | tee -a "$GITHUB_STEP_SUMMARY"
+            exit 0
+          fi
+          gh run rerun "$RUN" --failed
+          echo "Started attempt $((ATTEMPT + 1)): no runner took job$without." | tee -a "$GITHUB_STEP_SUMMARY"
