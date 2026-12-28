@@ -1,0 +1,32 @@
+name: Stress (to be reverted)
+on:
+  push:
+    branches: [49-windows-e2e-timeout]
+permissions:
+  contents: read
+jobs:
+  windows:
+    strategy:
+      fail-fast: false
+      matrix:
+        run:
+          - pnpm exec playwright test # 1
+          - pnpm exec playwright test # 2
+          - pnpm exec playwright test # 3
+          - pnpm exec playwright test # 4
+          - pnpm exec playwright test # 5
+          - pnpm exec playwright test e2e/sources.test.ts -g "closed" --repeat-each 50
+          - pnpm exec vitest run src/main/pictures.test.ts src/main/project.test.ts
+    runs-on: windows-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v7
+      - uses: pnpm/action-setup@v6
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm exec install-electron
+      - run: pnpm build
+      - run: ${{ matrix.run }}
