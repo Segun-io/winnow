@@ -1,6 +1,6 @@
 // Runs the script as the user does, on an export of the fixtures, with a stand-in for Immich on this computer.
 import { execFile } from 'node:child_process'
-import { existsSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs'
+import { existsSync, linkSync, mkdtempSync, readFileSync, realpathSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
 import { createServer, type RequestListener, type Server } from 'node:http'
 import type { AddressInfo } from 'node:net'
 import { tmpdir } from 'node:os'
@@ -81,19 +81,23 @@ const immich: RequestListener = (request, response) => {
     if (request.headers['x-api-key'] !== KEY) return answer(401, { message: 'Invalid API key' })
     if (method === 'GET' && url === '/api/users/me') return answer(200, { id: ME })
     if (method !== 'POST' || url !== '/api/search/metadata') return answer(404, {})
-    const { checksum, withDeleted } = JSON.parse(body) as { checksum?: string; withDeleted?: boolean }
+    const { checksum, withDeleted, page = 1 } = JSON.parse(body) as { checksum?: string; withDeleted?: boolean; page?: number }
     const items = assets.filter((asset) => (!checksum || asset.checksum === checksum) && (withDeleted || !asset.isTrashed))
-    answer(200, { assets: { items, nextPage: null } })
+    const pageSize = 250
+    const end = page * pageSize
+    answer(200, { assets: { items: items.slice(end - pageSize, end), nextPage: end < items.length ? String(page + 1) : null } })
   })
 }
 
-function run(env: Record<string, string> = {}, folder = output): Promise<{ code: number; stdout: string; stderr: string }> {
+function run(env: Record<string, string> = {}, folder = output, terminal = false): Promise<{ code: number; stdout: string; stderr: string }> {
+  // Exercise terminal progress with pipes on every platform, without requiring a pseudo-terminal.
+  const args = terminal ? ['--import', "data:text/javascript,Object.defineProperty(process.stderr, 'isTTY', {value: true})"] : []
   const options = {
     // An older Node 24 warns that it runs TypeScript.
     env: { ...process.env, NODE_OPTIONS: '--disable-warning=ExperimentalWarning', IMMICH_URL: url, IMMICH_API_KEY: KEY, ...env },
   }
   return new Promise((resolve) => {
-    execFile(process.execPath, [join(import.meta.dirname, 'immich-missing.ts'), folder], options, (error, stdout, stderr) =>
+    execFile(process.execPath, [...args, join(import.meta.dirname, 'immich-missing.ts'), folder], options, (error, stdout, stderr) =>
       resolve({ code: error ? (error.code as number) : 0, stdout, stderr }),
     )
   })
@@ -149,6 +153,28 @@ test('what only a partner has in Immich is missing', async () => {
   expect(readList()).toEqual({ missing: pathsOf([item]).sort(), trashed: [] })
 })
 
+test('checks later pages for owned assets and prefers an active match over a trashed one', async () => {
+  const [present, trashed, missing, ...others] = staged as [ExpectedItem, ExpectedItem, ExpectedItem, ...ExpectedItem[]]
+  const partnerCopies = (item: ExpectedItem, count: number) => Array.from({ length: count }, () => assetOf(item, false, 'partner'))
+  assets = [
+    assetOf(present, true), ...partnerCopies(present, 249), assetOf(present),
+    ...partnerCopies(trashed, 500), assetOf(trashed, true),
+    ...partnerCopies(missing, 251),
+    ...others.map((item) => assetOf(item)),
+  ]
+  expect(await run()).toMatchObject({ code: 0, stdout: report(staged.length - 2, 1, 1) })
+  expect(readList()).toEqual({ missing: pathsOf([missing]).sort(), trashed: pathsOf([trashed]).sort() })
+})
+
+test('fails if the server repeats a page number', async () => {
+  url = await serve((request, response) => {
+    if (request.method === 'GET') return immich(request, response)
+    request.resume()
+    response.end(JSON.stringify({ assets: { items: [], nextPage: '2' } }))
+  })
+  await expectFailure('Invalid page number in the Immich search results')
+})
+
 test('replaces the list of the last run, and takes the address of the API too', async () => {
   assets = []
   await run()
@@ -158,9 +184,33 @@ test('replaces the list of the last run, and takes the address of the API too', 
   expect(readList()).toEqual({ missing: [], trashed: [] })
 })
 
+test.each([
+  { name: 'hard link', link: linkSync },
+  // Creating file symlinks on Windows can require Developer Mode or elevated privileges.
+  ...(process.platform === 'win32' ? [] : [{ name: 'symbolic link', link: symlinkSync }]),
+])('replaces a $name at the report path without writing to its target', async ({ link }) => {
+  const target = join(output, 'other-file.txt')
+  writeFileSync(target, 'keep these contents')
+  try {
+    link(target, list)
+    expect(await run()).toMatchObject({ code: 0 })
+    expect(readFileSync(target, 'utf8')).toBe('keep these contents')
+    expect(readList()).toEqual({ missing: [], trashed: [] })
+  } finally {
+    rmSync(target)
+  }
+})
+
+test.each(['\r', '\n'])('fails if a missing path contains the line break %j', async (lineBreak) => {
+  const [item] = staged as [ExpectedItem]
+  writeFileSync(join(output, 'winnow-manifest.csv'), `hash,folder,path,exported\n${item.sha1},staged,"one${lineBreak}two.jpg",yes\n`)
+  assets = []
+  await expectFailure('A path to report contains a line break')
+})
+
 /** Expects one line with this text, no list, and no key. */
-async function expectFailure(message: string, env?: Record<string, string>, folder?: string) {
-  const { code, stdout, stderr } = await run(env, folder)
+async function expectFailure(message: string, env?: Record<string, string>, folder?: string, terminal = false) {
+  const { code, stdout, stderr } = await run(env, folder, terminal)
   expect({ code, stdout }).toEqual({ code: 1, stdout: '' })
   expect(stderr).toMatch(/^[^\n]+\n$/)
   expect(stderr).toContain(message)
@@ -199,6 +249,24 @@ test.each([
 test('fails if Immich stops answering halfway', async () => {
   url = await serve((request, response) => (requests.length < 5 ? immich(request, response) : request.socket.destroy()))
   await expectFailure('Immich can’t be reached')
+})
+
+test('prints a single error in a terminal when a search fails with other searches in flight', async () => {
+  let refuse: (() => void) | undefined
+  let refused = false
+  url = await serve((request, response) => {
+    if (request.method === 'GET') return immich(request, response)
+    if (!refuse && !refused) {
+      request.resume()
+      refuse = () => response.writeHead(401).end()
+      return
+    }
+    refuse?.()
+    refuse = undefined
+    refused = true
+    setTimeout(() => immich(request, response), 250)
+  })
+  await expectFailure('Immich refused the API key', {}, output, true)
 })
 
 test('does not give the key to an address that it is redirected to', async () => {

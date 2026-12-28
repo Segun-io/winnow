@@ -3,8 +3,8 @@
 // it, and only reads: both requests need no more than a key that can read.
 //
 // An error of `fetch` can have the API key or the address in its message, so only its code is ever shown.
-import { readFile, writeFile } from 'node:fs/promises'
-import { join, resolve } from 'node:path'
+import { mkdtemp, readFile, rename, rm, writeFile } from 'node:fs/promises'
+import { dirname, join, resolve } from 'node:path'
 import { parseCsv } from '../src/main/csv.ts'
 import { MANIFEST } from '../src/main/import-guide.ts'
 
@@ -40,15 +40,33 @@ async function run(folder: string | undefined): Promise<void> {
   const count = (state: State) => [...states.values()].filter((other) => other === state).length
   const paths = (state: State) => files.filter(({ checksum }) => states.get(checksum) === state).map(({ path }) => path)
   const list = resolve(folder, LIST)
-  const lines = ['# Missing from Immich', ...paths('missing'), '# In the trash of Immich', ...paths('trashed')]
-  await writeFile(list, `${lines.join('\n')}\n`).catch((error: NodeJS.ErrnoException) => {
-    throw new Failure(`${list} can’t be written (${error.code}).`)
-  })
+  const missing = paths('missing')
+  const trashed = paths('trashed')
+  if ([...missing, ...trashed].some((path) => /[\r\n]/.test(path))) {
+    throw new Failure('A path to report contains a line break. Rename the file or folder and export again.')
+  }
+  const lines = ['# Missing from Immich', ...missing, '# In the trash of Immich', ...trashed]
+  await writeList(list, `${lines.join('\n')}\n`)
   console.log(`Staged photos and videos: ${states.size}`)
   console.log(`  in Immich: ${count('present')}`)
   console.log(`  missing: ${count('missing')}`)
   console.log(`  in the trash of Immich: ${count('trashed')}`)
   console.log(`The files that are missing or in the trash are listed in ${list}`)
+}
+
+async function writeList(list: string, contents: string): Promise<void> {
+  let temporary: string | undefined
+  try {
+    temporary = await mkdtemp(join(dirname(list), `.${LIST}-`))
+    const file = join(temporary, LIST)
+    await writeFile(file, contents, { flag: 'wx', mode: 0o600 })
+    // Replace the directory entry without following a symlink or modifying a hard link's target.
+    await rename(file, list)
+  } catch (error) {
+    throw new Failure(`${list} can’t be written (${(error as NodeJS.ErrnoException).code}).`)
+  } finally {
+    if (temporary) await rm(temporary, { recursive: true, force: true }).catch(() => {})
+  }
 }
 
 /** Every location of what was exported. */
@@ -123,26 +141,46 @@ async function statesOf(checksums: string[], ask: Ask): Promise<Map<string, Stat
 
   const states = new Map<string, State>()
   const waiting = [...checksums]
-  const work = async () => {
-    for (let checksum = waiting.pop(); checksum !== undefined; checksum = waiting.pop()) {
-      const answer = (await ask('/search/metadata', { checksum, withDeleted: true })) as { assets?: { items?: Asset[] } } | null
+  const showProgress = process.stderr.isTTY
+  let finished = false
+
+  const stateOf = async (checksum: string): Promise<State> => {
+    let state: State = 'missing'
+    let page = 1
+    while (!finished) {
+      const search = { checksum, withDeleted: true, ...(page > 1 && { page }) }
+      const answer = (await ask('/search/metadata', search)) as { assets?: { items?: Asset[]; nextPage?: unknown } } | null
       const assets = answer?.assets?.items
       // A version that doesn't know this filter would answer with any assets.
-      if (!Array.isArray(assets) || !assets.every((asset) => asset.checksum === checksum && typeof asset.isTrashed === 'boolean')) {
+      if (!Array.isArray(assets) || !assets.every((asset) => asset?.checksum === checksum && typeof asset.isTrashed === 'boolean')) {
         throw new Failure('This version of Immich can’t be searched by checksum the way this script does it.')
       }
       // Immich also finds those of a partner, which don't count.
       const own = assets.filter(({ ownerId }) => ownerId === user.id)
-      states.set(checksum, own.length === 0 ? 'missing' : own.every(({ isTrashed }) => isTrashed) ? 'trashed' : 'present')
-      if (process.stderr.isTTY) process.stderr.write(`\rChecked ${states.size} of ${checksums.length}`)
+      if (own.some(({ isTrashed }) => !isTrashed)) return 'present'
+      if (own.length > 0) state = 'trashed'
+
+      const nextPage = answer?.assets?.nextPage
+      if (nextPage === null) break
+      if (nextPage !== String(page + 1)) throw new Failure('Invalid page number in the Immich search results.')
+      page += 1
+    }
+    return state
+  }
+
+  const work = async () => {
+    for (let checksum = waiting.pop(); checksum !== undefined; checksum = waiting.pop()) {
+      const state = await stateOf(checksum)
+      if (finished) return
+      states.set(checksum, state)
+      if (showProgress) process.stderr.write(`\rChecked ${states.size} of ${checksums.length}`)
     }
   }
   try {
     await Promise.all(Array.from({ length: REQUESTS_AT_ONCE }, work))
   } finally {
-    // After a failure, the others need not go on.
-    waiting.length = 0
-    if (process.stderr.isTTY) process.stderr.write('\n')
+    finished = true
+    if (showProgress && states.size > 0) process.stderr.write('\n')
   }
   return states
 }
