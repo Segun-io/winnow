@@ -1,0 +1,4 @@
+# Runner labels that actionlint doesn't know: Blacksmith's, used for macOS in check.yml and release.yml.
+self-hosted-runner:
+  labels:
+    - blacksmith-*
