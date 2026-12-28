@@ -19,19 +19,24 @@ export async function scanSample(
   try {
     const id = await project.addSource(folder)
     project.updateSource(id, { kind })
-    project.scan(id)
-    const state = await vi.waitUntil(
-      async () => {
-        const { scan } = (await project.info()).sources[0]!
-        return (scan.state === 'finished' || scan.state === 'failed') && scan.state
-      },
-      { timeout: SAMPLE_TIMEOUT, interval: 200 },
-    )
-    if (state === 'failed') throw new Error('The scan failed')
+    await finishScan(project, id)
     return await report(project.db, folder)
   } finally {
     project.close()
   }
+}
+
+/** Scans a source, however long that takes. */
+export async function finishScan(project: Project, id: number): Promise<void> {
+  project.scan(id)
+  const state = await vi.waitUntil(
+    async () => {
+      const { scan } = (await project.info()).sources.find((source) => source.id === id)!
+      return (scan.state === 'finished' || scan.state === 'failed') && scan.state
+    },
+    { timeout: SAMPLE_TIMEOUT, interval: 200 },
+  )
+  if (state === 'failed') throw new Error('The scan failed')
 }
 
 /** Prints the counts, and no message of an error, which can have a path in it. */
