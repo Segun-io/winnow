@@ -17,6 +17,7 @@ import { stat } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { basename, dirname, join } from 'node:path'
 import { setImmediate as nextTurn, setTimeout as delay } from 'node:timers/promises'
+import Database from 'better-sqlite3'
 import sharp from 'sharp'
 import { afterAll, afterEach, beforeAll, beforeEach, expect, test, vi } from 'vitest'
 import type { Expected } from '../../scripts/fixtures/expected.ts'
@@ -54,8 +55,8 @@ beforeEach(async () => {
   project = await Project.create(join(root, 'project'), { hashFile: countingHash })
 })
 
-afterEach(() => {
-  project.close()
+afterEach(async () => {
+  await project.close()
   rmSync(root, { recursive: true, force: true, maxRetries: 5 })
 })
 
@@ -66,7 +67,7 @@ const countingHash: typeof hashFile = async (path, signal) => {
 
 /** Closes the project, if it still is open, and opens it again. */
 async function reopen(hash = countingHash, statFile?: ProjectOptions['statFile']): Promise<void> {
-  project.close()
+  await project.close()
   hashed = []
   project = await Project.open(project.path, { hashFile: hash, statFile })
 }
@@ -328,7 +329,7 @@ test('the video of a Live Photo is dated by the entry of its still, and one with
 /** Scans the sources in the given order and in reverse, each in a project of its own. */
 async function inBothOrders(sources: string[], check: () => void | Promise<void>): Promise<void> {
   for (const [index, order] of [sources, sources.toReversed()].entries()) {
-    project.close()
+    await project.close()
     const path = join(root, `project ${index}`)
     mkdirSync(path)
     project = await Project.create(path, { hashFile: countingHash })
@@ -1452,7 +1453,7 @@ test.each([
   const moved = join(root, 'after')
   renameSync(dir, moved)
   await project.repointSource(id, moved)
-  project.close()
+  await project.close()
 
   renameSync(moved, join(root, 'away'))
   mkdirSync(moved)
@@ -1671,7 +1672,7 @@ async function mostRowsAtOnce(action: () => Promise<void>): Promise<number> {
 test('counting rows ends when the action fails or the project is closed', async () => {
   await expect(mostRowsAtOnce(() => Promise.reject(new Error('failed')))).rejects.toThrow('failed')
   const closing = mostRowsAtOnce(async () => {
-    project.close()
+    await project.close()
     for (let turn = 0; turn < 3; turn++) await nextTurn()
   })
   await expect(closing).resolves.toBe(0)
@@ -1716,7 +1717,7 @@ test('a source is out of the project while it is being removed, and back if that
   expect(await project.info()).toMatchObject({ sources: [{ id: second }], items: shared })
   expect(() => project.scan(first!)).toThrow('no longer in the project')
   await expect(project.addSource(join(root, 'one'))).rejects.toThrow('already is the source “one”')
-  project.close()
+  await project.close()
   await removing
 
   await reopen()
@@ -1774,4 +1775,28 @@ test('counts the same media before and after scanning', async () => {
   await rescan(id)
   expect((await project.info()).sources[0]).toMatchObject({ mediaFiles: 1 })
   expect(project.db.prepare("SELECT path FROM files WHERE role = 'media'").pluck().all()).toEqual(['sub/a.jpg'])
+})
+
+test('a source whose scan could not be saved when it was changed is not stuck, and can be scanned again', async () => {
+  const paused = Promise.withResolvers<void>()
+  await reopen(async (path, signal) => {
+    if (basename(path) === '2.jpg') await paused.promise
+    return countingHash(path, signal)
+  })
+  // Else what was read is saved every half a second.
+  const now = vi.spyOn(performance, 'now').mockReturnValue(0)
+  const id = await project.addSource(folder('export', { '1.jpg': 'one', '2.jpg': 'two' }))
+  project.scan(id)
+  await vi.waitFor(async () => expect(await scanOf(id)).toMatchObject({ state: 'reading', doneFiles: 1 }), 10_000)
+  now.mockRestore()
+  const other = new Database(join(project.path, 'winnow.db'))
+  other.exec('BEGIN IMMEDIATE')
+  expect(() => project.updateSource(id, { kind: 'icloud' })).toThrow('database is locked')
+  other.close()
+  expect(await scanOf(id)).toMatchObject({ state: 'failed' })
+  paused.resolve()
+  project.scan(id)
+  await settled()
+  expect(await scanOf(id)).toMatchObject({ state: 'finished' })
+  expect(items()).toHaveLength(2)
 })

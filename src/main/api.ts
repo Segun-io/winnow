@@ -17,6 +17,7 @@ import { Project, type ProjectOptions } from './project'
 import type { RecentProjects } from './recent-projects'
 import { decide, undo } from './review'
 import { serve } from './serve'
+import { settleAll } from './settle-all'
 
 export interface FolderPrompt {
   title: string
@@ -36,6 +37,8 @@ export interface ApiOptions {
 export class Api implements WinnowApi {
   readonly #options: ApiOptions
   #project: Project | null = null
+  /** Those that were closed, but still are being written to. */
+  readonly #closing = new Set<Promise<void>>()
 
   constructor(options: ApiOptions) {
     this.#options = options
@@ -55,10 +58,27 @@ export class Api implements WinnowApi {
     }
   }
 
-  /** Pauses the scan. Leaves the project to be opened again at the next start, unlike `closeProject`. */
-  dispose(): void {
-    this.#project?.close()
+  /**
+   * To be called before the app quits, which would cut off what is still being saved. Leaves the project to be opened
+   * again at the next start, unlike `closeProject`.
+   */
+  async dispose(): Promise<void> {
+    try {
+      await this.#close()
+    } finally {
+      await this.#options.recentProjects.settled()
+    }
+  }
+
+  /** No project is open from the call on. Settles when nothing is written in those that were. */
+  async #close(): Promise<void> {
+    const project = this.#project
     this.#project = null
+    if (project) {
+      const closing = project.close().finally(() => this.#closing.delete(closing))
+      this.#closing.add(closing)
+    }
+    await settleAll(this.#closing)
   }
 
   /** Answers a `winnow://` request. */
@@ -91,8 +111,7 @@ export class Api implements WinnowApi {
   }
 
   async closeProject(): Promise<void> {
-    this.dispose()
-    await this.#options.recentProjects.closed()
+    await settleAll([this.#close(), this.#options.recentProjects.closed()])
   }
 
   // `async`, so that what it throws rejects.
@@ -186,11 +205,15 @@ export class Api implements WinnowApi {
   }
 
   async #show(project: Project): Promise<void> {
-    this.dispose()
+    const closed = this.#close()
     this.#project = project
-    project.resumeScans()
-    project.pictures.fill()
-    await this.#options.recentProjects.opened(project.path)
+    // `async`, so that the others are waited for if it throws.
+    // eslint-disable-next-line @typescript-eslint/require-await
+    const start = async () => {
+      project.resumeScans()
+      project.pictures.fill()
+    }
+    await settleAll([closed, start(), this.#options.recentProjects.opened(project.path)])
   }
 
   #current(): Project {

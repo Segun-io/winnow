@@ -74,7 +74,20 @@ async function start(): Promise<void> {
   await api.reopenLastProject()
   handleRequests(api)
   protocol.handle(MEDIA_SCHEME, (request) => api.serve(request))
-  app.on('will-quit', () => api.dispose())
+  let isDisposed = false
+  let disposing: Promise<void> | undefined
+  app.on('will-quit', (event) => {
+    if (isDisposed) return
+    event.preventDefault()
+    disposing ??= api
+      .dispose()
+      .catch((error: unknown) => console.error(error))
+      .then(() => {
+        isDisposed = true
+        // Electron ignores it while it still handles the event, as it does if there was nothing to wait for.
+        setImmediate(() => app.quit())
+      })
+  })
   app.on('window-all-closed', () => app.quit())
   await openWindow()
 }

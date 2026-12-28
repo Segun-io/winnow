@@ -100,10 +100,17 @@ export class Scanner {
   cancel(id: number): void {
     if (this.#waiting.includes(id)) this.#waiting.splice(this.#waiting.indexOf(id), 1)
     this.#failures.delete(id)
-    if (this.#isRunning(id)) this.#running!.stop()
+    if (!this.#isRunning(id)) return
+    try {
+      this.#running!.stop()
+    } catch (error) {
+      // It has stopped all the same. Else it would seem to be waiting, and couldn't be started again.
+      this.#failures.set(id, error instanceof Error ? error.message : String(error))
+      throw error
+    }
   }
 
-  /** Saves what was read. The database isn't used after this, so it can be closed. */
+  /** Saves what was read. The database isn't used after this, even if that fails, so it can be closed. */
   stop(): void {
     this.#stopped = true
     this.#waiting.length = 0
@@ -193,8 +200,16 @@ class SourceScan {
   stop(): void {
     if (this.stopped) return
     this.stopped = true
-    this.#save()
-    this.#controller.abort()
+    this.#end()
+  }
+
+  /** Saves what was read, and stops reading even if that fails. */
+  #end(): void {
+    try {
+      this.#save()
+    } finally {
+      this.#controller.abort()
+    }
   }
 
   async run(): Promise<void> {
@@ -204,11 +219,8 @@ class SourceScan {
       await saveExportMetadata(this.#db, this.sourceId, await this.#readMetadata(), () => this.#letOthersRun())
       await this.#read()
     } catch (error) {
-      if (!this.stopped) {
-        this.#save()
-        // For the files that are still being read.
-        this.#controller.abort()
-      }
+      // There can be files that are still being read.
+      if (!this.stopped) this.#end()
       throw error
     }
     this.#controller.signal.throwIfAborted()
