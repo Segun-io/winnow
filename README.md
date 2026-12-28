@@ -46,5 +46,27 @@ too, and until then it skips it. CI always runs it.
 On Linux the end-to-end tests need a display (or `xvfb-run`) and Electron's system libraries (`libnss3`, `libasound2`).
 
 Pushing a `v*` tag builds the macOS (Apple silicon) and Windows (x64) installers, tests that each installed app starts,
-and attaches them to a draft GitHub Release. The version comes from the tag. The apps have no developer signature, so
+and attaches them to a draft GitHub Release, together with the source code of the GPL and LGPL parts (see below). The
+version comes from the tag. The apps have no developer signature, so
 both systems warn before opening them.
+
+## License
+
+Winnow is under the [MIT License](LICENSE).
+
+The app also contains software under other licenses, among them ffmpeg (GPL-3.0), libheif and libvips (LGPL-3.0).
+[THIRD-PARTY-NOTICES.txt](THIRD-PARTY-NOTICES.txt) lists it all and says how to replace the libraries, and
+[licenses/](licenses) has the license texts. The app shows both under "Licenses" on its start screen.
+
+Whoever publishes the app has to offer the source code of the GPL and LGPL parts with it.
+[scripts/sources/sources.ts](scripts/sources/sources.ts) records where that comes from, with checksums or commits, and
+the release workflow attaches all of it to the release as `winnow-source-*.tar`. It fails if any of it can't be had, for
+example because a site is gone. Don't publish a release without these files, and keep them for as long as its installers.
+
+When ffmpeg, sharp, libheif-js, Electron or another package in the app gets a new version, a unit test fails until the
+sources and notices match:
+
+1. Record the new sources in `sources.ts`, going by the scripts that the new build was made with.
+2. Run `pnpm sources <name>` for what changed. It writes to `dist/source`, and needs Linux, and Docker for Windows' ffmpeg.
+3. Run `pnpm notices`, which writes `licenses/` anew from that and from `node_modules`.
+4. Update the versions in `THIRD-PARTY-NOTICES.txt`.

@@ -28,6 +28,7 @@ export interface FolderPrompt {
 export interface ApiOptions {
   recentProjects: RecentProjects
   runDiagnostics: () => Promise<Diagnostic[]>
+  openLicenses: () => Promise<void>
   /** Returns null if the user cancels. */
   pickFolder: (prompt: FolderPrompt) => Promise<string | null>
   projectOptions?: ProjectOptions
@@ -88,6 +89,10 @@ export class Api implements WinnowApi {
 
   runDiagnostics(): Promise<Diagnostic[]> {
     return this.#options.runDiagnostics()
+  }
+
+  openLicenses(): Promise<void> {
+    return this.#options.openLicenses()
   }
 
   async getProject() {

@@ -2,9 +2,13 @@ import type { Build } from '../install-build.ts'
 
 export const FFMPEG_VERSION = '9.1'
 
+// Keeps the last build of each month for two years, so until November 2028.
+const BTBN = 'https://github.com/BtbN/FFmpeg-Builds/releases/download/autobuild-2026-11-30-12-45'
+
 /**
  * By `process.platform` and `process.arch`. Every URL has to keep serving the same bytes, and the macOS and Windows
- * builds are shipped with the app, so `ffmpeg -L` must not call them nonfree.
+ * builds are shipped with the app, so `ffmpeg -L` must not call them nonfree, and each release has to come with their
+ * source code and that of every library in them: see scripts/sources/sources.ts. So a build has to say what it is made of.
  */
 export const FFMPEG_BUILDS: Partial<Record<string, Build>> = {
   'darwin-arm64': {
@@ -15,9 +19,9 @@ export const FFMPEG_BUILDS: Partial<Record<string, Build>> = {
   },
   // The build with shared libraries, because it starts about ten times faster than the static one.
   'win32-x64': {
-    url: 'https://github.com/GyanD/codexffmpeg/releases/download/9.1/ffmpeg-9.1-full_build-shared.zip',
-    sha256: 'd010a19b78d5eae62dca8d4c7f195acd56dae8ed6fb85f72821edd9437da2898',
-    folder: 'ffmpeg-9.1-full_build-shared/bin',
+    url: `${BTBN}/ffmpeg-n9.1-7-gb19b76de55-win64-gpl-shared-9.1.zip`,
+    sha256: '65b78c3dd8e2885e1ac98f8ff39ae04fde4d88e9373fe30f24b87a4644ff3df4',
+    folder: 'ffmpeg-n9.1-7-gb19b76de55-win64-gpl-shared-9.1/bin',
     files: [
       'ffmpeg.exe',
       'avcodec-63.dll',
@@ -29,9 +33,9 @@ export const FFMPEG_BUILDS: Partial<Record<string, Build>> = {
       'swscale-10.dll',
     ],
   },
-  // For development and CI only. BtbN keeps the last build of each month for two years, so until November 2028.
+  // For development and CI only.
   'linux-x64': {
-    url: 'https://github.com/BtbN/FFmpeg-Builds/releases/download/autobuild-2026-11-30-12-45/ffmpeg-n9.1-7-gb19b76de55-linux64-gpl-9.1.tar.xz',
+    url: `${BTBN}/ffmpeg-n9.1-7-gb19b76de55-linux64-gpl-9.1.tar.xz`,
     sha256: '1baa4ab43583a6c9882e7c7e61ed3bf16f8f09254c9a4265d616c30fe1fdf173',
     folder: 'ffmpeg-n9.1-7-gb19b76de55-linux64-gpl-9.1/bin',
     files: ['ffmpeg'],

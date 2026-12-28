@@ -210,6 +210,8 @@ export interface RecentProject {
  */
 export interface WinnowApi {
   runDiagnostics(): Promise<Diagnostic[]>
+  /** Shows the folder with the license texts of Winnow and of what it contains, in Finder or the Explorer. */
+  openLicenses(): Promise<void>
 
   /** The open project, or null. The one that was open when the app quit is opened again at start. */
   getProject(): Promise<ProjectInfo | null>
@@ -294,6 +296,7 @@ export const REASON_HEADER = 'x-winnow-reason'
 /** The IPC channel of each method. The preload script and the main process both go by this list. */
 export const API_CHANNELS: Record<keyof WinnowApi, string> = {
   runDiagnostics: 'diagnostics:run',
+  openLicenses: 'licenses:open',
   getProject: 'project:get',
   getRecentProjects: 'project:recent',
   createProject: 'project:create',

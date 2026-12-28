@@ -40,16 +40,42 @@ jobs:
           path: dist/*.${{ matrix.artifact }}
           if-no-files-found: error
 
+  # What the GPL and the LGPL ask for: a release without all of it must not exist, so any missing part fails this.
+  source:
+    strategy:
+      matrix:
+        # The keys in scripts/sources/sources.ts. A test compares them.
+        name: [ffmpeg-macos-arm64, ffmpeg-windows-x64, libvips, libheif-js, electron-ffmpeg]
+    runs-on: ubuntu-latest
+    # Some of the sites are slow.
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+      - run: node scripts/sources/cli.ts ${{ matrix.name }}
+      - uses: actions/upload-artifact@v7
+        with:
+          name: source-${{ matrix.name }}
+          path: dist/source/*.tar
+          compression-level: 0
+          if-no-files-found: error
+
   draft-release:
-    needs: package
+    needs: [package, source]
     runs-on: ubuntu-latest
     permissions:
       contents: write
     steps:
       - uses: actions/download-artifact@v8
         with:
-          path: installers
+          path: assets
           merge-multiple: true
-      - run: gh release create "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" --draft --verify-tag --generate-notes installers/*
+      - run: sums=$(sha256sum *) && echo "$sums" | tee SHA256SUMS.txt
+        working-directory: assets
+      - run: gh release create "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" --draft --verify-tag --notes "$NOTES" --generate-notes assets/*
         env:
           GH_TOKEN: ${{ github.token }}
+          NOTES: |
+            The `winnow-source-*` files are the source code of the parts of Winnow that are under the GPL and the LGPL, ffmpeg among them. You don't need them to use Winnow. [THIRD-PARTY-NOTICES.txt](https://github.com/${{ github.repository }}/blob/${{ github.ref_name }}/THIRD-PARTY-NOTICES.txt) says what is in them.

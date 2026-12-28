@@ -55,6 +55,7 @@ function start(projectOptions?: ProjectOptions): void {
   api = new Api({
     recentProjects,
     runDiagnostics: () => Promise.resolve([]),
+    openLicenses: () => Promise.resolve(),
     pickFolder: () => Promise.resolve(picked.shift() ?? null),
     projectOptions: { makeThumbnail, ...projectOptions },
   })

@@ -1,7 +1,9 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import type { ProjectInfo, RecentProject } from '../../shared/api'
 import { DiagnosticsScreen } from './DiagnosticsScreen'
+import { errorMessage } from './error-message'
 import { ExportScreen } from './ExportScreen'
+import { LicensesScreen } from './LicensesScreen'
 import { ReviewScreen, type ReviewState } from './ReviewScreen'
 import { isScanning, SourcesScreen } from './SourcesScreen'
 import { StartScreen } from './StartScreen'
@@ -25,7 +27,7 @@ export type Run = (request: () => Promise<void>) => Promise<void>
 export function App() {
   const [state, setState] = useState<State>()
   const [error, setError] = useState<string>()
-  const [showDiagnostics, setShowDiagnostics] = useState(false)
+  const [about, setAbout] = useState<'diagnostics' | 'licenses' | null>(null)
   const [screen, setScreen] = useState<Screen>('sources')
   const [review, setReview] = useState(REVIEW_AT_START)
   /** Where the user wants the export. Kept while they are on another screen. */
@@ -72,7 +74,8 @@ export function App() {
     return () => clearTimeout(timer)
   }, [state, refresh])
 
-  if (showDiagnostics) return <DiagnosticsScreen onClose={() => setShowDiagnostics(false)} />
+  if (about === 'diagnostics') return <DiagnosticsScreen onClose={() => setAbout(null)} />
+  if (about === 'licenses') return <LicensesScreen onClose={() => setAbout(null)} />
   const show = (next: Screen) => {
     setError(undefined)
     setScreen(next)
@@ -134,14 +137,13 @@ export function App() {
         />
       )}
       {state && !state.project && (
-        <StartScreen recent={state.recent} run={run} onShowDiagnostics={() => setShowDiagnostics(true)} />
+        <StartScreen
+          recent={state.recent}
+          run={run}
+          onShowDiagnostics={() => setAbout('diagnostics')}
+          onShowLicenses={() => setAbout('licenses')}
+        />
       )}
     </main>
   )
-}
-
-/** Electron puts the name of the channel before the message of an error from the main process. */
-function errorMessage(reason: unknown): string {
-  const message = reason instanceof Error ? reason.message : String(reason)
-  return message.replace(/^Error invoking remote method '[^']*': (\w*Error: )?/, '')
 }

@@ -1,5 +1,5 @@
 import { join } from 'node:path'
-import { app, BrowserWindow, dialog, ipcMain, protocol } from 'electron'
+import { app, BrowserWindow, dialog, ipcMain, protocol, shell } from 'electron'
 import testImagePath from '../../resources/diagnostics.jpg?asset'
 import { API_CHANNELS, MEDIA_SCHEME, type WinnowApi } from '../shared/api'
 import { Api, type FolderPrompt } from './api'
@@ -30,6 +30,13 @@ async function pickFolder({ title, button, defaultPath }: FolderPrompt): Promise
   const window = BrowserWindow.getAllWindows()[0]
   const { filePaths } = await (window ? dialog.showOpenDialog(window, options) : dialog.showOpenDialog(options))
   return filePaths[0] ?? null
+}
+
+async function openLicenses(): Promise<void> {
+  // Match the extraResources in electron-builder.yml.
+  const folder = join(packagedResourcesPath ?? app.getAppPath(), 'licenses')
+  const error = await shell.openPath(folder)
+  if (error) throw new Error(`Could not open ${folder}: ${error}`)
 }
 
 function handleRequests(api: WinnowApi): void {
@@ -70,7 +77,13 @@ async function start(): Promise<void> {
   if (process.argv.includes('--smoke')) return smoke()
 
   const recentProjects = new RecentProjects(join(app.getPath('userData'), 'projects.json'))
-  const api = new Api({ recentProjects, runDiagnostics: diagnose, pickFolder, projectOptions: { packagedResourcesPath } })
+  const api = new Api({
+    recentProjects,
+    runDiagnostics: diagnose,
+    openLicenses,
+    pickFolder,
+    projectOptions: { packagedResourcesPath },
+  })
   await api.reopenLastProject()
   handleRequests(api)
   protocol.handle(MEDIA_SCHEME, (request) => api.serve(request))

@@ -118,8 +118,9 @@ days or weeks.
   generates video thumbnails and previews.
 - ffmpeg: the same pinned release for every platform, downloaded by `pnpm install` and checked against a recorded
   sha256. The app ships it as a separate program and only runs it. Each shipped build has to be GPL or LGPL: a
-  "nonfree" one can't be redistributed, and the diagnostics fail on it. Windows gets a build with shared libraries,
-  because each start of a static one takes about ten times longer.
+  "nonfree" one can't be redistributed, and the diagnostics fail on it. Each release comes with the source code of the
+  shipped builds and of every library in them, so a build has to say exactly what it was made from. Windows gets a
+  build with shared libraries, because each start of a static one takes about ten times longer.
 - Video: Electron's `<video>` plays H.264 directly. For HEVC, probe with `canPlayType` using `video/mp4` and
   an `hvc1` codec, including for MOV files. Use the bundled ffmpeg to make a low-resolution H.264 preview on
   demand if the probe returns an empty string or if `videoWidth === 0` after `loadedmetadata`.
@@ -211,7 +212,7 @@ Chosen by the user over the alternatives:
 ## Only a person can do
 
 - [x] Repo: `Segun-io/winnow`, public.
-- [ ] Choose a license.
+- [x] Choose a license: MIT, copyright holder `segun.io`.
 - [ ] Request Google Takeout (Google Photos only, zip) for each of the 3 accounts, and extract each.
 - [ ] Request the iCloud Photos export at privacy.apple.com (Advanced Data Protection must be off for the export),
       and/or export from Photos.app, for the 2 Apple sources.

@@ -14,6 +14,8 @@ export interface RunningApp {
   uncheckedMouse: UncheckedMouse
   /** Answers the next folder dialogs with this path. */
   willPick: (path: string) => Promise<void>
+  /** Lets folders not open anymore. The result tells which ones would have. */
+  catchOpened: () => Promise<() => Promise<string[]>>
   /** Keeps the answers to these requests from the window, though they are carried out, until the result is called. */
   hold: (channel: string) => Promise<() => Promise<void>>
   /** Nothing covers the window from now on. Windows doesn't play videos in one that is covered. */
@@ -87,6 +89,17 @@ export const test = base.extend<Fixtures>({
           app.evaluate(({ dialog }, filePath) => {
             dialog.showOpenDialog = () => Promise.resolve({ canceled: false, filePaths: [filePath] })
           }, path),
+        catchOpened: async () => {
+          await app.evaluate(({ shell }) => {
+            const opened: string[] = []
+            ;(globalThis as unknown as Record<string, string[]>)['opened'] = opened
+            shell.openPath = (path) => {
+              opened.push(path)
+              return Promise.resolve('')
+            }
+          })
+          return () => app.evaluate(() => (globalThis as unknown as Record<string, string[]>)['opened']!)
+        },
         hold: async (channel) => {
           await app.evaluate(({ ipcMain }, channel) => {
             type Handler = Parameters<typeof ipcMain.handle>[1]
