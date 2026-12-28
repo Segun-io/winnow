@@ -1,5 +1,5 @@
-// Installs the packaged app the way a user would (from the DMG or the MSI in dist/) into a temporary
-// folder and runs it with --smoke. Exits 0 only if the app does, and if the license files are where the notices say.
+// Unpacks the packaged app (from the DMG or the MSI in dist/) into a temporary folder and runs it with --smoke. Leaves
+// an installed Winnow alone. Exits 0 only if the app does, and if the license files are where the notices say.
 import { execFileSync, spawnSync } from 'node:child_process'
 import { cpSync, existsSync, globSync, mkdtempSync, readFileSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
@@ -12,7 +12,7 @@ function only(pattern) {
   return found[0]
 }
 
-const installers = {
+const unpackers = {
   darwin(dir) {
     const mount = join(dir, 'dmg')
     execFileSync('hdiutil', ['attach', only('dist/*.dmg'), '-nobrowse', '-readonly', '-mountpoint', mount])
@@ -27,9 +27,10 @@ const installers = {
     const msi = resolve(only('dist/*.msi'))
     const binaries = msiBinaries(msi)
     if (binaries.length > 0) throw new Error(`The installer has programs of its own: ${binaries.join(', ')}`)
+    // Not /i: that would replace the user's installed Winnow. /a only unpacks the files, and registers nothing.
     const target = join(dir, 'app')
-    execFileSync('msiexec', ['/i', msi, '/qn', '/norestart', `APPLICATIONFOLDER=${target}`])
-    return join(target, 'Winnow.exe')
+    execFileSync('msiexec', ['/a', msi, '/qn', '/norestart', `TARGETDIR=${target}`])
+    return join(target, 'winnow', 'Winnow.exe')
   },
 }
 
@@ -52,8 +53,8 @@ function msiBinaries(msi) {
   return execFileSync('powershell', ['-NoProfile', '-Command', script], options).split(/\r?\n/).filter(Boolean)
 }
 
-const install = installers[process.platform]
-if (!install) throw new Error(`No packaged app for ${process.platform}`)
+const unpack = unpackers[process.platform]
+if (!unpack) throw new Error(`No packaged app for ${process.platform}`)
 
 /** From the app's resources: what THIRD-PARTY-NOTICES.txt names. */
 const licenseFiles = {
@@ -74,7 +75,7 @@ const licenseFiles = {
 )
 
 const dir = mkdtempSync(join(tmpdir(), 'winnow-smoke-'))
-const executable = install(dir)
+const executable = unpack(dir)
 const resources = join(dirname(executable), process.platform === 'darwin' ? '../Resources' : 'resources')
 const missing = licenseFiles.filter((file) => !existsSync(join(resources, file)))
 if (missing.length > 0) console.error(`Not in the resources of the app: ${missing.join(', ')}`)
@@ -85,9 +86,9 @@ if (missing.length === 0) console.log(`All ${licenseFiles.length} license files 
 console.log(`Running ${executable} --smoke`)
 const env = { ...process.env }
 delete env.ELECTRON_RUN_AS_NODE
-const { status, signal, error } = spawnSync(executable, ['--smoke'], { env, stdio: 'inherit', timeout: 120_000 })
+// Its own data folder, because an installed Winnow may be using the default one.
+const args = ['--smoke', `--user-data-dir=${join(dir, 'data')}`]
+const { status, signal, error } = spawnSync(executable, args, { env, stdio: 'inherit', timeout: 120_000 })
 if (status !== 0) console.error(`Smoke test failed: ${error?.message ?? `exit code ${status}, signal ${signal}`}`)
-// Else Windows goes on listing it as installed.
-if (process.platform === 'win32') execFileSync('msiexec', ['/x', resolve(only('dist/*.msi')), '/qn', '/norestart'])
 rmSync(dir, { recursive: true, force: true, maxRetries: 5 })
 process.exit(status === 0 && missing.length === 0 && unknown.length === 0 ? 0 : 1)
