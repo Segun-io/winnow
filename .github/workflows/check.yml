@@ -17,7 +17,9 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [macos-latest, windows-latest]
+        # GitHub often had no macOS runner free, and cancelled the job after a long wait. Blacksmith's are Apple silicon
+        # too, with macOS 26 (https://docs.blacksmith.sh/blacksmith-runners/overview). Windows stays on GitHub's.
+        os: [blacksmith-6vcpu-macos-latest, windows-latest]
     runs-on: ${{ matrix.os }}
     timeout-minutes: 20
     steps:
