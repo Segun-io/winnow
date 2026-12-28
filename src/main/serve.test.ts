@@ -296,7 +296,7 @@ test('previews an HEVC video as a fragmented MP4 in H.264', SLOW, async () => {
 test('starts a long preview before it is finished, and ends it when nobody watches', SLOW, async () => {
   const film = join(root, 'long.mp4')
   const input = ['-f', 'lavfi', '-i', 'testsrc2=size=1280x720:rate=30:duration=60', '-f', 'lavfi', '-i', 'sine=duration=60']
-  const args = ['-loglevel', 'error', ...input, '-c:v', 'libx264', '-preset', 'ultrafast', '-c:a', 'aac', film]
+  const args = ['-loglevel', 'error', ...input, '-c:v', 'libopenh264', '-c:a', 'aac', film]
   await promisify(execFile)(await findFfmpeg(), args)
   const get = await serving({ 'long.mp4': readFileSync(film) })
   const readers = []

@@ -5,9 +5,10 @@ interface Props {
   recent: RecentProject[]
   run: Run
   onShowDiagnostics: () => void
+  onShowLicenses: () => void
 }
 
-export function StartScreen({ recent, run, onShowDiagnostics }: Props) {
+export function StartScreen({ recent, run, onShowDiagnostics, onShowLicenses }: Props) {
   return (
     <>
       <h1>Winnow</h1>
@@ -40,6 +41,9 @@ export function StartScreen({ recent, run, onShowDiagnostics }: Props) {
       <footer>
         <button className="quiet" onClick={onShowDiagnostics}>
           Diagnostics
+        </button>
+        <button className="quiet" onClick={onShowLicenses}>
+          Licenses
         </button>
       </footer>
     </>

@@ -31,14 +31,7 @@ export function isInstalled(build: Build, dir: string): boolean {
  */
 export async function installBuild(name: string, build: Build, dir: string): Promise<boolean> {
   if (isInstalled(build, dir)) return false
-  const archive = await download(name, build.url)
-  const sha256 = createHash('sha256').update(archive).digest('hex')
-  if (sha256 !== build.sha256) {
-    throw new Error(
-      `The ${name} download doesn't match its recorded checksum, so it was not installed.\n` +
-        `  URL:      ${build.url}\n  Expected: ${build.sha256}\n  Got:      ${sha256}`,
-    )
-  }
+  const archive = await download(name, build.url, build.sha256)
 
   const temporary = await mkdtemp(join(tmpdir(), 'winnow-install-'))
   try {
@@ -55,14 +48,24 @@ export async function installBuild(name: string, build: Build, dir: string): Pro
   return true
 }
 
-async function download(name: string, url: string): Promise<Buffer> {
+/** Throws if what is there now isn't what was recorded. */
+export async function download(name: string, url: string, sha256: string): Promise<Buffer> {
+  let content: Buffer
   try {
     const response = await fetch(url)
     if (!response.ok) throw new Error(`HTTP ${response.status}`)
-    return Buffer.from(await response.arrayBuffer())
+    content = Buffer.from(await response.arrayBuffer())
   } catch (error) {
     throw new Error(`Could not download ${name} from ${url}`, { cause: error })
   }
+  const actual = createHash('sha256').update(content).digest('hex')
+  if (actual !== sha256) {
+    throw new Error(
+      `The ${name} download doesn't match its recorded checksum, so it was not used.\n` +
+        `  URL:      ${url}\n  Expected: ${sha256}\n  Got:      ${actual}`,
+    )
+  }
+  return content
 }
 
 async function extract(archive: string, { folder, files }: Build, dir: string): Promise<void> {

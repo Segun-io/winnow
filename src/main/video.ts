@@ -84,7 +84,7 @@ export class Previews {
         ...[...QUIET, ...FFMPEG_INPUT, '-map', '0:V:0', '-map', '0:a:0?'],
         // Both sides have to be even.
         ...['-vf', `scale=-2:'min(${PREVIEW_HEIGHT},trunc(ih/2)*2)'`, '-pix_fmt', 'yuv420p'],
-        ...['-c:v', 'libx264', '-preset', 'veryfast', '-crf', '28', '-force_key_frames', 'expr:gte(t,n_forced)'],
+        ...['-c:v', 'libopenh264', '-b:v', '1500k', '-force_key_frames', 'expr:gte(t,n_forced)'],
         ...['-c:a', 'aac', '-b:a', '96k', '-ac', '2'],
         ...['-movflags', 'frag_keyframe+empty_moov+default_base_moof', '-f', 'mp4', 'pipe:1'],
       ],

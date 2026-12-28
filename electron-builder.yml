@@ -15,8 +15,17 @@ files:
 extraResources:
   - from: vendor/ffmpeg/${platform}-${arch}
     to: ffmpeg
+  # The app shows this folder: see openLicenses in src/main/index.ts. electron-builder adds the licenses of Electron.
+  - from: licenses
+    to: licenses
+  - from: LICENSE
+    to: licenses/LICENSE.txt
+  - from: THIRD-PARTY-NOTICES.txt
+    to: licenses/THIRD-PARTY-NOTICES.txt
+# These are under the LGPL, so users have to be able to replace them, as THIRD-PARTY-NOTICES.txt says.
 asarUnpack:
   - node_modules/@img/**
+  - node_modules/libheif-js/**
 # better-sqlite3 and sharp are Node-API modules with prebuilt binaries, so nothing is compiled for Electron.
 npmRebuild: false
 mac:
@@ -27,4 +36,7 @@ mac:
   # Needs a real signing identity.
   hardenedRuntime: false
 win:
-  target: nsis
+  # Not NSIS: its installers from electron-builder run plug-ins under the LGPL. An MSI has nothing but the app's files, and
+  # the smoke test checks that.
+  target: msi
+msiProjectCreated: scripts/msi-project.mjs
