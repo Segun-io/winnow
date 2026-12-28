@@ -39,8 +39,10 @@ If Smart App Control is on in Windows 11, it can block Winnow, and it
 3. **Add each export** with **Add source…**. Winnow detects whether it is a Google Takeout, an iCloud export or a plain
    folder. If it is wrong, change the kind in the list. The scan runs in the background, and goes on where it was if you
    quit.
-4. **Review.** Identical files count as one item, and a Live Photo or an edited copy is decided together with its original.
-   Every decision is saved right away.
+4. **Review.** Identical files count as one item. Winnow looks for a Live Photo's still and video with the same name
+   before the extension in the same folder. It groups an edited copy with its original when it can match the edit to the
+   original's Google Takeout metadata. An edit in a plain folder may appear separately. If you want both the original and
+   the edit, check that both are staged before exporting. Every decision is saved right away.
    - **Folders** shows a grid. Select items, then press `S` to stage, `D` to discard or `R` to reset them, and Ctrl+Z or
      Cmd+Z to undo. Space opens a larger preview.
    - **Swipe** shows one item at a time: `→` stages, `←` discards, `↓` skips and `Z` undoes. Dragging the picture right or
@@ -49,8 +51,9 @@ If Smart App Control is on in Windows 11, it can block Winnow, and it
    Google's trash, photos shared by a partner, and what was hidden or deleted in Apple Photos are left out, unless you
    turn on **Include items excluded by their source** under **Sources**.
 5. **Export** once all scans have finished, to an empty folder outside your exports and the project. Only staged items are
-   exported, so not those that are still unreviewed. On the drive of your exports, this takes almost no extra space: the
-   files are hard links, so don't edit them, or you edit your exports too.
+   exported. Winnow uses hard links when the source and destination are on the same filesystem and it can create them.
+   Otherwise, it makes full copies, even on the same drive. Don't edit exported files. Editing a hard-linked file also
+   changes the original.
 6. **Import** with the commands in `IMPORT.md`, in the export folder. There is one for each source, for
    [immich-go v0.32.0](https://github.com/simulot/immich-go/releases/tag/v0.32.0), which you install yourself.
    `winnow-manifest.csv`, next to it, lists every photo and video that Winnow could read, with your decision.
