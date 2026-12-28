@@ -11,6 +11,8 @@ import { MANIFEST } from '../src/main/import-guide.ts'
 const LIST = 'not-in-immich.txt'
 const REQUESTS_AT_ONCE = 8
 const TIMEOUT_MS = 60_000
+/** One checksum matches a few assets at most, so a server with more pages than this would likely never end. */
+const MAX_PAGES = 20
 
 type State = 'present' | 'missing' | 'trashed'
 interface StagedFile {
@@ -163,6 +165,7 @@ async function statesOf(checksums: string[], ask: Ask): Promise<Map<string, Stat
       const nextPage = answer?.assets?.nextPage
       if (nextPage === null) break
       if (nextPage !== String(page + 1)) throw new Failure('Invalid page number in the Immich search results.')
+      if (page === MAX_PAGES) throw new Failure(`Immich answered a search with more than ${MAX_PAGES} pages.`)
       page += 1
     }
     return state
