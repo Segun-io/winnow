@@ -9,6 +9,34 @@ and flags of Google Takeout and iCloud exports. In the folder view and the swipe
 videos, and stage or discard them. The export writes a copy of each source with only what you staged, and an `IMPORT.md`
 with the immich-go commands. See the spec in [docs/specs/winnow.md](docs/specs/winnow.md).
 
+## After an import
+
+immich-go can leave out a staged file, or move it to Immich's trash. This lists every such file, once the commands in
+`IMPORT.md` have run:
+
+```bash
+export IMMICH_URL=https://immich.example.com
+read -rs IMMICH_API_KEY && export IMMICH_API_KEY   # paste the key, then press Enter
+pnpm immich-missing <export folder>
+```
+
+In PowerShell 7.1 or later:
+
+```powershell
+$env:IMMICH_URL = 'https://immich.example.com'
+$env:IMMICH_API_KEY = Read-Host 'API key' -MaskInput
+pnpm immich-missing 'C:\path\to\export folder'
+```
+
+It is not in the app, so it needs this repository, set up as described under [Development](#development). Use an API key
+of the user who imported the photos, and give it only the permissions `asset.read` and `user.read`. The script asks
+Immich for the SHA-1 of each staged photo and video, and changes nothing there.
+
+It prints how many are in Immich, missing, and in the trash. The paths of the last two go to `not-in-immich.txt` in the
+export folder, which replaces the list of an earlier run. What you moved to the locked folder of Immich counts as missing,
+because an API key can't see it. If a path to report contains a line break, the command stops with an error so each path
+in the list occupies one line.
+
 ## Development
 
 Needs Node 24 or later and pnpm.
