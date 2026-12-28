@@ -106,6 +106,6 @@ The app's resources are in Winnow.app/Contents/Resources on macOS and in the fol
 "resources" next to Winnow.exe on Windows. Quit Winnow, put your file in the place of the
 old one, with the same name, and start Winnow again.
 
-macOS doesn't start an app whose signature doesn't match its files. Sign your copy again
-after you changed it:
+After this, the signature of the app on macOS doesn't match its files anymore, and macOS can
+refuse to start it. Sign your copy again:
   codesign --force --deep --sign - /Applications/Winnow.app
