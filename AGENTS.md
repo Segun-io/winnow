@@ -1,6 +1,6 @@
 # Winnow
 
-Desktop app (Electron, macOS and Windows) to cull Google Takeout, iCloud and folder photo exports before importing them into Immich with immich-go. The spec is [docs/specs/winnow.md](docs/specs/winnow.md).
+Desktop app (Electron, macOS and Windows) to cull Google Takeout, iCloud and folder photo exports before importing them into Immich with immich-go. The spec is [docs/specs/winnow.md](docs/specs/winnow.md). How to keep the user's files safe, and what blocks a PR in review, is in [CODING_STANDARDS.md](CODING_STANDARDS.md).
 
 ## Agent workflow
 
