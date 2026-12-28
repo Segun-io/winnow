@@ -1,10 +1,17 @@
 import { join } from 'node:path'
-import { _electron, test as base, type ElectronApplication, type Page } from '@playwright/test'
+import { _electron, expect, test as base, type ElectronApplication, type Mouse, type Page } from '@playwright/test'
 
 export const appDir = join(import.meta.dirname, '..')
 
+const ignorePointer = process.platform === 'darwin' ? ['-r', join(import.meta.dirname, 'ignore-pointer.ts')] : []
+
+type UncheckedMouse = Pick<Mouse, 'down' | 'up'>
+
 export interface RunningApp {
+  /** Its `mouse` fails if the page doesn't receive a press or a release. */
   page: Page
+  /** For presses that the page isn't told about, such as on the controls of a video. */
+  uncheckedMouse: UncheckedMouse
   /** Answers the next folder dialogs with this path. */
   willPick: (path: string) => Promise<void>
   /** Keeps the answers to these requests from the window, though they are carried out, until the result is called. */
@@ -23,6 +30,40 @@ interface Fixtures {
   launch: () => Promise<RunningApp>
 }
 
+/**
+ * From now on, `page.mouse` fails if the page doesn't receive a press or a release. Many tests expect that one does
+ * nothing, which would also be true of one that never arrived. Returns what doesn't check this.
+ */
+async function expectPresses(page: Page): Promise<UncheckedMouse> {
+  const { mouse } = page
+  const unchecked = { down: mouse.down.bind(mouse), up: mouse.up.bind(mouse) }
+  await page.waitForURL('file://**', { waitUntil: 'commit' })
+  const received = await page.evaluateHandle(() => {
+    const presses = { count: 0 }
+    let buttons = 0
+    for (const type of ['pointerdown', 'pointermove', 'pointerup'] as const) {
+      const listener = (event: PointerEvent) => {
+        // While another button is down, one that is pressed or let go only counts as a move.
+        if (event.buttons !== buttons) presses.count++
+        buttons = event.buttons
+      }
+      window.addEventListener(type, listener, { capture: true })
+    }
+    return presses
+  })
+  const expecting =
+    <Args extends unknown[]>(act: (...args: Args) => Promise<void>, expected: number) =>
+    async (...args: Args) => {
+      const { count } = await received.jsonValue()
+      await act(...args)
+      expect((await received.jsonValue()).count - count, 'presses and releases that the page received').toBe(expected)
+    }
+  mouse.down = expecting(unchecked.down, 1)
+  mouse.up = expecting(unchecked.up, 1)
+  mouse.click = expecting(mouse.click.bind(mouse), 2)
+  return unchecked
+}
+
 export const test = base.extend<Fixtures>({
   appEnv: [{}, { option: true }],
   // eslint-disable-next-line no-empty-pattern -- Playwright requires the destructuring
@@ -31,27 +72,15 @@ export const test = base.extend<Fixtures>({
     const running = new Set<ElectronApplication>()
     await use(async () => {
       const app = await _electron.launch({
-        args: [appDir, `--user-data-dir=${userDataDir}`],
+        args: [...ignorePointer, appDir, `--user-data-dir=${userDataDir}`],
         env: { ...(process.env as Record<string, string>), ...appEnv },
       })
       running.add(app)
       const page = await app.firstWindow()
-      // On macOS, the real pointer over the window would come between what a test does with the mouse, and end its drags.
-      if (process.platform === 'darwin') {
-        await app.evaluate(({ BrowserWindow, screen }) => {
-          const window = BrowserWindow.getAllWindows()[0]!
-          // The tests don't go through the window for theirs.
-          window.setIgnoreMouseEvents(true)
-          // Still, if the window came up with its edge under the real one, macOS says where that is as soon as a test's
-          // changes the cursor.
-          window.webContents.on('before-mouse-event', (event, { globalX, globalY }) => {
-            const { x, y } = screen.getCursorScreenPoint()
-            if (Math.abs(globalX! - x) <= 1 && Math.abs(globalY! - y) <= 1) event.preventDefault()
-          })
-        })
-      }
+      const uncheckedMouse = await expectPresses(page)
       return {
         page,
+        uncheckedMouse,
         willPick: (path) =>
           app.evaluate(({ dialog }, filePath) => {
             dialog.showOpenDialog = () => Promise.resolve({ canceled: false, filePaths: [filePath] })

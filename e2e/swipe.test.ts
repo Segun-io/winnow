@@ -6,6 +6,7 @@ import { expect, type Locator, type Page } from '@playwright/test'
 import sharp from 'sharp'
 import { snapshot } from '../scripts/fixtures/snapshot.ts'
 import type { MediaKind } from '../src/shared/api'
+import type { RunningApp } from './app'
 import { createLargeProject, review, test } from './project'
 
 /** Those in the source `folder`, by date. */
@@ -75,14 +76,20 @@ function group(project: string, main: string, other: string): void {
   db.close()
 }
 
-/** Puts the real pointer there on the screen, on macOS. Returns where it was. */
-function movePointer({ x, y }: { x: number; y: number }): { x: number; y: number } {
+interface Point {
+  x: number
+  y: number
+}
+
+/** Puts the real pointer there on the screen, on macOS, but if `from` is given, only if it is still there. Returns where it was. */
+function movePointer(to: Point, from?: Point): Point {
   const script = `
     ObjC.import('CoreGraphics')
     const { x, y } = $.CGEventGetLocation($.CGEventCreate(null))
-    $.CGWarpMouseCursorPosition($.CGPointMake(${x}, ${y}))
+    const from = ${JSON.stringify(from ?? null)}
+    if (!from || Math.hypot(x - from.x, y - from.y) < 2) $.CGWarpMouseCursorPosition($.CGPointMake(${to.x}, ${to.y}))
     JSON.stringify({ x, y })`
-  return JSON.parse(execFileSync('osascript', ['-l', 'JavaScript', '-e', script], { encoding: 'utf8' })) as { x: number; y: number }
+  return JSON.parse(execFileSync('osascript', ['-l', 'JavaScript', '-e', script], { encoding: 'utf8' })) as Point
 }
 
 /** How many pictures of the item on the screen there really are, be it thumbnails. */
@@ -196,13 +203,13 @@ test('dragging to a side decides, and letting go before does not', async ({ laun
   await review(app, project, exports.dir, ['folder'])
   const { page } = app
   await startSwiping(page)
-  const drag = async (distance: number, from = { x: 0.5, y: 0.4 }) => {
+  const drag = async (distance: number, from = { x: 0.5, y: 0.4 }, mouse: RunningApp['uncheckedMouse'] = page.mouse) => {
     const { x, y, width, height } = (await shown(page).boundingBox())!
     const start = { x: x + width * from.x, y: y + height * from.y }
     await page.mouse.move(start.x, start.y)
-    await page.mouse.down()
+    await mouse.down()
     await page.mouse.move(start.x + distance, start.y + 10, { steps: 5 })
-    await page.mouse.up()
+    await mouse.up()
   }
 
   await expectShown(page, 'VIDEO_0001.3gp', '1 / 10')
@@ -221,41 +228,56 @@ test('dragging to a side decides, and letting go before does not', async ({ laun
   await page.keyboard.press('z')
   await expectShown(page, 'VIDEO_0001.3gp', '1 / 10')
   const { height } = (await shown(page).boundingBox())!
-  const video = (await shown(page).locator('video').boundingBox())!
-  await drag(300, { x: 0.3, y: (video.height - 5) / height })
+  const video = shown(page).locator('video')
+  const seeks = await video.evaluateHandle((video) => {
+    const seeks = { count: 0 }
+    video.addEventListener('seeking', () => seeks.count++)
+    return seeks
+  })
+  await drag(300, { x: 0.3, y: ((await video.boundingBox())!.height - 5) / height }, app.uncheckedMouse)
+  await expect.poll(async () => (await seeks.jsonValue()).count).toBeGreaterThan(0)
   await expectShown(page, 'VIDEO_0001.3gp', '1 / 10')
   expect(stored(project)).toEqual({})
 })
 
-test('the real pointer over the window does not end what a test does with the mouse', async ({ launch, exports }, testInfo) => {
-  test.skip(process.platform !== 'darwin', 'Only macOS tells the window about a pointer that rests')
-  const first = await launch()
-  // At the edge, where the window could be resized. Elsewhere, macOS keeps quiet about a pointer that rests.
-  const edge = await first.page.evaluate(() => ({ x: screenX + innerWidth - 4, y: screenY + outerHeight - innerHeight + 500 }))
-  await first.close()
-  const before = movePointer(edge)
-  try {
-    // Comes up over it.
-    const app = await launch()
+for (const place of ['at the edge of the window', 'where the drag begins']) {
+  test(`the real pointer ${place} does not come between what a test does with the mouse`, async ({ launch, exports }, testInfo) => {
+    test.skip(process.platform !== 'darwin', 'Only macOS tells the window about a pointer that rests')
     const project = testInfo.outputPath('project')
+    let app = await launch()
     await review(app, project, exports.dir, ['folder'])
-    const { page } = app
-    await startSwiping(page)
-    await expectShown(page, 'VIDEO_0001.3gp', '1 / 10')
-    const { x, y, width, height } = (await shown(page).locator('.card').boundingBox())!
-    // The window shows another cursor over the card, which is when macOS tells it.
-    await page.mouse.move(x + width / 2, y + height / 2)
-    await page.mouse.down()
-    await page.waitForTimeout(300)
-    await page.mouse.move(x + width / 2 + 200, y + height / 2, { steps: 5 })
-    await expect(page.locator('[data-dragging="staged"]')).toHaveCount(1)
-    await page.mouse.up()
-    await expectShown(page, 'lighthouse.jpg', '2 / 10')
-    expect(stored(project)).toEqual({ 'VIDEO_0001.3gp': 'staged' })
-  } finally {
-    movePointer(before)
-  }
-})
+    await startSwiping(app.page)
+    await expectShown(app.page, 'VIDEO_0001.3gp', '1 / 10')
+    const card = (await shown(app.page).locator('.card').boundingBox())!
+    const start = { x: Math.round(card.x + card.width / 2), y: Math.round(card.y + card.height / 2) }
+    const window = await app.page.evaluate(() => ({ x: screenX, y: screenY + outerHeight - innerHeight, width: innerWidth }))
+    await app.close()
+
+    // Where the window can be resized, macOS would tell it about a pointer that rests, when a test's changes the cursor.
+    const there = place === 'where the drag begins' ? start : { x: window.width - 4, y: 500 }
+    const real = { x: window.x + there.x, y: window.y + there.y }
+    const before = movePointer(real)
+    try {
+      // Comes up under it.
+      app = await launch()
+      const { page } = app
+      await page.getByRole('button', { name: 'Review' }).click()
+      await startSwiping(page)
+      await expectShown(page, 'VIDEO_0001.3gp', '1 / 10')
+      await page.mouse.move(start.x, start.y)
+      await page.mouse.down()
+      await page.waitForTimeout(300)
+      await page.mouse.move(start.x + 200, start.y, { steps: 5 })
+      await expect(page.locator('[data-dragging="staged"]')).toHaveCount(1)
+      await page.mouse.up()
+      await expectShown(page, 'lighthouse.jpg', '2 / 10')
+      expect(stored(project)).toEqual({ 'VIDEO_0001.3gp': 'staged' })
+    } finally {
+      // Unless someone has moved it meanwhile.
+      movePointer(before, real)
+    }
+  })
+}
 
 test('a video plays by itself, and Space pauses it', async ({ launch, exports }, testInfo) => {
   const app = await launch()
@@ -707,7 +729,9 @@ test('a press counts if nothing else came up, and only on the button that it beg
   // A click that shows nothing else takes nothing away from the key.
   await button(page, 'Discard').focus()
   await keyboard.down('Space')
-  await page.locator('.position').click()
+  await page.locator('.position').hover()
+  await page.mouse.down()
+  await page.mouse.up()
   await page.waitForTimeout(200)
   await keyboard.up('Space')
   await expectShown(page, 'b.png', '2 / 4')
