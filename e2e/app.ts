@@ -20,6 +20,8 @@ export interface RunningApp {
   keepOnTop: () => Promise<void>
   /** Lets the window wait for all pictures and videos that it asks for, until the result is called. */
   holdMedia: () => Promise<() => Promise<void>>
+  /** Lets each renaming of a file wait this long, as on a slow disk. The result tells whether one was started. */
+  slowDownRenames: (ms: number) => Promise<() => Promise<boolean>>
   close: () => Promise<void>
 }
 
@@ -122,6 +124,20 @@ export const test = base.extend<Fixtures>({
             }
           })
           return () => app.evaluate(() => (globalThis as unknown as Record<string, () => void>)['release media']!())
+        },
+        slowDownRenames: async (ms) => {
+          await app.evaluate((_, ms) => {
+            const files = process.getBuiltinModule('node:fs/promises')
+            const { rename } = files
+            files.rename = async (...paths) => {
+              ;(globalThis as unknown as Record<string, boolean>)['is renaming'] = true
+              await new Promise((resolve) => setTimeout(resolve, ms))
+              return rename(...paths)
+            }
+            // For what the app has imported already.
+            process.getBuiltinModule('node:module').syncBuiltinESMExports()
+          }, ms)
+          return () => app.evaluate(() => Boolean((globalThis as unknown as Record<string, boolean>)['is renaming']))
         },
         close: async () => {
           running.delete(app)

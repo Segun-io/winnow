@@ -146,6 +146,17 @@ test('opens a closed project from the recent ones, and by its folder', async ({ 
   await expect(app.page.getByRole('alert')).toBeHidden()
 })
 
+test('a project that was closed right before the app quit stays closed', async ({ launch }, testInfo) => {
+  let app = await launch()
+  await createProject(app, testInfo.outputPath('project'))
+  const isSaving = await app.slowDownRenames(1000)
+  await app.page.getByRole('button', { name: 'Close project' }).click()
+  await expect.poll(isSaving).toBe(true)
+  await app.close()
+  app = await launch()
+  await expect(app.page.getByRole('listitem').getByRole('button', { name: 'project' })).toBeVisible()
+})
+
 test('refuses a project moved into its source, and starts normally afterwards', async ({ launch, exports }, testInfo) => {
   const project = testInfo.outputPath('project')
   const icloud = join(exports.dir, 'icloud')

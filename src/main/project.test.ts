@@ -29,8 +29,8 @@ beforeEach(async () => {
   project = await Project.create(folder('project'))
 })
 
-afterEach(() => {
-  project.close()
+afterEach(async () => {
+  await project.close()
   rmSync(root, { recursive: true, force: true, maxRetries: 5 })
 })
 
@@ -51,7 +51,7 @@ test('a new project has a database and a thumbnail folder, and needs an empty fo
   const used = folder('used', 'photo.jpg')
   await expect(Project.create(used)).rejects.toThrow('is not empty')
   expect(readdirSync(used)).toEqual(['photo.jpg'])
-  ;(await Project.create(folder('seen in Finder', '.DS_Store'))).close()
+  await (await Project.create(folder('seen in Finder', '.DS_Store'))).close()
 })
 
 test('sources and their changes are there when the project is opened again', async () => {
@@ -75,7 +75,7 @@ test('sources and their changes are there when the project is opened again', asy
   project.updateSource(1, { label: ' Phone ' })
   expect(() => project.updateSource(1, { label: ' ' })).toThrow('needs a label')
   await project.removeSource(2)
-  project.close()
+  await project.close()
   const before = snapshot(project.path)
   project = await Project.open(project.path)
   expect(snapshot(project.path)).toEqual(before)
@@ -89,7 +89,7 @@ test('sources and their changes are there when the project is opened again', asy
 test('can be closed while it is being looked at', async () => {
   await project.addSource(folder('export', 'a.jpg'))
   const info = project.info()
-  project.close()
+  await project.close()
   expect((await info).sources).toMatchObject([{ label: 'export', missing: false }])
 })
 
@@ -149,7 +149,7 @@ test('refuses a source that contains what the cache links to', async () => {
 test('does not open a project that was moved into one of its sources, and writes nothing there', async () => {
   const source = folder('export', 'a.jpg')
   await project.addSource(source)
-  project.close()
+  await project.close()
   const moved = join(source, 'project')
   renameSync(project.path, moved)
   rmSync(join(moved, 'thumbs'), { recursive: true })
@@ -165,7 +165,7 @@ test('does not open a project that was moved into one of its sources, and writes
 test('does not open a project whose cache links into one of its sources', async () => {
   const source = folder('export', 'a.jpg')
   await project.addSource(source)
-  project.close()
+  await project.close()
   rmSync(join(project.path, 'thumbs'), { recursive: true })
   symlinkSync(folder('export/cache'), join(project.path, 'thumbs'), 'junction')
   const before = snapshot(root)
@@ -177,7 +177,7 @@ test('does not open a project whose cache links into one of its sources', async 
 test.skipIf(process.platform === 'win32')('does not open a project whose database links into a source', async () => {
   const source = folder('export', 'a.jpg')
   await project.addSource(source)
-  project.close()
+  await project.close()
   const database = join(project.path, 'winnow.db')
   renameSync(database, join(source, 'elsewhere.db'))
   symlinkSync(join(source, 'elsewhere.db'), database)
@@ -187,7 +187,7 @@ test.skipIf(process.platform === 'win32')('does not open a project whose databas
 })
 
 test('does not open a project whose database is the same file as one elsewhere', async () => {
-  project.close()
+  await project.close()
   linkSync(join(project.path, 'winnow.db'), join(folder('export'), 'winnow.db'))
   const before = snapshot(root)
   await expect(Project.open(project.path)).rejects.toThrow('is a hard link')
@@ -206,7 +206,7 @@ function addSourceWithVideo(): Promise<number> {
 
 test.each(SIDE_FILES)('does not open a project whose winnow.db%s is the same file as one in a source', async (suffix) => {
   await addSourceWithVideo()
-  project.close()
+  await project.close()
   linkSync(join(root, 'export/a.mov'), join(project.path, `winnow.db${suffix}`))
   const before = snapshot(root)
   await expect(Project.open(project.path)).rejects.toThrow(`its winnow.db${suffix} is a hard link`)
@@ -218,7 +218,7 @@ test.skipIf(process.platform === 'win32').each(SIDE_FILES)(
   'does not open a project whose winnow.db%s links to a file in a source',
   async (suffix) => {
     await addSourceWithVideo()
-    project.close()
+    await project.close()
     symlinkSync(join(root, 'export/a.mov'), join(project.path, `winnow.db${suffix}`))
     const before = snapshot(root)
     await expect(Project.open(project.path)).rejects.toThrow(`its winnow.db${suffix} is a link to another file`)
@@ -229,7 +229,7 @@ test.skipIf(process.platform === 'win32').each(SIDE_FILES)(
 test('is one file with SQLite\'s default journal, and every change is on the disk when it is made', async () => {
   for (const reopen of [false, true]) {
     if (reopen) {
-      project.close()
+      await project.close()
       project = await Project.open(project.path)
     }
     await project.addSource(folder(reopen ? 'second' : 'first'))
@@ -268,7 +268,7 @@ test.each([
   await expect(Project.open(inSource)).rejects.toThrow("contains this project's own folder")
   expect(snapshot(source)).toEqual(before)
 
-  project.close()
+  await project.close()
   project = await Project.open(crashed)
   expect(await sources()).toMatchObject([{ path: source }])
   expect(project.db.pragma('journal_mode', { simple: true })).toBe('delete')
@@ -336,7 +336,7 @@ test.each([
 
 test('leaves a project alone whose sources cannot be read', async () => {
   project.db.exec('DROP TABLE sources')
-  project.close()
+  await project.close()
   const before = snapshot(project.path)
   await expect(Project.open(project.path)).rejects.toThrow('no such table: sources')
   expect(snapshot(project.path)).toEqual(before)
@@ -351,7 +351,7 @@ test('explains why a folder cannot be opened as a project, and leaves its databa
   writeFileSync(join(folder('damaged'), 'winnow.db'), 'not a database, but long enough to be read as one'.repeat(20))
   await expect(Project.open(join(root, 'damaged'))).rejects.toThrow('is not a database')
 
-  project.close()
+  await project.close()
   copyFileSync(join(project.path, 'winnow.db'), join(folder('newer'), 'winnow.db'))
   const newer = new Database(join(root, 'newer/winnow.db'))
   newer.pragma('user_version = 999')
@@ -376,4 +376,14 @@ test('remembers recent projects, latest first, and the open one', async () => {
 
   writeFileSync(file, '{ damaged')
   expect(await recent.list()).toEqual([])
+})
+
+test('keeps every change to the recent projects, also when several are made at once', async () => {
+  const recent = new RecentProjects(join(root, 'projects.json'))
+  void recent.opened(join(root, 'one'))
+  void recent.opened(join(root, 'two'))
+  void recent.closed()
+  await recent.settled()
+  expect((await recent.list()).map(({ name }) => name)).toEqual(['two', 'one'])
+  expect(await recent.lastOpen()).toBeNull()
 })

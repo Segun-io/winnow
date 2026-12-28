@@ -22,7 +22,7 @@ export async function scanSample(
     await finishScan(project, id)
     return await report(project.db, folder)
   } finally {
-    project.close()
+    await project.close()
   }
 }
 

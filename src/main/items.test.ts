@@ -20,13 +20,13 @@ beforeEach(async () => {
   await newProject()
 })
 
-afterEach(() => {
-  project.close()
+afterEach(async () => {
+  await project.close()
   rmSync(root, { recursive: true, force: true, maxRetries: 5 })
 })
 
 async function newProject(): Promise<void> {
-  if (projects > 0 && project.db.open) project.close()
+  if (projects > 0 && project.db.open) await project.close()
   const path = join(root, `project ${++projects}`)
   mkdirSync(path)
   // Without ffmpeg, which only tells the size of the videos, and takes most of the time.
