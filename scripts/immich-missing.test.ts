@@ -175,6 +175,24 @@ test('fails if the server repeats a page number', async () => {
   await expectFailure('Invalid page number in the Immich search results')
 })
 
+test('fails if the server always has another page', async () => {
+  const pages = new Map<string, number>()
+  url = await serve((request, response) => {
+    if (request.method === 'GET') return immich(request, response)
+    let body = ''
+    request.on('data', (chunk: Buffer) => (body += chunk.toString()))
+    request.on('end', () => {
+      const { checksum, page = 1 } = JSON.parse(body) as { checksum: string; page?: number }
+      pages.set(checksum, (pages.get(checksum) ?? 0) + 1)
+      response.end(JSON.stringify({ assets: { items: [], nextPage: String(page + 1) } }))
+    })
+  })
+  await expectFailure('Immich answered a search with more than 20 pages')
+  expect(Math.max(...pages.values())).toBe(20)
+  // It gives up on the first one, so only those asked at the same time were searched.
+  expect(pages.size).toBeLessThanOrEqual(8)
+})
+
 test('replaces the list of the last run, and takes the address of the API too', async () => {
   assets = []
   await run()
