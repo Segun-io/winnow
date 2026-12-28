@@ -23,6 +23,7 @@
     "fixtures": "node scripts/fixtures/cli.ts",
     "sample:icloud": "vitest run --reporter=default --silent=false scripts/icloud-sample.test.ts",
     "sample:takeout": "vitest run --reporter=default --silent=false scripts/takeout-sample.test.ts",
+    "immich-missing": "node scripts/immich-missing.ts",
     "round-trip": "node scripts/immich-go/cli.ts && vitest run scripts/round-trip",
     "sources": "node scripts/sources/cli.ts",
     "notices": "node scripts/sources/notices.ts",

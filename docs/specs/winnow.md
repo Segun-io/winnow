@@ -99,7 +99,9 @@ days or weeks.
 - **Modifying, moving or deleting anything in a source.** The sources are the user's only copy of some photos.
 - **Writing metadata into image files.** immich-go reads the export's own metadata files; doing it twice risks
   disagreeing with it.
-- **Accounts, cloud sync, telemetry or any network use.** The library is private photos; the app is offline.
+- **Accounts, cloud sync, telemetry or any network use.** The library is private photos; the app is offline. The one
+  exception is a script outside the app, `scripts/immich-missing.ts`: it lists the staged files that the user's own Immich
+  doesn't have after an import, runs only when the user starts it, and only reads.
 - **Editing photos, or becoming a general photo manager.** Immich is the photo manager; Winnow exists for one pass.
 
 ## Stack

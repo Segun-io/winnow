@@ -45,7 +45,7 @@ test('exports what is staged, with a command for each source, and to another fol
   const rows = (folder: string) => readFileSync(join(folder, 'winnow-manifest.csv'), 'utf8').split('\n').filter((row) => row.endsWith(',yes'))
   const exported = rows(output).map((row) => row.split(','))
   expect(exported.length).toBeGreaterThanOrEqual(5)
-  for (const [, , name, path] of exported) expect(statSync(join(output, name!, path!)).isFile()).toBe(true)
+  for (const [, , , name, path] of exported) expect(statSync(join(output, name!, path!)).isFile()).toBe(true)
 
   // One less. The folder has another export now, which stays as it is.
   const first = snapshot(output)
@@ -64,7 +64,7 @@ test('exports what is staged, with a command for each source, and to another fol
   await expect(page.getByRole('heading', { name: 'Export finished' })).toBeVisible()
   const left = rows(another)
   expect(left.length).toBeLessThan(exported.length)
-  for (const [hash, , name, path] of exported) {
+  for (const [hash, , , name, path] of exported) {
     expect(existsSync(join(another, name!, path!))).toBe(left.some((row) => row.startsWith(hash!)))
   }
   expect(snapshot(output)).toEqual(first)

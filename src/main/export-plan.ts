@@ -51,7 +51,7 @@ interface FileRow extends KnownFile {
   capturedAt: number | null
 }
 
-const MANIFEST_HEADER = 'hash,decision,source,path,date,exported'
+const MANIFEST_HEADER = 'hash,decision,source,folder,path,date,exported'
 
 /**
  * What to export, by what is in the database now. All staged photos and videos that are not left out, at every location,
@@ -93,7 +93,7 @@ export function planExport(db: Database.Database, sources: PlannedSource[]): Pla
       }
       const isExported = decision === 'staged' && leftOut === 0
       manifest.push(
-        [hash, decision, source.label, path, new Date(capturedAt!).toISOString(), isExported ? 'yes' : 'no'].map(csvField).join(','),
+        [hash, decision, source.label, names[index]!, path, new Date(capturedAt!).toISOString(), isExported ? 'yes' : 'no'].map(csvField).join(','),
       )
       if (!isExported) continue
       files.set(path, file)

@@ -227,14 +227,14 @@ test('the manifest has every photo and video at every location, with its decisio
   const staged = decideOnFixtures()
   await runExport()
   const [header, ...rows] = readFileSync(join(output, 'winnow-manifest.csv'), 'utf8').trimEnd().split('\n')
-  expect(header).toBe('hash,decision,source,path,date,exported')
+  expect(header).toBe('hash,decision,source,folder,path,date,exported')
   const locations = expected.items.flatMap((item) =>
     item.locations.map(({ source, path }) => {
       const isStaged = staged.has(groupOf(item)) && !isExcluded(item)
       const index = [...new Set(expected.items.map(groupOf))].indexOf(groupOf(item))
       const decision = isStaged ? 'staged' : index % 4 === 1 && !isExcluded(item) ? 'discarded' : 'unreviewed'
       // None of the fixtures' names has a comma or quote in it.
-      return [item.sha1, isExcluded(item) ? 'unreviewed' : decision, source, path, item.capturedAt, isStaged ? 'yes' : 'no'].join(',')
+      return [item.sha1, isExcluded(item) ? 'unreviewed' : decision, source, source, path, item.capturedAt, isStaged ? 'yes' : 'no'].join(',')
     }),
   )
   // Hidden items can't be decided about.
@@ -842,5 +842,9 @@ test('sources with one label are exported apart', async () => {
   decideOn(project.review({ kind: 'all' }).items.map(({ hash }) => hash), 'staged')
   await runExport()
   expect(exported()).toEqual(['photos 2/a.jpg', 'photos/a.jpg'])
+  // Only the folder tells which row is about which file.
+  const manifest = readFileSync(join(output, 'winnow-manifest.csv'), 'utf8')
+  expect(manifest).toMatch(/,staged,photos,photos,a\.jpg,.*,yes$/m)
+  expect(manifest).toMatch(/,staged,photos,photos 2,a\.jpg,.*,yes$/m)
   expect(lstatSync(join(output, 'photos')).isDirectory()).toBe(true)
 })
