@@ -1,8 +1,8 @@
 // Files by the place they really are in. Anything in a path can be replaced by a link at any time, so this is looked at
 // when a file is opened, and what is read after that is the open file and not its path.
 import { constants } from 'node:fs'
-import { type FileHandle, lstat, open, realpath } from 'node:fs/promises'
-import { isAbsolute, relative, sep } from 'node:path'
+import { type FileHandle, lstat, open, realpath, stat } from 'node:fs/promises'
+import { basename, dirname, isAbsolute, join, relative, sep } from 'node:path'
 
 /** Not through a link, and without waiting for the other end of a pipe. Windows has neither flag. */
 const READ = constants.O_RDONLY | ((constants.O_NOFOLLOW as number | undefined) ?? 0) | ((constants.O_NONBLOCK as number | undefined) ?? 0)
@@ -11,6 +11,36 @@ const READ = constants.O_RDONLY | ((constants.O_NOFOLLOW as number | undefined) 
 export function isWithin(path: string, folder: string): boolean {
   const steps = relative(folder, path)
   return steps !== '..' && !steps.startsWith(`..${sep}`) && !isAbsolute(steps)
+}
+
+/** One spelling per path, whatever links or letter case it was reached by. What is missing keeps its name. */
+export async function canonical(path: string): Promise<string> {
+  try {
+    return await realpath(path)
+  } catch {
+    const parent = dirname(path)
+    return parent === path ? path : join(await canonical(parent), basename(path))
+  }
+}
+
+/**
+ * Whether a path is that of a folder or of something in it, whatever way it leads there. Some systems have several paths
+ * to one folder without any link, such as a drive that is mounted twice. So this compares the folders themselves too.
+ */
+export async function leadsInto(path: string, folder: string): Promise<boolean> {
+  const [start, end] = await Promise.all([canonical(path), canonical(folder)])
+  if (isWithin(start, end)) return true
+  const wanted = await identityOf(end)
+  if (wanted === null) return false
+  for (let step = start; ; step = dirname(step)) {
+    if ((await identityOf(step)) === wanted) return true
+    if (dirname(step) === step) return false
+  }
+}
+
+async function identityOf(path: string): Promise<string | null> {
+  const info = await stat(path, { bigint: true }).catch(() => null)
+  return info && `${info.dev}/${info.ino}`
 }
 
 /** Rejects if the path has a link in it, or if there is nothing. */

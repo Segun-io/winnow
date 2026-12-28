@@ -1,4 +1,5 @@
 import { on } from 'node:events'
+import type { FileHandle } from 'node:fs/promises'
 import { extname } from 'node:path'
 import { Worker } from 'node:worker_threads'
 import type { HashProgress, HashReply } from './hash-worker'
@@ -13,18 +14,23 @@ const idle: Worker[] = []
  * that is waiting. Once `signal` aborts, it stops reading and rejects. While it reads a large file, it calls `onRead`
  * with the number of bytes since the last call.
  */
-export async function hashFile(
-  path: string,
-  signal: AbortSignal,
-  onRead?: (bytes: number) => void,
-): Promise<string> {
+export async function hashFile(path: string, signal: AbortSignal, onRead?: (bytes: number) => void): Promise<string> {
+  return hash(path, signal, onRead)
+}
+
+/** The same for a file that is open, whatever is at its path by now. It has to stay open until this ends. */
+export async function hashOpenFile(file: FileHandle, signal: AbortSignal): Promise<string> {
+  return hash(file.fd, signal)
+}
+
+async function hash(file: string | number, signal: AbortSignal, onRead?: (bytes: number) => void): Promise<string> {
   signal.throwIfAborted()
   const worker = idle.pop() ?? new Worker(SCRIPT)
   // Threads with nothing to do don't keep the process running.
   worker.unref()
   let reply: HashReply | undefined
   try {
-    worker.postMessage(path)
+    worker.postMessage(file)
     // Rejects if the worker crashes too.
     for await (const [message] of on(worker, 'message', { signal }) as AsyncIterable<[HashReply | HashProgress]>) {
       if ('bytesRead' in message) {

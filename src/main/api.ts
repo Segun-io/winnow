@@ -1,5 +1,18 @@
 import { dirname } from 'node:path'
-import type { Decision, Diagnostic, ItemDetails, Library, Place, Review, SeenItem, Undone, WinnowApi } from '../shared/api'
+import type {
+  Decision,
+  Diagnostic,
+  ExportCheck,
+  ExportProgress,
+  ExportResult,
+  ItemDetails,
+  Library,
+  Place,
+  Review,
+  SeenItem,
+  Undone,
+  WinnowApi,
+} from '../shared/api'
 import { Project, type ProjectOptions } from './project'
 import type { RecentProjects } from './recent-projects'
 import { decide, undo } from './review'
@@ -148,6 +161,28 @@ export class Api implements WinnowApi {
   // eslint-disable-next-line @typescript-eslint/require-await
   async undo(): Promise<Undone | null> {
     return undo(this.#current().db)
+  }
+
+  pickExportFolder(): Promise<string | null> {
+    return this.#options.pickFolder({ title: 'Pick a folder to export to', button: 'Export here' })
+  }
+
+  async checkExport(output: string | null): Promise<ExportCheck> {
+    return this.#current().checkExport(output)
+  }
+
+  async runExport(output: string, plan: string, acceptProblems: boolean): Promise<ExportResult> {
+    return this.#current().runExport(output, plan, acceptProblems)
+  }
+
+  // eslint-disable-next-line @typescript-eslint/require-await
+  async getExportProgress(): Promise<ExportProgress | null> {
+    return this.#project?.exportProgress() ?? null
+  }
+
+  // eslint-disable-next-line @typescript-eslint/require-await
+  async cancelExport(): Promise<void> {
+    this.#project?.cancelExport()
   }
 
   async #show(project: Project): Promise<void> {

@@ -2,26 +2,37 @@ import { mkdir, readdir, realpath, stat } from 'node:fs/promises'
 import { basename, dirname, join, resolve } from 'node:path'
 import { setImmediate as nextTurn } from 'node:timers/promises'
 import type Database from 'better-sqlite3'
-import type { ItemDetails, Library, Place, ProjectInfo, Review, Source, SourceKind } from '../shared/api'
+import type {
+  ExportCheck,
+  ExportProgress,
+  ExportResult,
+  ItemDetails,
+  Library,
+  Place,
+  ProjectInfo,
+  Review,
+  Source,
+  SourceKind,
+} from '../shared/api'
 import { checkDatabaseFiles, createDatabase, openDatabase, readCopy, ROWS_AT_ONCE } from './database'
+import { carryOut, type CheckedExport, type ExportOptions, inspectExport } from './export'
+import { type Plan, planExport } from './export-plan'
 import { isHevc } from './hevc'
 import { findItem, openItemFile } from './item-files'
 import { countItems, deleteFiles, leaveFolder } from './items'
 import { Pictures, type PictureOptions } from './pictures'
-import { readDetails, readLibrary, readReview } from './review'
-import { isWithin } from './safe-files'
+import { readCounts, readDetails, readLibrary, readReview } from './review'
+import { canonical, isWithin } from './safe-files'
 import { Scanner, type ScanOptions } from './scanner'
-import { inspectSource } from './source-folder'
+import { inspectSource, isSystemFile } from './source-folder'
 import { Previews } from './video'
 
 const DATABASE = 'winnow.db'
 const THUMBNAILS = 'thumbs'
-/** Files that Finder and Explorer add to folders they show. */
-const SYSTEM_FILES = new Set(['.DS_Store', 'Thumbs.db', 'desktop.ini'])
 
 type SourceRow = Omit<Source, 'missing' | 'scan' | 'unreadable'>
 
-export type ProjectOptions = ScanOptions & PictureOptions
+export type ProjectOptions = ScanOptions & PictureOptions & ExportOptions
 
 /** An open project: a folder with a database and a thumbnail cache. */
 export class Project {
@@ -34,11 +45,14 @@ export class Project {
   readonly #cache: string
   /** Sources whose files are being deleted. */
   readonly #removing = new Set<number>()
+  readonly #exportOptions: ExportOptions
+  #export: { controller: AbortController; progress: ExportProgress } | null = null
 
   private constructor(path: string, cache: string, db: Database.Database, options?: ProjectOptions) {
     this.path = path
     this.db = db
     this.#cache = cache
+    this.#exportOptions = { copyExports: options?.copyExports }
     this.pictures = new Pictures(db, cache, () => this.#scanner.isScanning(), options)
     this.previews = new Previews(options?.packagedResourcesPath)
     this.#scanner = new Scanner(db, options, this.pictures)
@@ -48,7 +62,7 @@ export class Project {
     const path = resolve(folder)
     const entries = await readdir(path)
     if (entries.includes(DATABASE)) throw new Error(`${path} already is a project. Open it instead.`)
-    if (entries.some((name) => !SYSTEM_FILES.has(name))) {
+    if (entries.some((name) => !isSystemFile(name))) {
       throw new Error(`${path} is not empty. Pick an empty folder for the new project.`)
     }
     await mkdir(join(path, THUMBNAILS))
@@ -79,8 +93,9 @@ export class Project {
     }
   }
 
-  /** Pauses the scan, if one is running, and the making of thumbnails. */
+  /** Pauses the scan, if one is running, and the making of thumbnails. Cancels an export. */
   close(): void {
+    this.cancelExport()
     this.#scanner.stop()
     this.pictures.stop()
     this.previews.stop()
@@ -138,6 +153,76 @@ export class Project {
       }
     }
     return false
+  }
+
+  /** See `WinnowApi.checkExport`. */
+  async checkExport(output: string | null): Promise<ExportCheck> {
+    const { plan, checked, counts, hidden } = await this.#inspectExport(output)
+    return {
+      obstacles: checked.obstacles,
+      problems: plan.problems,
+      counts,
+      hidden,
+      folders: plan.folders.map(({ name, source, files, mediaFiles }) => {
+        return { source: source.label, name, mediaFiles, otherFiles: files.size - mediaFiles }
+      }),
+      finishedFiles: checked.present.length,
+      plan: checked.fingerprint,
+    }
+  }
+
+  /** See `WinnowApi.runExport`. */
+  async runExport(output: string, plan: string, acceptProblems: boolean): Promise<ExportResult> {
+    if (this.#export) throw new Error('An export is running already.')
+    const current = (this.#export = { controller: new AbortController(), progress: { doneFiles: 0, totalFiles: 0 } })
+    const { signal } = current.controller
+    try {
+      const now = await this.#inspectExport(output)
+      if (signal.aborted) return { state: 'canceled' }
+      const [obstacle] = now.checked.obstacles
+      if (obstacle) throw new Error(`Nothing was exported. ${obstacle.source ? `${obstacle.source}: ` : ''}${obstacle.text}`)
+      if (now.checked.fingerprint !== plan) {
+        throw new Error('Nothing was exported, because something changed. Check what would be exported now, and try again.')
+      }
+      if (now.plan.problems.length > 0 && !acceptProblems) {
+        throw new Error('Nothing was exported, because some files could not be read.')
+      }
+      return await carryOut(now.plan, now.checked, this.#exportOptions, signal, (progress) => (current.progress = progress))
+    } finally {
+      this.#export = null
+    }
+  }
+
+  exportProgress(): ExportProgress | null {
+    return this.#export?.progress ?? null
+  }
+
+  cancelExport(): void {
+    this.#export?.controller.abort()
+  }
+
+  async #inspectExport(output: string | null) {
+    // All that is from the database before the wait, so that it is from one moment.
+    const sources = this.#sources()
+    const plan: Plan = planExport(this.db, sources)
+    const counted = readCounts(this.db)
+    const unfinished = sources.filter(({ id }) => this.#scanner.status(id).scan.state !== 'finished')
+    const isRemoving = this.#removing.size > 0
+    const written = [this.path, this.#cache, await realpath(join(this.path, DATABASE)).then(dirname, () => this.path)]
+    const checked: CheckedExport = await inspectExport(plan, output, written)
+    // Those would mostly be about the files that the scan is still to find.
+    checked.obstacles = checked.obstacles.filter(({ source, files }) => {
+      return files.length === 0 || !unfinished.some(({ label }) => label === source)
+    })
+    checked.obstacles.unshift(
+      ...(sources.length === 0 ? [{ source: null, text: 'There are no sources to export.', files: [] }] : []),
+      ...(isRemoving ? [{ source: null, text: 'A source is still being removed. Try again in a moment.', files: [] }] : []),
+      // Until then, it isn't known what is in it, which files belong together, or what the source leaves out.
+      ...unfinished.map(({ label }) => {
+        return { source: label, text: 'Its last scan did not finish. Wait for it, rescan the source, or remove it.', files: [] }
+      }),
+    )
+    return { plan, checked, ...counted }
   }
 
   /** Goes on with the scans that hadn't finished when the project was closed. */
@@ -282,14 +367,4 @@ async function writeConflict(project: string, cache: string, source: string): Pr
 
 async function isDirectory(path: string): Promise<boolean> {
   return (await stat(path).catch(() => null))?.isDirectory() ?? false
-}
-
-/** One spelling per path, whatever links or letter case it was reached by. What is missing keeps its name. */
-async function canonical(path: string): Promise<string> {
-  try {
-    return await realpath(path)
-  } catch {
-    const parent = dirname(path)
-    return parent === path ? path : join(await canonical(parent), basename(path))
-  }
 }

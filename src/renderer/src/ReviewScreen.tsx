@@ -44,9 +44,10 @@ interface Props {
   /** Shows it, until this is called with undefined. */
   onError: (reason: unknown) => void
   onShowSources: () => void
+  onExport: () => void
 }
 
-export function ReviewScreen({ project, state, onChange, onError, onShowSources }: Props) {
+export function ReviewScreen({ project, state, onChange, onError, onShowSources, onExport }: Props) {
   const { place, view } = state
   const filter = state.filter ?? VIEWS[view].filter
   const [library, setLibrary] = useState<Library>()
@@ -272,6 +273,7 @@ export function ReviewScreen({ project, state, onChange, onError, onShowSources 
         <h1>{project.name}</h1>
         {review && <Progress review={review} scanning={scanning} />}
         <button onClick={onShowSources}>Sources</button>
+        <button onClick={onExport}>Export</button>
       </header>
       {library && <FolderTree library={library} place={place} onChange={(place) => show({ place })} />}
       <section aria-label="Photos and videos">

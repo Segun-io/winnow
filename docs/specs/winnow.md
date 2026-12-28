@@ -150,6 +150,27 @@ Chosen by the user over the alternatives:
   matching being perfect; Winnow's matching only feeds dates and albums for display. The spike
   ([#5](https://github.com/Segun-io/winnow/issues/5)) confirmed on fixtures that immich-go ignores metadata whose
   media is absent and gives the remaining files the same dates and albums.
+- **The export only creates files.** It never deletes, replaces, moves or empties one, in a source or in the output folder,
+  not even what it wrote itself. No check can tell for certain that a file is not the last copy of something: sizes and
+  times can match, folders can be swapped for links, and originals can go. ESLint keeps such functions out of
+  `src/main/export.ts`. Files are written right to where they belong, because moving them there could replace another one.
+  Every folder is looked at again right before something is created in it. Node can't create a file in an open folder, only
+  by its path, so if a folder is swapped at that very moment, a new file can end up in the wrong place. Nothing is lost by
+  that, and the export stops.
+- **The output folder** is a new or empty one, or has a part of exactly this export. Anything else in it, such as a file
+  that is no longer staged, an edited `IMPORT.md` or a file of the user, is an obstacle, and the user picks an empty folder.
+  So the same export again changes nothing, and one that was interrupted goes on. If it was interrupted by a crash in the
+  middle of a copy, that file is in the way, and the user has to delete it. The folder can't be in a source or in the
+  project, nor contain one. The path that counts, also for immich-go, is the one that the folder really has.
+- **The export is exact, or says that it isn't.** It first compares every source with its last scan, by the names, sizes
+  and times of all files, and stops if one is missing, has changed, or has a scan that didn't finish. What the scan
+  couldn't read has to be accepted by the user. Then every photo and video is read again, whether it is to be linked, to be
+  copied or there already, and has to have the hash that was reviewed: a file can be replaced by one with the same size and
+  time. That takes about as long as the first scan did. The metadata has no hash from the scan, so there the size and time
+  have to do, and a copy has to equal the original. At the end the output is listed and compared with the plan, what was
+  touched since is read again, and only then is `IMPORT.md` written.
+- **Files that Finder and Explorer add** (`.DS_Store`, `Thumbs.db`, `desktop.ini`) are not exported. They change whenever
+  someone looks at a folder, and as a hard link that would change the one in the source.
 - **immich-go does the import.** Winnow writes folders in each format's native layout and the immich-go commands
   (`upload from-google-photos`, `upload from-icloud`, `upload from-folder`) to run on them. It does not call Immich.
 - **Decisions are made on items, not files.** Discarding an item drops all of its files from all sources' exports;

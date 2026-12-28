@@ -117,13 +117,16 @@ export async function saveExportMetadata(
   const setError = db.prepare('UPDATE files SET error = ? WHERE id = ?')
   const metadataOf = (path: string) => {
     const file = files.get(path)
+    // Its name says whose entry it shares. But only the entry can say that it isn't to be left out, so without it, the
+    // file gets no part in what was decided about the other one either.
+    const from = unknown?.has(path) ? undefined : shared?.get(path)
     return [
       Number(file !== undefined),
       file?.takenAt ?? null,
       ...FLAG_NAMES.map((flag) => Number(file?.[flag] ?? false)),
       file?.description ?? null,
-      shared?.get(path)?.from ?? null,
-      Number(shared?.get(path)?.isEditedCopy ?? false),
+      from?.from ?? null,
+      Number(from?.isEditedCopy ?? false),
     ]
   }
   const save = (rows: FileRow[]) => {

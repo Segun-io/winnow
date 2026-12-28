@@ -37,6 +37,11 @@ export function readReview(db: Database.Database, place: Place): Review {
     .all(values) as ReviewItem[]
   for (const item of items) item.name = posix.basename(item.name)
 
+  return { items, ...readCounts(db) }
+}
+
+/** Of the whole project. */
+export function readCounts(db: Database.Database): Pick<Review, 'counts' | 'hidden'> {
   const counts: Counts = { unreviewed: 0, staged: 0, discarded: 0 }
   const hidden: Counts = { ...counts }
   const counted = db
@@ -45,7 +50,7 @@ export function readReview(db: Database.Database, place: Place): Review {
       FROM current_files JOIN item_decisions USING (item_id) GROUP BY left_out, decision`)
     .all() as { leftOut: 0 | 1; decision: Decision; items: number }[]
   for (const { leftOut, decision, items } of counted) (leftOut ? hidden : counts)[decision] = items
-  return { items, counts, hidden }
+  return { counts, hidden }
 }
 
 function filesIn(place: Place): { condition: string; values: Record<string, string | number> } {

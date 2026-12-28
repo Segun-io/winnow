@@ -1,5 +1,6 @@
+import type { Dirent } from 'node:fs'
 import { readdir, readFile, stat } from 'node:fs/promises'
-import { join } from 'node:path'
+import { join, posix } from 'node:path'
 import type { SourceKind } from '../shared/api'
 import { isPhotoDetails } from './icloud'
 import { mediaType } from './media-types'
@@ -10,10 +11,20 @@ const SIDECARS_TO_TRY = 3
 /** Google's are a few KB. */
 const MAX_SIDECAR_BYTES = 1_000_000
 
+/** Files that Finder and Explorer add to folders they show, and change at any time. */
+const SYSTEM_FILES = new Set(['.DS_Store', '._.DS_Store', 'Thumbs.db', 'desktop.ini'])
+
+/** Takes a path with forward slashes. */
+export function isSystemFile(path: string): boolean {
+  return SYSTEM_FILES.has(posix.basename(path))
+}
+
 export interface FolderListing {
   /** Absolute. */
   path: string
   fileNames: string[]
+  /** What is neither a file nor a folder, such as links. */
+  otherNames: string[]
 }
 
 /** Lists a folder and everything below it, one folder at a time. Symbolic links are left out, so it can't loop. */
@@ -22,7 +33,12 @@ export async function* walkFolder(root: string): AsyncGenerator<FolderListing> {
   for (let path = pending.pop(); path !== undefined; path = pending.pop()) {
     const entries = await readdir(path, { withFileTypes: true })
     for (const entry of entries) if (entry.isDirectory()) pending.push(join(path, entry.name))
-    yield { path, fileNames: entries.filter((entry) => entry.isFile()).map((entry) => entry.name) }
+    const names = (included: (entry: Dirent) => boolean) => entries.filter(included).map(({ name }) => name)
+    yield {
+      path,
+      fileNames: names((entry) => entry.isFile()),
+      otherNames: names((entry) => !entry.isFile() && !entry.isDirectory()),
+    }
   }
 }
 
