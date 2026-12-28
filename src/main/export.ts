@@ -467,7 +467,8 @@ async function copy(original: FileHandle, file: KnownFile, path: string, checkFo
     for await (const chunk of original.createReadStream({ start: 0, autoClose: false, highWaterMark: BUFFER_BYTES })) {
       await target.writeFile(chunk as Buffer)
     }
-    const { size, mtimeMs } = await original.stat()
+    const { size, atimeMs, mtimeMs } = await original.stat()
+    await target.utimes(atimeMs / 1000, mtimeMs / 1000)
     const never = new AbortController().signal
     // Read back from the copy, so that this is about what is there now.
     const [written, wanted] = [await hashOpenFile(target, never), file.hash ?? (await hashOpenFile(original, never))]
@@ -511,7 +512,7 @@ async function verify(
       const path = join(target, relativePath)
       const before = good.get(file)
       try {
-        if (state.size !== file.size) throw new Error('It is not as it was in the source.')
+        if (!isAlike(state, file)) throw new Error('It is not as it was in the source.')
         if (!before || !isUntouched(before, await lstat(path, { bigint: true }))) await checkContent({ path, folder, file }, signal)
       } catch (error) {
         signal.throwIfAborted()
