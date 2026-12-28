@@ -39,3 +39,4 @@ win:
   # Not NSIS: its installers from electron-builder run plug-ins under the LGPL. An MSI has nothing but the app's files, and
   # the smoke test checks that.
   target: msi
+msiProjectCreated: scripts/msi-project.mjs
