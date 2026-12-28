@@ -1,0 +1,43 @@
+# Temporary: shows that the export tests pass repeatedly on Windows. Reverted before review.
+name: Temp repeat
+on: pull_request
+permissions:
+  contents: read
+jobs:
+  repeat:
+    strategy:
+      fail-fast: false
+      matrix:
+        run: [1, 2, 3, 4, 5]
+        code: [new]
+        include:
+          - run: 1
+            code: old
+    runs-on: windows-latest
+    timeout-minutes: 20
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+      - uses: pnpm/action-setup@v6
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - run: node scripts/immich-go/cli.ts
+      - name: Use the export code from main
+        if: matrix.code == 'old'
+        run: git checkout d2a1097 -- src/main/export.ts
+      - name: The tests about replaced files, 20 times
+        run: |
+          failed=0
+          for i in $(seq 20); do pnpm vitest run src/main/export.test.ts -t replaced --reporter=default > log.txt 2>&1 || failed=$((failed+1)); grep '×' log.txt || true; done
+          echo "RESULT ${{ matrix.code }}: $failed of 20 runs failed"
+          [ "${{ matrix.code }}" = old ] || [ $failed = 0 ]
+      - name: All unit tests, twice
+        if: matrix.code == 'new'
+        run: pnpm test:unit && pnpm test:unit
