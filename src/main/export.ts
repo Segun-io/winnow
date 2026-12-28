@@ -174,11 +174,12 @@ async function compareOutput(plan: Plan, checked: CheckedExport): Promise<void> 
     for (const file of folder.files.values()) if (!inPlace.has(file)) missing.push({ folder, file })
   }
   if (unexpected.length > 0) {
-    const what = unexpected.length === 1 ? 'something that is' : `${unexpected.length.toLocaleString('en-US')} things that are`
+    const isOne = unexpected.length === 1
+    const what = isOne ? 'something that is' : `${unexpected.length.toLocaleString('en-US')} things that are`
     obstacles.push({
       source: null,
       text:
-        `${root} has ${what} not part of this export. It can be yours, or from an export that was different or was interrupted. ` +
+        `${root} has ${what} not part of this export. ${isOne ? 'It' : 'They'} can be yours, or from an export that was different or was interrupted. ` +
         'Winnow never deletes or replaces anything there. Pick an empty folder.',
       files: unexpected.sort().slice(0, MAX_EXAMPLES),
     })
@@ -474,7 +475,7 @@ async function copy(original: FileHandle, file: KnownFile, path: string, checkFo
     if (size !== file.size || Math.floor(mtimeMs) !== file.modifiedAt || written !== wanted) throw new Error(NOT_AS_SCANNED)
     return await target.stat({ bigint: true })
   } catch (error) {
-    throw new ExportStopped(`${messageOf(error)} ${LEFT_BEHIND}`, { cause: error })
+    throw new ExportStopped(`${messageOf(error).replace(/\.?$/, '.')} ${LEFT_BEHIND}`, { cause: error })
   } finally {
     await target.close()
   }
