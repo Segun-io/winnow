@@ -12,10 +12,10 @@ jobs:
     strategy:
       matrix:
         include:
-          - os: macos-latest
+          - os: blacksmith-6vcpu-macos-26
             target: --mac dmg --arm64
             artifact: dmg
-          - os: windows-latest
+          - os: blacksmith-4vcpu-windows-2025
             target: --win msi --x64
             artifact: msi
     runs-on: ${{ matrix.os }}
@@ -46,11 +46,11 @@ jobs:
       matrix:
         # The keys in scripts/sources/sources.ts. A test compares them.
         name: [ffmpeg-macos-arm64, ffmpeg-windows-x64, libvips, libheif-js, electron]
-    runs-on: ubuntu-latest
+    runs-on: blacksmith-4vcpu-ubuntu-2604
     # Some of the sites are slow.
     timeout-minutes: 60
     steps:
-      - uses: actions/checkout@v7
+      - uses: useblacksmith/checkout@v1
       - uses: actions/setup-node@v7
         with:
           node-version: 24
@@ -64,11 +64,11 @@ jobs:
 
   draft-release:
     needs: [package, source]
-    runs-on: ubuntu-latest
+    runs-on: blacksmith-4vcpu-ubuntu-2604
     permissions:
       contents: write
     steps:
-      - uses: actions/checkout@v7
+      - uses: useblacksmith/checkout@v1
       - uses: actions/setup-node@v7
         with:
           node-version: 24
