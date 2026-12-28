@@ -97,6 +97,11 @@ interface MediaFile extends FilePlace {
   isEditedCopy: 0 | 1
 }
 
+/**
+ * Write the parameters that go with it as `+?`. With a plain one in a join, SQLite may prepare the statement again for
+ * each value, in case another plan suits that better. That takes about 20 times as long as running it. The `+` changes
+ * nothing else: the indexes are used all the same.
+ */
 const SELECT_MEDIA = `
   SELECT source_id AS sourceId, path, item_id AS itemId, metadata_from AS metadataFrom, edited_copy AS isEditedCopy,
     iif(metadata_from IS NULL, taken_at, NULL) AS date,
@@ -174,12 +179,12 @@ export function refreshAllItems(db: Database.Database): void {
 
 /** Everything that the names of files link to the given items and places, directly or not, and all of those links. */
 function findLinked(db: Database.Database, items: Iterable<number>, places: FilePlace[]): Linked {
-  const selectFiles = db.prepare(`${SELECT_MEDIA} AND item_id = ?`)
-  const selectFile = db.prepare(`${SELECT_MEDIA} AND source_id = ? AND path = ?`)
-  const selectSharing = db.prepare(`${SELECT_MEDIA} AND source_id = ? AND metadata_from = ?`)
+  const selectFiles = db.prepare(`${SELECT_MEDIA} AND item_id = +?`)
+  const selectFile = db.prepare(`${SELECT_MEDIA} AND source_id = +? AND path = +?`)
+  const selectSharing = db.prepare(`${SELECT_MEDIA} AND source_id = +? AND metadata_from = +?`)
   // In the order of the index, `.` comes right before `/`.
   const selectNamesakes = db.prepare(`
-    ${SELECT_MEDIA} AND source_id = ? AND path >= ? || '.' AND path < ? || '/' ORDER BY path`)
+    ${SELECT_MEDIA} AND source_id = +? AND path >= +? || '.' AND path < +? || '/' ORDER BY path`)
   const selectGroup = db
     .prepare('SELECT id FROM items WHERE group_id = (SELECT group_id FROM items WHERE id = ?)')
     .pluck()
