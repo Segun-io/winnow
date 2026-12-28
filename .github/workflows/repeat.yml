@@ -1,0 +1,74 @@
+name: Repeat
+
+# Runs one command several times on one system, to reproduce a test that fails only now and then, or only in CI.
+# It never starts by itself. Start it on a branch, and it uses that branch's code:
+#
+#   gh workflow run repeat.yml --ref <branch> -f command='pnpm exec vitest run src/main/scanner.test.ts' -f times=10
+#   gh run list --workflow repeat.yml --limit 1
+#
+# The summary of the run says how many of the runs failed.
+on:
+  workflow_dispatch:
+    inputs:
+      command:
+        description: What to run. The app is built first, so `pnpm exec playwright test` works too.
+        required: true
+        default: pnpm test:unit
+        type: string
+      times:
+        description: How often each runner runs it, one after another
+        required: true
+        default: '10'
+        type: string
+      os:
+        description: The system to run it on
+        required: true
+        default: windows-latest
+        type: choice
+        options: [windows-latest, macos-latest, ubuntu-latest]
+      copies:
+        description: Runners that do this at the same time
+        required: true
+        default: '[1]'
+        type: choice
+        options: ['[1]', '[1, 2, 3]', '[1, 2, 3, 4, 5]']
+
+permissions:
+  contents: read
+
+jobs:
+  repeat:
+    name: repeat (${{ inputs.os }}, ${{ matrix.copy }})
+    strategy:
+      fail-fast: false
+      matrix:
+        copy: ${{ fromJSON(inputs.copies) }}
+    runs-on: ${{ inputs.os }}
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v7
+      - uses: pnpm/action-setup@v6
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      # As in check.yml, for the round trip in the unit tests.
+      - run: node scripts/immich-go/cli.ts
+      - run: pnpm exec install-electron
+      - run: pnpm build
+      - name: Run the command several times
+        shell: bash
+        env:
+          COMMAND: ${{ inputs.command }}
+          TIMES: ${{ inputs.times }}
+        run: |
+          case "$TIMES" in '' | *[!0-9]*) echo "::error::times must be a number, not '$TIMES'"; exit 1 ;; esac
+          failed=0
+          for run in $(seq 1 "$TIMES"); do
+            echo "::group::Run $run of $TIMES"
+            bash -c "$COMMAND" || { failed=$((failed + 1)); echo "::error::Run $run of $TIMES failed"; }
+            echo "::endgroup::"
+          done
+          echo "$failed of $TIMES runs failed: \`$COMMAND\`" | tee -a "$GITHUB_STEP_SUMMARY"
+          [ "$failed" -eq 0 ]
